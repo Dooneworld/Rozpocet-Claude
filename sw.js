@@ -1,6 +1,6 @@
 // Service worker: aplikace funguje i bez připojení. Strategie „nejdřív síť, při výpadku cache“,
 // takže nová verze se projeví hned po načtení a stará zůstane jako záloha offline.
-const CACHE = "rozpocet-csmp-v1";
+const CACHE = "rozpocet-csmp-v2";
 const FILES = ["./", "index.html", "css/app.css", "js/model.js", "js/app.js", "manifest.webmanifest", "icon.svg"];
 
 self.addEventListener("install", e => {

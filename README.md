@@ -13,14 +13,15 @@ server ani žádnou placenou službu**.
 | Oblast | Funkce |
 |---|---|
 | Roky a rozpočty | více roků, v každém libovolné rozpočty (výchozí REPRE, MLADEZ, SVAZ); nový rok jako kopie struktury předchozího (s vynulovaným čerpáním nebo všemi částkami) |
-| Struktura | Rozpočet → Kapitola → Podkapitoly (libovolná hloubka) → Položky; výdajové kapitoly `1, 2, …`, příjmové `I1, I2, …` |
-| Číslování | automatické jako v tabulce: položky `N.M`; podkapitoly `1.1`, `1.2.3`; položky v kapitolách s podkapitolami se značí `•` |
+| Struktura | Rozpočet → Kapitola → Podkapitoly (libovolná hloubka) → Položky; výdajové i příjmové kapitoly se číslují každé samostatně od `1` |
+| Číslování | automatické: položky `N.M`; přímé položky jsou před podkapitolami a sdílejí s nimi pořadí (kapitola 1 se dvěma položkami má položky `1.1`, `1.2` a podkapitolu `1.3`, její položky `1.3.1` …) |
 | Položka | název, přiděleno, vyčerpáno, zbývá (dopočet), poznámka, volitelné „Údaj 1/2“ (jejich název určuje kapitola) |
 | Souhrn | příjmy (plán / přijato), přiděleno na výdaje, k rozdělení, vyčerpáno, zbývá dočerpat; ukazatele čerpání, překročení červeně |
 | Úpravy | přidat / upravit / smazat položku i kapitolu (smazání kapitoly maže celý podstrom a ukáže počet položek), posun nahoru/dolů, přesun do jiné kapitoly, přesun kapitoly i se změnou úrovně (do vlastního podstromu nelze) |
 | Bezpečí dat | tlačítko **Zpět** (posledních 30 změn, i Ctrl+Z), automatické ukládání, upozornění, když prohlížeč data uložit nemůže, synchronizace mezi záložkami |
 | Export | záloha JSON (export/import), CSV pro Excel za vybraný rozpočet, tisk / PDF |
-| Ostatní | hledání v položkách a poznámkách, sbalení/rozbalení kapitol, tmavý režim |
+| Nastavení | záložka ⚙ Nastavení: režim zobrazení světlý / tmavý / podle systému |
+| Ostatní | hledání v položkách a poznámkách, sbalení/rozbalení kapitol |
 
 Pravidla převzatá z Budget-CSMP: kapitola sčítá přímé položky + podkapitoly (každá položka právě jednou),
 přímé položky jsou před podkapitolami, nelze smazat poslední výdajovou ani příjmovou kořenovou kapitolu,

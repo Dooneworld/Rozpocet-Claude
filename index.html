@@ -10,6 +10,13 @@
     <link rel="icon" href="icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="icon.svg">
     <link rel="stylesheet" href="css/app.css">
+    <script>
+        // Režim zobrazení nastavit ještě před vykreslením, aby stránka neproblikla.
+        try {
+            var t = (JSON.parse(localStorage.getItem("rozpocet-csmp:settings:v1")) || {}).theme;
+            if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+        } catch (e) { /* bez uložených nastavení */ }
+    </script>
 </head>
 <body>
 <header class="topbar">
@@ -59,6 +66,8 @@
     </section>
 
     <div id="emptyState" class="empty" hidden></div>
+
+    <section id="settingsView" class="settings" aria-label="Nastavení" hidden></section>
 </main>
 
 <footer class="foot">
