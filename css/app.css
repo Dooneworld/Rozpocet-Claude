@@ -199,7 +199,7 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 /* Řádky: číslo | název | [vlastní sloupce] | naplánováno | vyčerpáno | zbývá | akce
    Odsazení: podkapitola je na stejné úrovni jako položky nadřazené kapitoly (3.2 a 3.3),
    odsazují se až její položky (3.3.1). --lvl = hloubka kapitoly − 1, --ind = krok odsazení. */
-#main { --ind: 22px; --amt: 130px; }
+#main { --ind: 22px; --amt: 130px; --xw: 110px; }
 .col-head, .row {
     display: grid;
     grid-template-columns: 64px minmax(0, 1fr) var(--xcols,) var(--amt) var(--amt) var(--amt) var(--tap);
@@ -388,6 +388,7 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 /* ---------------------------------------------------------------- tablet */
 
 @media (max-width: 900px) {
+    #main { --xw: 72px; }
     .summary { grid-template-columns: repeat(2, 1fr); }
     #main { --amt: 110px; --ind: 16px; }
     .col-head, .row { grid-template-columns: 52px minmax(0, 1fr) var(--xcols,) var(--amt) var(--amt) var(--amt) var(--tap); }
@@ -412,6 +413,7 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .chapter-row { padding-left: calc(12px + max(0, var(--lvl, 0) - 1) * var(--ind)); }
     .row > .c-x { grid-row: 3; grid-column: span 3; font-size: 13px; }
     .row > .c-x.x-empty { display: none; }
+    .x-pad { display: none; }
     .row > .c-x::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .3px; }
     .row > .c-num { grid-column: 1; grid-row: 1; }
     .row > .c-name { grid-column: 2 / span 4; grid-row: 1; }
