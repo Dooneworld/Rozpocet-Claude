@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="cs">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Rozpočet ČSMP</title>
+    <meta name="description" content="Správa rozpočtů po letech: kapitoly, podkapitoly a položky. Data zůstávají ve vašem prohlížeči.">
+    <meta name="theme-color" content="#1f4e79">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" href="icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="icon.svg">
+    <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="topbar">
+    <div class="topbar-row">
+        <h1 class="brand">Rozpočet <span>ČSMP</span></h1>
+        <label class="year-picker">
+            <span class="sr-only">Rok</span>
+            <select id="yearSelect" aria-label="Rok"></select>
+        </label>
+        <button class="icon-btn" id="undoBtn" type="button" title="Zpět (vrátit poslední změnu)" aria-label="Zpět" disabled>↶</button>
+        <button class="icon-btn" id="menuBtn" type="button" title="Nabídka" aria-label="Nabídka">☰</button>
+    </div>
+    <nav class="tabs" id="budgetTabs" aria-label="Rozpočty"></nav>
+</header>
+
+<div id="storageWarning" class="banner banner-warn" hidden></div>
+
+<main id="main">
+    <section class="summary" id="summary" aria-label="Souhrn rozpočtu"></section>
+
+    <div class="toolbar">
+        <input type="search" id="searchInput" placeholder="Hledat položku nebo poznámku…" aria-label="Hledat">
+        <button type="button" class="btn btn-ghost" id="expandAllBtn">Rozbalit vše</button>
+        <button type="button" class="btn btn-ghost" id="collapseAllBtn">Sbalit vše</button>
+    </div>
+
+    <section class="kind-section" aria-labelledby="expHead">
+        <div class="kind-head">
+            <h2 id="expHead">Výdaje</h2>
+            <button type="button" class="btn btn-primary" data-action="add-root" data-kind="expense">+ Kapitola</button>
+        </div>
+        <div class="col-head" aria-hidden="true">
+            <span>Číslo</span><span>Název</span><span class="num">Přiděleno</span><span class="num">Vyčerpáno</span><span class="num">Zbývá</span><span></span>
+        </div>
+        <div id="expenseTree" class="tree"></div>
+    </section>
+
+    <section class="kind-section" aria-labelledby="incHead">
+        <div class="kind-head">
+            <h2 id="incHead">Příjmy</h2>
+            <button type="button" class="btn btn-primary" data-action="add-root" data-kind="income">+ Kapitola</button>
+        </div>
+        <div class="col-head" aria-hidden="true">
+            <span>Číslo</span><span>Název</span><span class="num">Plánováno</span><span class="num">Přijato</span><span class="num">Zbývá</span><span></span>
+        </div>
+        <div id="incomeTree" class="tree"></div>
+    </section>
+
+    <div id="emptyState" class="empty" hidden></div>
+</main>
+
+<footer class="foot">
+    <p>Data jsou uložena jen v tomto prohlížeči. Pravidelně si je zálohujte přes <strong>☰ → Exportovat zálohu</strong>.</p>
+    <p id="lastBackup" class="muted"></p>
+</footer>
+
+<input type="file" id="importFile" accept="application/json,.json" hidden>
+
+<!-- Univerzální dialog: formuláře, potvrzení a nabídky akcí -->
+<dialog id="dialog" aria-labelledby="dialogTitle">
+    <form method="dialog" id="dialogForm" novalidate>
+        <h3 id="dialogTitle"></h3>
+        <div id="dialogBody"></div>
+        <p id="dialogError" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions" id="dialogActions"></div>
+    </form>
+</dialog>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script src="js/model.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
