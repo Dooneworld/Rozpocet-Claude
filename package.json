@@ -1,0 +1,11 @@
+{
+  "name": "rozpocet-csmp-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Rozpočet ČSMP – statická webová aplikace bez závislostí (data v prohlížeči).",
+  "scripts": {
+    "test": "node --test",
+    "start": "python3 -m http.server 8080"
+  },
+  "license": "UNLICENSED"
+}
