@@ -292,6 +292,14 @@
             await this._write(this.client.from("budgets").delete().eq("id", b.id));
         },
 
+        /**
+         * Ověří operaci nanečisto na kopii načteného rozpočtu (stejná pravidla jako model: čerpání,
+         * naplánováno ≤ příjmy, …), aby uživatel dostal hlášku hned. Rozhoduje ale databáze.
+         */
+        _dry(b, fn) {
+            if (b) fn(M.deepClone(b));
+        },
+
         // ---------------------------------------------------------------- kapitoly
         async addChapter(b, kind, parentId, data) {
             await this._rpc("add_chapter", {
@@ -304,6 +312,7 @@
             }));
         },
         async deleteChapter(b, id, version) {
+            this._dry(b, c => M.deleteChapter(c, id));
             await this._withConflict("chapter", id, () => this._rpc("delete_chapter", { p_chapter: id, p_version: version }));
         },
         async shiftChapter(b, id, delta) {
@@ -315,6 +324,7 @@
             });
         },
         async moveChapter(b, id, target) {
+            this._dry(b, c => M.moveChapter(c, id, target));
             await this._rpc("move_chapter", {
                 p_chapter: id, p_version: null, p_parent: target.parentId || null, p_kind: target.kind || null, p_index: null
             });
@@ -322,8 +332,7 @@
 
         // ---------------------------------------------------------------- položky
         async addItem(b, chapterId, data, position) {
-            const f = M.findChapter(b, chapterId);
-            M.checkSpent(f && f.kind, M.toNumber(data.allocated), M.toNumber(data.spent), data.name);
+            this._dry(b, c => M.addItem(c, chapterId, data));
             await this._rpc("add_item", {
                 p_chapter: chapterId, p_index: typeof position === "number" ? position : null, p_name: data.name,
                 p_allocated: M.toNumber(data.allocated), p_spent: M.toNumber(data.spent), p_note: data.note || "",
@@ -333,14 +342,14 @@
         async updateItem(b, id, data, version) {
             const allocated = M.toNumber(data.allocated), spent = M.toNumber(data.spent);
             if (isNaN(allocated) || isNaN(spent)) throw new Error("Neplatná částka.");
-            const f = M.findItem(b, id);
-            if (f) M.checkSpent(f.chapterInfo.kind, allocated, spent, data.name);
+            this._dry(b, c => { if (M.findItem(c, id)) M.updateItem(c, id, data); });
             await this._withConflict("item", id, () => this._rpc("update_item", {
                 p_item: id, p_version: version, p_name: data.name, p_allocated: allocated, p_spent: spent,
                 p_note: data.note || "", p_extra: data.extra || {}
             }));
         },
         async deleteItem(b, id, version) {
+            this._dry(b, c => { if (M.findItem(c, id)) M.deleteItem(c, id); });
             await this._withConflict("item", id, () => this._rpc("delete_item", { p_item: id, p_version: version }));
         },
         async shiftItem(b, id, delta) {
@@ -350,6 +359,7 @@
             await this._rpc("move_item", { p_item: id, p_version: null, p_target: f.chapter.id, p_index: target });
         },
         async moveItem(b, id, targetChapterId, position) {
+            this._dry(b, c => M.moveItem(c, id, targetChapterId));
             await this._rpc("move_item", {
                 p_item: id, p_version: null, p_target: targetChapterId, p_index: typeof position === "number" ? position : null
             });

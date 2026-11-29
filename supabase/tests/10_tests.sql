@@ -91,6 +91,7 @@ begin
     c1 := (add_chapter(b, 'expense', null, 'Zaměstnanci')).id;
     c2 := (add_chapter(b, 'expense', null, 'Služby')).id;
     inc := (add_chapter(b, 'income', null, 'Dotace')).id;
+    perform add_item(inc, null, 'Dotace stát', 100000, 0); -- příjmy první: výdaje nesmí přesáhnout příjmy
     i1 := (add_item(c1, null, 'Mzdy', 1000, 400)).id;
     i2 := (add_item(c1, null, 'Odvody', 300, 100)).id;
     i3 := (add_item(c1, 0, 'Nová první', 1, 0)).id;
@@ -149,6 +150,9 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- vyčerpáno ≤ naplánováno a vlastní sloupce
+reset role;
+grant execute on function _plan_totals(uuid) to authenticated; -- jen pro test
+set role authenticated;
 do $$
 declare
     b uuid := (select id from budgets where code = 'SVAZ');
@@ -166,6 +170,46 @@ begin
     assert (select chapter_id from items where id = ii) = inc, 'přesun se neprovedl';
     -- přímý zápis obejitím funkcí taky neprojde
     perform expect_error(format('update items set spent = 101 where id = %L', it), 'RB400');
+
+    -- naplánované výdaje ≤ příjmy (migrace 002)
+    declare
+        t record; room numeric; inc2 uuid; dar uuid; big uuid;
+    begin
+        t := _plan_totals(b);
+        room := t.income - t.expense;
+        assert room > 0, 'výchozí stav v limitu';
+        perform expect_error(format('select add_item(%L, null, %L, %s, 0)', c1, 'Moc', room + 1), 'RB400');
+        big := (add_item(c1, null, 'Přesně', room, 0)).id; -- přesně na hraně
+        v := (select version from items where id = big);
+        perform expect_error(format('select update_item(%L, %s, %L, %s, 0, %L, %L)', big, v, 'Přesně', room + 0.01, '', '{}'), 'RB400');
+        perform expect_error(format('update items set allocated = allocated + 1 where id = %L', big), 'RB400');
+        -- snížení / smazání příjmu
+        perform expect_error(format('update items set allocated = allocated - 1 where chapter_id = %L', inc), 'RB400');
+        perform expect_error(format('delete from items where chapter_id = %L and allocated > 0', inc), 'RB400');
+        -- příjmová kapitola s penězi: smazat ani přesunout do výdajů nejde
+        inc2 := (add_chapter(b, 'income', null, 'Dary')).id;
+        dar := (add_item(inc2, null, 'Dar', 50, 0)).id;
+        perform add_item(c1, null, 'Za dar', 50, 0);
+        perform expect_error(format('select delete_chapter(%L, %s)', inc2, (select version from chapters where id = inc2)), 'RB400');
+        perform expect_error(format('select move_chapter(%L, null, %L, null, null)', inc2, c1), 'RB400');
+        perform expect_error(format('select move_item(%L, null, %L, null)', dar, c1), 'RB400');
+        perform expect_error(format('select delete_item(%L, %s)', dar, (select version from items where id = dar)), 'RB400');
+        assert (select count(*) from chapters where id = inc2) = 1 and (select chapter_id from items where id = dar) = inc2, 'nic se nezměnilo';
+        -- zlepšení projde vždy, i když je rozpočet přes limit (starší data)
+        reset role;
+        alter table items disable trigger items_plan;
+        update items set allocated = allocated + 1000 where id = big;
+        alter table items enable trigger items_plan;
+        set role authenticated;
+        assert (select (expense > income) from _plan_totals(b)), 'rozpočet je přes limit';
+        v := (select version from items where id = big);
+        perform update_item(big, v, 'Přesně', room + 500, 0, '', '{}'); -- snížení výdaje
+        perform update_item(dar, (select version from items where id = dar), 'Dar', 60, 0, '', '{}'); -- navýšení příjmu
+        perform expect_error(format('select add_item(%L, null, %L, 1, 0)', c1, 'Další'), 'RB400');
+        perform delete_item(big, (select version from items where id = big));
+        perform delete_chapter((select id from chapters where name = 'Dary'), (select version from chapters where name = 'Dary')); -- po snížení výdajů už jde
+        perform delete_item((select id from items where name = 'Za dar'), (select version from items where name = 'Za dar'));
+    end;
 
     k1 := (add_column(b, 'Smlouva')).id;
     k2 := (add_column(b, 'Počet osob', 'number')).id;

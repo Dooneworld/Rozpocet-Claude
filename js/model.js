@@ -8,7 +8,8 @@
  * (její položky 1.3.1, …). Každá položka i kapitola tak má jednoznačné číslo.
  *
  * Rozpočet může mít vlastní sloupce (columns: [{ id, name, type: "text" | "number" }]); hodnoty
- * jsou u položek v item.extra[columnId] (text). U výdajů nesmí vyčerpáno přesáhnout naplánováno.
+ * jsou u položek v item.extra[columnId] (text). U výdajů nesmí vyčerpáno přesáhnout naplánováno
+ * a naplánované výdaje celkem nesmí přesáhnout plánované příjmy rozpočtu.
  *
  * Soubor funguje v prohlížeči (globální objekt BudgetModel) i v Node (module.exports).
  */
@@ -227,6 +228,34 @@
         chapter.children.forEach(c => checkSubtreeSpent(c, kind));
     }
 
+    /**
+     * Naplánované výdaje rozpočtu nesmí být vyšší než plánované příjmy. dExp/dInc = změna součtů,
+     * kterou operace způsobí. Odmítne se jen změna, která stav zhorší, takže rozpočet, který pravidlo
+     * porušuje (např. starší data), jde postupně opravit.
+     */
+    function checkPlan(budget, dExp, dInc) {
+        if (!(dExp - dInc > 1e-9)) return;
+        const exp = kindTotals(budget, KIND.EXPENSE).allocated + dExp;
+        const inc = kindTotals(budget, KIND.INCOME).allocated + dInc;
+        if (exp > inc + 1e-9) {
+            throw new Error("Naplánované výdaje (" + formatAmount(exp) + ") by byly vyšší než příjmy (" + formatAmount(inc)
+                + "). Nejdřív navyšte příjmy nebo snižte jiné výdaje.");
+        }
+    }
+
+    /** Změna součtů (výdaje, příjmy), když se částka amount přesune z druhu fromKind do toKind (null = zmizí / přibude). */
+    function planDelta(fromKind, toKind, amount) {
+        const d = { exp: 0, inc: 0 };
+        if (fromKind === KIND.EXPENSE) d.exp -= amount; else if (fromKind === KIND.INCOME) d.inc -= amount;
+        if (toKind === KIND.EXPENSE) d.exp += amount; else if (toKind === KIND.INCOME) d.inc += amount;
+        return d;
+    }
+
+    function checkPlanMove(budget, fromKind, toKind, amount) {
+        const d = planDelta(fromKind, toKind, amount);
+        checkPlan(budget, d.exp, d.inc);
+    }
+
     // ------------------------------------------------------------ vlastní sloupce
 
     function findColumn(budget, columnId) {
@@ -380,6 +409,7 @@
         if (f.depth === 1 && f.siblings.length === 1) {
             throw new Error("Nelze smazat poslední " + (f.kind === KIND.INCOME ? "příjmovou" : "výdajovou") + " kapitolu.");
         }
+        checkPlanMove(budget, f.kind, null, chapterTotals(f.chapter).allocated);
         f.siblings.splice(f.index, 1);
     }
 
@@ -389,6 +419,7 @@
         const it = createItem(data);
         if (isNaN(it.allocated) || isNaN(it.spent)) throw new Error("Neplatná částka.");
         checkSpent(f.kind, it.allocated, it.spent, it.name);
+        checkPlanMove(budget, null, f.kind, it.allocated);
         if (typeof position === "number" && position >= 0 && position <= f.chapter.items.length) {
             f.chapter.items.splice(position, 0, it);
         } else {
@@ -413,6 +444,7 @@
         });
         if (data.extra !== undefined) next.extra = cleanExtra(data.extra);
         checkSpent(f.chapterInfo.kind, next.allocated, next.spent, next.name);
+        checkPlanMove(budget, null, f.chapterInfo.kind, next.allocated - f.item.allocated);
         Object.assign(f.item, next);
         return f.item;
     }
@@ -420,6 +452,7 @@
     function deleteItem(budget, itemId) {
         const f = findItem(budget, itemId);
         if (!f) throw new Error("Položka neexistuje.");
+        checkPlanMove(budget, f.chapterInfo.kind, null, f.item.allocated);
         f.chapter.items.splice(f.index, 1);
     }
 
@@ -452,6 +485,7 @@
         const t = findChapter(budget, targetChapterId);
         if (!t) throw new Error("Cílová kapitola neexistuje.");
         checkSpent(t.kind, f.item.allocated, f.item.spent, f.item.name);
+        if (t.kind !== f.chapterInfo.kind) checkPlanMove(budget, f.chapterInfo.kind, t.kind, f.item.allocated);
         f.chapter.items.splice(f.index, 1);
         const list = t.chapter.items;
         if (typeof position === "number" && position >= 0 && position <= list.length) list.splice(position, 0, f.item);
@@ -479,10 +513,11 @@
             destList = budget[kind];
             destKind = kind;
         }
-        checkSubtreeSpent(f.chapter, destKind);
         if (f.depth === 1 && f.siblings.length === 1 && destList !== f.siblings) {
             throw new Error("Nelze přesunout poslední " + (f.kind === KIND.INCOME ? "příjmovou" : "výdajovou") + " kořenovou kapitolu.");
         }
+        checkSubtreeSpent(f.chapter, destKind);
+        if (destKind !== f.kind) checkPlanMove(budget, f.kind, destKind, chapterTotals(f.chapter).allocated);
         f.siblings.splice(f.index, 1);
         destList.push(f.chapter);
     }
@@ -631,6 +666,11 @@
         const defs = [["REPRE", "Reprezentace"], ["MLADEZ", "Mládež"], ["SVAZ", "Svaz"]];
         defs.forEach(([code, name]) => {
             const b = addBudget(state, year, code, name);
+            // příjmy první: naplánované výdaje nesmí přesáhnout příjmy
+            const i1 = addChapter(b, KIND.INCOME, null, { name: "Dotace" });
+            addItem(b, i1.id, { name: "Státní dotace", allocated: 700000, spent: 350000 });
+            const i2 = addChapter(b, KIND.INCOME, null, { name: "Ostatní příjmy" });
+            addItem(b, i2.id, { name: "Startovné, příspěvky", allocated: 270000, spent: 40000 });
             const c1 = addChapter(b, KIND.EXPENSE, null, { name: "Výdaje na zaměstnance" });
             addItem(b, c1.id, { name: "Mzdy a dohody", allocated: 400000, spent: 120000 });
             addItem(b, c1.id, { name: "Povinné odvody zaměstnavatele", allocated: 120000, spent: 36000 });
@@ -645,10 +685,6 @@
             const c4 = addChapter(b, KIND.EXPENSE, c3.id, { name: "Mezinárodní závody" });
             addItem(b, c4.id, { name: "Mistrovství Evropy", allocated: 150000, spent: 40000, extra: { [term.id]: "září", [place.id]: "zahraničí" } });
             addItem(b, c4.id, { name: "Světový pohár", allocated: 90000, spent: 0, extra: { [term.id]: "listopad" } });
-            const i1 = addChapter(b, KIND.INCOME, null, { name: "Dotace" });
-            addItem(b, i1.id, { name: "Státní dotace", allocated: 700000, spent: 350000 });
-            const i2 = addChapter(b, KIND.INCOME, null, { name: "Ostatní příjmy" });
-            addItem(b, i2.id, { name: "Startovné, příspěvky", allocated: 150000, spent: 40000 });
         });
         return state;
     }
@@ -658,7 +694,7 @@
         uid, deepClone, toNumber, isValidNumber,
         createState, createBudget, createChapter, createItem,
         getYear, getBudget, walkChapters, findChapter, findItem, itemNumber, isInSubtree, countSubtree,
-        chapterTotals, kindTotals, budgetSummary, checkSpent, chapterColumnSum,
+        chapterTotals, kindTotals, budgetSummary, checkSpent, checkPlan, checkPlanMove, chapterColumnSum,
         findColumn, addColumn, updateColumn, deleteColumn, shiftColumn,
         addYear, deleteYear, copyBudgetStructure, addBudget, renameBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,

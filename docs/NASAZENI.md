@@ -31,6 +31,9 @@ Odhadovaný čas: 30–45 minut.
 4. Vlevo **SQL Editor** → **New query** → vložte **celý** obsah souboru
    [`supabase/migrations/001_schema.sql`](../supabase/migrations/001_schema.sql) → **Run**.
    Má skončit hláškou *Success. No rows returned*.
+5. Stejně spusťte postupně **všechny další soubory** ze složky
+   [`supabase/migrations`](../supabase/migrations) podle čísla (`002_…`, `003_…`). Každý stačí spustit
+   jednou; když přibude nový soubor (po sloučení změny do `main`), spusťte jen ten nový.
 
 ## 2. Supabase: přihlašování
 

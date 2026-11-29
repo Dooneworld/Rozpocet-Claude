@@ -24,7 +24,7 @@ krok za krokem je v **[docs/NASAZENI.md](docs/NASAZENI.md)**.
 | Roky a rozpočty | více roků, v každém libovolné rozpočty (výchozí REPRE, MLADEZ, SVAZ); nový rok jako kopie struktury předchozího (s vynulovaným čerpáním nebo všemi částkami) |
 | Struktura | Rozpočet → Kapitola → Podkapitoly (libovolná hloubka) → Položky; výdajové i příjmové kapitoly se číslují každé samostatně od `1` |
 | Číslování | automatické: položky `N.M`; přímé položky jsou před podkapitolami a sdílejí s nimi pořadí (kapitola 1 se dvěma položkami má položky `1.1`, `1.2` a podkapitolu `1.3`, její položky `1.3.1` …) |
-| Položka | název, naplánováno, vyčerpáno, zbývá (dopočet), poznámka; u výdajů nesmí vyčerpáno přesáhnout naplánováno (hlídá aplikace i databáze) |
+| Položka | název, naplánováno, vyčerpáno, zbývá (dopočet), poznámka; u výdajů nesmí vyčerpáno přesáhnout naplánováno a naplánované výdaje celkem nesmí přesáhnout příjmy rozpočtu (hlídá aplikace i databáze; zlepšení stavu projde vždy) |
 | Vlastní sloupce | tlačítko **Sloupce…**: rozpočet může mít libovolné další sloupce (text nebo číslo, číselné se v kapitolách sčítají), lze je přejmenovat, přesouvat a mazat; staré „Údaj 1/2“ se při načtení převedou na sloupce |
 | Souhrn | příjmy (plán / přijato), k rozdělení (+ naplánováno na výdaje), vyčerpáno, zbývá dočerpat; ukazatele čerpání |
 | Zobrazení | podkapitola je na stejné úrovni jako položky nadřazené kapitoly (`3.2` a `3.3`), odsazují se až její položky (`3.3.1`); záhlaví hlubší úrovně je vždy světlejší |
@@ -34,7 +34,7 @@ krok za krokem je v **[docs/NASAZENI.md](docs/NASAZENI.md)**.
 | Bezpečí dat | databáze: oprávnění kontroluje server (Row Level Security), denní šifrovaná záloha přes GitHub Actions; v prohlížeči: tlačítko **Zpět** (30 změn) a export JSON |
 | Export | záloha JSON (export/import), CSV pro Excel za vybraný rozpočet, tisk / PDF |
 | Nastavení | záložka ⚙ Nastavení: režim zobrazení světlý / tmavý / podle systému, účet a změna hesla |
-| Ostatní | hledání v položkách a poznámkách, sbalení/rozbalení kapitol |
+| Ostatní | hledání v položkách a poznámkách, sbalení/rozbalení kapitol; formuláře se ukládají klávesou **Enter** (v poznámce Ctrl+Enter) |
 
 Pravidla převzatá z Budget-CSMP: kapitola sčítá přímé položky + podkapitoly (každá položka právě jednou),
 přímé položky jsou před podkapitolami, nelze smazat poslední výdajovou ani příjmovou kořenovou kapitolu,

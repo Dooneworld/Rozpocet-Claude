@@ -681,6 +681,18 @@
                 buttons.forEach(b => { b.disabled = false; });
             }
         });
+        // Enter potvrdí formulář hlavním tlačítkem (Uložit / Přidat …). Bez toho by prohlížeč použil
+        // první tlačítko formuláře, tedy Zrušit. V poznámce (textarea) Enter dělá nový řádek, Ctrl+Enter uloží.
+        form.addEventListener("keydown", e => {
+            if (e.key !== "Enter" || e.isComposing || e.shiftKey || e.altKey) return;
+            const t = e.target;
+            // jen z polí formuláře; potvrzovací dialogy (smazání, konflikt) Enterem nic neprovedou
+            if (!/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.type === "checkbox" || t.type === "radio") return;
+            if (t.tagName === "TEXTAREA" && !(e.ctrlKey || e.metaKey)) return;
+            const main = [...form.querySelectorAll("#dialogActions button")].filter(b => b.value !== "cancel").pop();
+            e.preventDefault();
+            if (main && !main.disabled) form.requestSubmit(main);
+        });
         $("dialog").addEventListener("cancel", e => { e.preventDefault(); closeDialog(null); });
         $("dialog").addEventListener("click", e => {
             // klik na pozadí zavře jen nabídku akcí (formulář se nezavře omylem)

@@ -10,10 +10,10 @@ function fixture() {
     const c1 = M.addChapter(b, "expense", null, { name: "Zaměstnanci" });
     const c2 = M.addChapter(b, "expense", null, { name: "Služby" });
     const i1 = M.addChapter(b, "income", null, { name: "Dotace" });
+    const d = M.addItem(b, i1.id, { name: "Stát", allocated: 2000, spent: 1000 });
     const a = M.addItem(b, c1.id, { name: "Mzdy", allocated: 1000, spent: 400 });
     const bb = M.addItem(b, c1.id, { name: "Odvody", allocated: 300, spent: 100 });
     const c = M.addItem(b, c2.id, { name: "Nájem", allocated: 500, spent: 450 });
-    const d = M.addItem(b, i1.id, { name: "Stát", allocated: 2000, spent: 1000 });
     return { s, b, c1, c2, i1, a, bb, c, d };
 }
 
@@ -196,4 +196,33 @@ test("převod starých dat: Údaj 1/2 se stanou sloupci", () => {
     assert.deepEqual(it("p3").extra, { [place]: "Praha" });
     assert.equal(b.expense[0].field1Label, undefined);
     assert.equal(it("p1").field1, undefined);
+});
+
+test("naplánované výdaje nesmí přesáhnout příjmy", () => {
+    const { b, c1, c2, i1, a, d } = fixture(); // příjmy 2000, výdaje 1800
+    assert.throws(() => M.addItem(b, c1.id, { name: "X", allocated: 201 }), /vyšší než příjmy/);
+    M.addItem(b, c1.id, { name: "X", allocated: 200 }); // přesně na hraně
+    assert.throws(() => M.updateItem(b, a.id, { allocated: 1001 }), /vyšší než příjmy/);
+    assert.equal(a.allocated, 1000, "nic se nezměnilo");
+    assert.throws(() => M.updateItem(b, d.id, { allocated: 1999 }), /vyšší než příjmy/);
+    assert.throws(() => M.deleteItem(b, d.id), /vyšší než příjmy/);
+    assert.throws(() => M.deleteChapter(b, i1.id), /poslední příjmovou|vyšší než příjmy/);
+    const i2 = M.addChapter(b, "income", null, { name: "Dary" });
+    const dar = M.addItem(b, i2.id, { name: "Dar", allocated: 100 });
+    M.addItem(b, c2.id, { name: "Y", allocated: 100 }); // výdaje 2100 = příjmy 2100
+    assert.throws(() => M.deleteChapter(b, i2.id), /vyšší než příjmy/);
+    assert.throws(() => M.moveItem(b, dar.id, c2.id), /vyšší než příjmy/); // z příjmů do výdajů
+    assert.throws(() => M.moveChapter(b, i2.id, { parentId: c1.id }), /vyšší než příjmy/);
+    M.updateItem(b, d.id, { allocated: 3000 }); // navýšení příjmů jde vždy
+    M.moveItem(b, dar.id, c2.id);
+    M.deleteItem(b, a.id); // snížení výdajů jde vždy
+});
+
+test("rozpočet, který pravidlo porušuje, jde postupně opravit", () => {
+    const { b, a, bb, d } = fixture();
+    a.allocated = 5000; // např. starší data: výdaje 5800 > příjmy 2000
+    M.updateItem(b, a.id, { allocated: 4000 }); // zlepšení projde, i když stále přes
+    M.updateItem(b, d.id, { allocated: 2500 });
+    assert.throws(() => M.updateItem(b, bb.id, { allocated: 301 }), /vyšší než příjmy/);
+    M.updateItem(b, a.id, { name: "Mzdy 2" }); // úprava bez změny částky
 });
