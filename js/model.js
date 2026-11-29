@@ -9,7 +9,8 @@
  *
  * Každá hlavní kapitola může mít vlastní volitelné sloupce (columns: [{ id, name, type: "text" | "number" }]),
  * které platí pro celý její podstrom; hodnoty jsou u položek v item.extra[columnId] (text). Hlavní kapitola
- * má také pořadí tří pevných sloupců částek (amountOrder). U výdajů nesmí vyčerpáno přesáhnout naplánováno
+ * nese také pořadí tří pevných sloupců částek (amountOrder), které je společné pro celý rozpočet (všechny
+ * hlavní kapitoly mají stejné, aby částky byly vždy pod sebou). U výdajů nesmí vyčerpáno přesáhnout naplánováno
  * a naplánované výdaje celkem nesmí přesáhnout plánované příjmy rozpočtu.
  *
  * Soubor funguje v prohlížeči (globální objekt BudgetModel) i v Node (module.exports).
@@ -341,7 +342,18 @@
     /** Pořadí tří pevných sloupců částek v hlavní kapitole (permutace allocated, spent, remaining). */
     function setAmountOrder(budget, chapterId, order) {
         if (!isAmountOrder(order)) throw new Error("Neplatné pořadí sloupců.");
-        rootOf(budget, chapterId).amountOrder = order.slice();
+        rootOf(budget, chapterId); // kontrola existence
+        roots(budget).forEach(r => { r.amountOrder = order.slice(); });
+    }
+
+    /** Společné pořadí částek rozpočtu (podle první hlavní kapitoly). */
+    function amountOrderOf(budget) {
+        const r = roots(budget).find(x => isAmountOrder(x.amountOrder));
+        return r ? r.amountOrder.slice() : AMOUNT_COLUMNS.slice();
+    }
+
+    function roots(budget) {
+        return (budget[KIND.EXPENSE] || []).concat(budget[KIND.INCOME] || []);
     }
 
     function isAmountOrder(order) {
@@ -454,6 +466,7 @@
             p.chapter.children.push(ch);
         } else {
             if (kind !== KIND.EXPENSE && kind !== KIND.INCOME) throw new Error("Neznámý druh kapitoly.");
+            ch.amountOrder = amountOrderOf(budget);
             budget[kind].push(ch);
         }
         return ch;
@@ -595,7 +608,7 @@
         } else if (destRoot && destRoot !== oldRoot) {
             remapExtra(f.chapter, oldRoot.columns, destRoot.columns);
             f.chapter.columns = [];
-            f.chapter.amountOrder = AMOUNT_COLUMNS.slice();
+            f.chapter.amountOrder = amountOrderOf(budget);
         }
     }
 
@@ -634,6 +647,8 @@
                 const budgetCols = Array.isArray(b.columns) ? b.columns : (hasFieldData(b) ? migrateFieldColumns(b) : null);
                 nb.expense = (b.expense || []).map(c => normalizeRoot(c, budgetCols));
                 nb.income = (b.income || []).map(c => normalizeRoot(c, budgetCols));
+                const order = amountOrderOf(nb);
+                roots(nb).forEach(r => { r.amountOrder = order.slice(); }); // pořadí částek je společné
                 return nb;
             });
             state.years.push({ year, budgets });
@@ -816,7 +831,7 @@
         createState, createBudget, createChapter, createItem,
         getYear, getBudget, walkChapters, findChapter, findItem, itemNumber, isInSubtree, countSubtree,
         chapterTotals, kindTotals, budgetSummary, checkSpent, checkPlan, checkPlanMove, chapterColumnSum,
-        columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder,
+        columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder, amountOrderOf,
         addYear, deleteYear, copyBudgetStructure, addBudget, renameBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets,

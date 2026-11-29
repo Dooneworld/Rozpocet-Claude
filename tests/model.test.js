@@ -179,6 +179,9 @@ test("volitelné sloupce u hlavní kapitoly: přidání, hodnoty, součet, pořa
     M.deleteColumn(b, x.id);
     M.setAmountOrder(b, sub.id, ["remaining", "allocated", "spent"]);
     assert.deepEqual(c1.amountOrder, ["remaining", "allocated", "spent"]);
+    M.walkChapters(b, (ch, info) => { if (info.depth === 1) assert.deepEqual(ch.amountOrder, ["remaining", "allocated", "spent"], "pořadí částek je společné pro celý rozpočet"); });
+    assert.deepEqual(M.addChapter(b, "expense", null, { name: "Nová" }).amountOrder, ["remaining", "allocated", "spent"], "nová kapitola převezme pořadí");
+    M.deleteChapter(b, b.expense[b.expense.length - 1].id);
     assert.throws(() => M.setAmountOrder(b, c1.id, ["allocated", "allocated", "spent"]), /Neplatné/);
     const csv = M.budgetToCsv(b).split("\r\n");
     assert.match(csv[0], /Poznámka;Počet osob;Smlouva$/);

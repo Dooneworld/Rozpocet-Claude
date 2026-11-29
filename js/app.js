@@ -218,31 +218,41 @@
         return `<div class="bar ${cls}" title="${allocated ? Math.round(ratio * 100) + " %" : "bez rozpočtu"}"><span style="width:${w}%"></span></div>`;
     }
 
+    /** Ukazatel podílu value / total (0–100 %); inverse = plní se zprava. */
+    function shareBar(value, total, inverse) {
+        const ratio = total > 0 ? Math.max(0, Math.min(1, value / total)) : 0;
+        const pct = Math.round(ratio * 100);
+        return `<div class="bar${inverse ? " inv" : ""}" title="${total > 0 ? pct + " % příjmů" : "bez příjmů"}"><span style="width:${ratio * 100}%"></span></div>`;
+    }
+
     function renderSummary(b) {
         const s = M.budgetSummary(b);
         const neg = n => n < 0 ? " neg" : "";
+        const pct = n => s.income > 0 ? Math.round(n / s.income * 100) + " % příjmů" : "&nbsp;";
         $("summary").innerHTML = `
             <div class="card stat">
                 <div class="stat-label">Příjmy (rozpočet)</div>
                 <div class="stat-value">${money(s.income)}</div>
-                <div class="stat-sub">přijato ${money(s.received)}</div>
-                ${ratioBar(s.received, s.income)}
+                <div class="stat-sub">z toho naplánováno ${money(s.allocated)} · přijato ${money(s.received)}</div>
+                ${shareBar(s.allocated, s.income)}
             </div>
             <div class="card stat">
                 <div class="stat-label">K rozdělení</div>
                 <div class="stat-value${neg(s.unassigned)}">${money(s.unassigned)}</div>
-                <div class="stat-sub">naplánováno na výdaje ${money(s.allocated)}</div>
+                <div class="stat-sub">${pct(s.unassigned)} zbývá naplánovat</div>
+                ${shareBar(s.unassigned, s.income, true)}
             </div>
             <div class="card stat">
                 <div class="stat-label">Vyčerpáno</div>
                 <div class="stat-value">${money(s.spent)}</div>
-                <div class="stat-sub">${s.allocated ? Math.round(s.spent / s.allocated * 100) + " % naplánovaného" : "&nbsp;"}</div>
-                ${ratioBar(s.spent, s.allocated)}
+                <div class="stat-sub">${pct(s.spent)}</div>
+                ${shareBar(s.spent, s.income)}
             </div>
             <div class="card stat">
                 <div class="stat-label">Zbývá dočerpat</div>
                 <div class="stat-value${neg(s.remaining)}">${money(s.remaining)}</div>
                 <div class="stat-sub">příjmy − vyčerpáno · ${esc(b.name)} ${esc(ui.year)}${canEdit() ? "" : " · jen čtení"}</div>
+                ${shareBar(s.remaining, s.income)}
             </div>`;
     }
 
@@ -311,12 +321,14 @@
     }
 
     /** Tři buňky částek v pořadí hlavní kapitoly. */
+    /** Tři buňky částek v pořadí rozpočtu; když je vyčerpáno 100 % (zbývá 0), jsou zelené. */
     function amountCells(root, kind, allocated, spent) {
         const rem = allocated - spent;
+        const done = allocated > 0 && spent >= allocated - 1e-9 ? " done" : "";
         const cell = {
-            allocated: `<span class="c-amt num" data-label="${AMOUNT_LABEL[kind].allocated}">${money(allocated)}</span>`,
-            spent: `<span class="c-amt num" data-label="${AMOUNT_LABEL[kind].spent}">${money(spent)}${ratioBar(spent, allocated, true)}</span>`,
-            remaining: `<span class="c-amt num${rem < 0 ? " neg" : ""}" data-label="Zbývá">${money(rem)}</span>`
+            allocated: `<span class="c-amt num${done}" data-label="${AMOUNT_LABEL[kind].allocated}">${money(allocated)}</span>`,
+            spent: `<span class="c-amt num${done}" data-label="${AMOUNT_LABEL[kind].spent}">${money(spent)}${ratioBar(spent, allocated, true)}</span>`,
+            remaining: `<span class="c-amt num${done}${rem < 0 && !done ? " neg" : ""}" data-label="Zbývá">${money(rem)}</span>`
         };
         return amountOrderOf(root).map(k => cell[k]).join("");
     }
@@ -393,6 +405,7 @@
                 <div class="settings-group">
                     <div class="legend">Účet</div>
                     <p class="settings-line"><b>${esc(store.user.email)}</b><br><span class="muted">Role: ${store.user.roleNames.length ? esc(store.user.roleNames.join(", ")) : "zatím žádná (požádejte administrátora)"}${store.isAdmin() ? " · vidí a upravuje vše" : ""}</span></p>
+                    ${store.isAdmin() ? "" : `<p class="settings-line muted small">Role a oprávnění nastavuje administrátor na záložce 🛡 Administrace. Prvního administrátora je nutné nastavit v Supabase (SQL Editor, krok 2.3 v <code>docs/NASAZENI.md</code>).</p>`}
                     ${!store.isAdmin() && currentYear() ? `<ul class="role-list">${currentYear().budgets.map(b => `<li><b>${esc(b.code)}</b> ${esc(b.name)}: ${esc(store.roleLabel(b))}</li>`).join("")}</ul>` : ""}
                     <div class="settings-actions">
                         <button type="button" class="btn btn-ghost" data-action="change-password">Změnit heslo</button>
@@ -404,6 +417,11 @@
                 <div class="settings-group">
                     <div class="legend">Úložiště dat</div>
                     <p class="settings-line">Data jsou uložena <b>jen v tomto prohlížeči</b>. Pro sdílená data všech uživatelů nastavte databázi Supabase (návod v <code>docs/NASAZENI.md</code>).</p>
+                </div>
+                <div class="settings-group">
+                    <div class="legend">Role a oprávnění</div>
+                    <p class="settings-line">V tomto režimu nejsou žádní uživatelé, takže ani role. Záložka <b>🛡 Administrace</b> (role, práva k rozpočtům, uživatelé)
+                    se objeví po připojení k Supabase: vyplňte <code>js/config.js</code> (kroky 1–3 v <code>docs/NASAZENI.md</code>) a přihlaste se jako administrátor.</p>
                 </div>
             </div>`;
         $("settingsView").innerHTML = `

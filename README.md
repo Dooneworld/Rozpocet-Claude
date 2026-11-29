@@ -25,7 +25,7 @@ krok za krokem je v **[docs/NASAZENI.md](docs/NASAZENI.md)**.
 | Struktura | Rozpočet → Kapitola → Podkapitoly (libovolná hloubka) → Položky; výdajové i příjmové kapitoly se číslují každé samostatně od `1` |
 | Číslování | automatické: položky `N.M`; přímé položky jsou před podkapitolami a sdílejí s nimi pořadí (kapitola 1 se dvěma položkami má položky `1.1`, `1.2` a podkapitolu `1.3`, její položky `1.3.1` …) |
 | Položka | název, naplánováno, vyčerpáno, zbývá (dopočet), poznámka; u výdajů nesmí vyčerpáno přesáhnout naplánováno a naplánované výdaje celkem nesmí přesáhnout příjmy rozpočtu (hlídá aplikace i databáze; zlepšení stavu projde vždy) |
-| Vlastní sloupce | každá hlavní kapitola má vlastní sloupce (text nebo číslo, číselné se sčítají), platí i pro její podkapitoly; přidávají se tlačítkem **+** za „Název“ v záhlaví kapitoly, přejmenují kliknutím na záhlaví a přehazují přetažením; tři sloupce částek (naplánováno, vyčerpáno, zbývá) lze přehazovat jen mezi sebou; na mobilu přes menu kapitoly → *Sloupce kapitoly…*; měnit je smí jen administrátor nebo role s právem *úpravy + sloupce* |
+| Vlastní sloupce | každá hlavní kapitola má vlastní sloupce (text nebo číslo, číselné se sčítají), platí i pro její podkapitoly; přidávají se tlačítkem **+** za „Název“ v záhlaví kapitoly, přejmenují kliknutím na záhlaví a přehazují přetažením; tři sloupce částek (naplánováno, vyčerpáno, zbývá) lze přehazovat jen mezi sebou a jejich pořadí platí pro celý rozpočet, takže jsou vždy pod sebou; na mobilu přes menu kapitoly → *Sloupce kapitoly…*; měnit je smí jen administrátor nebo role s právem *úpravy + sloupce* |
 | Souhrn | příjmy (plán / přijato), k rozdělení (+ naplánováno na výdaje), vyčerpáno, zbývá dočerpat; ukazatele čerpání |
 | Zobrazení | podkapitola je na stejné úrovni jako položky nadřazené kapitoly (`3.2` a `3.3`), odsazují se až její položky (`3.3.1`); záhlaví hlubší úrovně je vždy světlejší |
 | Úpravy | přidat / upravit / smazat položku i kapitolu (smazání kapitoly maže celý podstrom a ukáže počet položek), posun nahoru/dolů, přesun do jiné kapitoly, přesun kapitoly i se změnou úrovně (do vlastního podstromu nelze) |
@@ -38,7 +38,7 @@ krok za krokem je v **[docs/NASAZENI.md](docs/NASAZENI.md)**.
 
 Pravidla převzatá z Budget-CSMP: kapitola sčítá přímé položky + podkapitoly (každá položka právě jednou),
 přímé položky jsou před podkapitolami, nelze smazat poslední výdajovou ani příjmovou kořenovou kapitolu,
-„K rozdělení“ = příjmy − naplánováno na výdaje, „Zbývá dočerpat“ = příjmy − vyčerpáno.
+„K rozdělení“ = příjmy − naplánováno na výdaje, „Zbývá dočerpat“ = příjmy − vyčerpáno. Ukazatele v přehledu jsou vždy podílem příjmů (naplánováno, k rozdělení, vyčerpáno, zbývá). Řádek, kde je vyčerpáno 100 % (zbývá 0), má částky zeleně.
 
 ## Spuštění lokálně
 
