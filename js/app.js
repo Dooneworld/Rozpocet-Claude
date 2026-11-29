@@ -1,12 +1,15 @@
 /*
  * Rozpočet ČSMP – uživatelské rozhraní.
- * Žádné knihovny, žádný server: stav se ukládá do localStorage, zálohuje se exportem JSON.
+ *
+ * Data obstarává „store“:
+ *  - SupabaseStore (js/store-supabase.js): sdílená databáze, přihlášení, oprávnění, realtime,
+ *    kontrola souběžných úprav – použije se, když je vyplněn js/config.js;
+ *  - LocalStore (js/store-local.js): data jen v tomto prohlížeči – pro vyzkoušení bez databáze.
  */
 (function () {
     "use strict";
 
     const M = window.BudgetModel;
-    const STORAGE_KEY = "rozpocet-csmp:data:v1";
     const UI_KEY = "rozpocet-csmp:ui:v1";
     const META_KEY = "rozpocet-csmp:meta:v1";
     const SETTINGS_KEY = "rozpocet-csmp:settings:v1";
@@ -15,7 +18,6 @@
         { value: "light", label: "Světlý" },
         { value: "dark", label: "Tmavý" }
     ];
-    const UNDO_LIMIT = 30;
 
     const $ = id => document.getElementById(id);
     const fmt = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
@@ -23,14 +25,16 @@
     const esc = s => String(s === null || s === undefined ? "" : s)
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-    let state;
+    const config = window.APP_CONFIG || {};
+    const remote = !!(config.supabaseUrl && config.supabaseAnonKey);
+    let store;
     let ui = { year: null, budget: null, view: "budget", collapsed: {}, search: "" };
     let settings = { theme: "system" };
     let meta = { lastExport: null, changesSinceExport: 0 };
-    const undoStack = [];
-    let storageOk = true;
+    let editing = null; // { kind: "item"|"chapter", id, version } – otevřený formulář úprav
+    let accessCache = null;
 
-    // ------------------------------------------------------------ úložiště
+    // ------------------------------------------------------------ úložiště nastavení
 
     function readJson(key) {
         try {
@@ -50,80 +54,68 @@
         }
     }
 
-    function loadState() {
-        const raw = readJson(STORAGE_KEY);
-        if (raw) {
-            try {
-                return M.normalizeState(raw);
-            } catch (e) {
-                showBanner("Uložená data se nepodařilo načíst (" + e.message + "). Zobrazuji ukázková data; původní záznam zůstal v prohlížeči beze změny.");
-                storageOk = false; // nepřepisovat poškozená data automaticky
-                return M.sampleState();
-            }
-        }
-        return M.sampleState();
-    }
-
-    function persist() {
-        if (!storageOk) return;
-        if (!writeJson(STORAGE_KEY, state)) {
-            showBanner("Změny se nepodařilo uložit do prohlížeče (soukromé okno nebo plné úložiště?). Exportujte zálohu, jinak o změny přijdete.");
-        } else {
-            hideBanner();
-        }
-    }
-
     function saveUi() { writeJson(UI_KEY, ui); }
     function saveMeta() { writeJson(META_KEY, meta); }
 
     function showBanner(text) {
         const el = $("storageWarning");
         el.textContent = text;
-        el.hidden = false;
+        el.hidden = !text;
     }
 
-    function hideBanner() { $("storageWarning").hidden = true; }
+    function setBusy(on) { document.body.classList.toggle("busy", !!on); }
 
-    // ------------------------------------------------------------ změny stavu
+    // ------------------------------------------------------------ provádění změn
 
-    /** Provede změnu stavu s možností vrácení. fn dostane aktuální rozpočet (může být null). */
-    function mutate(label, fn) {
-        const snapshot = JSON.stringify(state);
+    /** Provede operaci úložiště, překreslí a ukáže potvrzení. Chyby propadají volajícímu. */
+    async function run(label, fn) {
+        setBusy(true);
         try {
-            fn(currentBudget());
-        } catch (e) {
-            state = JSON.parse(snapshot);
-            throw e;
+            await fn();
+        } finally {
+            setBusy(false);
         }
-        undoStack.push({ label, snapshot });
-        if (undoStack.length > UNDO_LIMIT) undoStack.shift();
-        meta.changesSinceExport++;
-        saveMeta();
-        persist();
-        render();
-        toast(label, true);
-    }
-
-    function undo() {
-        const last = undoStack.pop();
-        if (!last) return;
-        state = JSON.parse(last.snapshot);
-        persist();
+        if (store.mode === "local") { meta.changesSinceExport++; saveMeta(); }
         ensureSelection();
         render();
-        toast("Vráceno: " + last.label);
+        if (label) toast(label, store.canUndo);
+    }
+
+    /** Jako run, ale chybu ukáže jako hlášku (pro akce mimo formulář). */
+    async function runSafe(label, fn) {
+        try {
+            await run(label, fn);
+        } catch (e) {
+            if (isConflict(e)) render();
+            toast(e.message);
+        }
+    }
+
+    function isConflict(e) {
+        return e && e.name === "ConflictError";
+    }
+
+    async function undo() {
+        if (!store.canUndo) return;
+        const label = await store.undo();
+        ensureSelection();
+        render();
+        if (label) toast("Vráceno: " + label);
     }
 
     // ------------------------------------------------------------ výběr
 
-    function currentYear() { return M.getYear(state, ui.year); }
-    function currentBudget() { return M.getBudget(state, ui.year, ui.budget); }
+    function state() { return store.state; }
+    function currentYear() { return M.getYear(state(), ui.year); }
+    function currentBudget() { return M.getBudget(state(), ui.year, ui.budget); }
+    function canEdit() { return store.canEdit(currentBudget()); }
 
     function ensureSelection() {
-        if (!state.years.length) { ui.year = null; ui.budget = null; return; }
+        const s = state();
+        if (!s.years.length) { ui.year = null; ui.budget = null; saveUi(); return; }
         if (!currentYear()) {
             const thisYear = new Date().getFullYear();
-            const y = M.getYear(state, thisYear) || state.years[state.years.length - 1];
+            const y = M.getYear(s, thisYear) || s.years[s.years.length - 1];
             ui.year = y.year;
         }
         const y = currentYear();
@@ -131,19 +123,40 @@
         saveUi();
     }
 
+    async function selectYear(year) {
+        ui.year = Number(year);
+        ui.view = "budget";
+        setBusy(true);
+        try {
+            await store.loadYear(ui.year);
+        } catch (e) {
+            toast(e.message);
+        } finally {
+            setBusy(false);
+        }
+        ensureSelection();
+        render();
+    }
+
     // ------------------------------------------------------------ vykreslení
 
     function render() {
+        if (store.warning !== undefined) showBanner(store.warning);
+        $("authView").hidden = true;
+        $("app").hidden = false;
         renderYears();
         renderTabs();
         const inSettings = ui.view === "settings";
         $("settingsView").hidden = !inSettings;
+        document.body.classList.toggle("read-only", !inSettings && !canEdit());
+        $("undoBtn").hidden = store.mode !== "local";
+        $("undoBtn").disabled = !store.canUndo;
+        $("undoBtn").title = store.canUndo ? "Zpět: " + store.undoLabel : "Zpět";
+        renderFooter();
         if (inSettings) {
             document.querySelectorAll(".kind-section, .summary, .toolbar").forEach(el => { el.hidden = true; });
             $("emptyState").hidden = true;
             renderSettings();
-            $("undoBtn").disabled = undoStack.length === 0;
-            renderBackupInfo();
             return;
         }
         const b = currentBudget();
@@ -151,23 +164,28 @@
         document.querySelectorAll(".kind-section, .summary, .toolbar").forEach(el => { el.hidden = !has; });
         $("emptyState").hidden = has;
         if (!has) {
-            $("emptyState").innerHTML = state.years.length
-                ? `<p>V roce ${esc(ui.year)} zatím není žádný rozpočet.</p><button class="btn btn-primary" data-action="add-budget">+ Přidat rozpočet</button>`
-                : `<p>Zatím není založen žádný rok.</p><button class="btn btn-primary" data-action="add-year">+ Přidat rok</button>`;
+            const admin = store.isAdmin();
+            if (state().years.length) {
+                $("emptyState").innerHTML = admin
+                    ? `<p>V roce ${esc(ui.year)} zatím není žádný rozpočet.</p><button class="btn btn-primary" data-action="add-budget">+ Přidat rozpočet</button>`
+                    : `<p>V roce ${esc(ui.year)} nemáte přístup k žádnému rozpočtu.</p><p class="muted">Požádejte administrátora o přidělení přístupu.</p>`;
+            } else {
+                $("emptyState").innerHTML = admin
+                    ? `<p>Zatím není založen žádný rok.</p><button class="btn btn-primary" data-action="add-year">+ Přidat rok</button>`
+                    : `<p>Zatím tu nejsou žádné rozpočty.</p><p class="muted">Administrátor musí nejdřív založit rok a přidělit vám přístup.</p>`;
+            }
         } else {
             renderSummary(b);
             renderTree(b, "expense", $("expenseTree"));
             renderTree(b, "income", $("incomeTree"));
         }
-        $("undoBtn").disabled = undoStack.length === 0;
-        $("undoBtn").title = undoStack.length ? "Zpět: " + undoStack[undoStack.length - 1].label : "Zpět";
-        renderBackupInfo();
     }
 
     function renderYears() {
         const sel = $("yearSelect");
-        sel.innerHTML = state.years.map(y => `<option value="${y.year}"${y.year === ui.year ? " selected" : ""}>${y.year}</option>`).join("")
-            + `<option value="__new">+ Nový rok…</option>`;
+        sel.innerHTML = state().years.map(y => `<option value="${y.year}"${y.year === ui.year ? " selected" : ""}>${y.year}</option>`).join("")
+            + (store.isAdmin() ? `<option value="__new">+ Nový rok…</option>` : "");
+        sel.hidden = !state().years.length && !store.isAdmin();
     }
 
     function renderTabs() {
@@ -176,9 +194,10 @@
         const tabs = y ? y.budgets.map(b =>
             `<button type="button" role="tab" class="tab${!inSettings && b.code === ui.budget ? " active" : ""}" aria-selected="${!inSettings && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}">
                 <span class="tab-code">${esc(b.code)}</span><span class="tab-name">${esc(b.name)}</span></button>`).join("") : "";
-        $("budgetTabs").innerHTML = tabs + (y ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
+        $("budgetTabs").innerHTML = tabs
+            + (y && store.isAdmin() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
             + `<button type="button" role="tab" class="tab tab-settings${inSettings ? " active" : ""}" aria-selected="${inSettings}" data-action="open-settings" aria-label="Nastavení" title="Nastavení">
-                <span class="tab-code">⚙<span class="tab-settings-label"> Nastavení</span></span><span class="tab-name">vzhled</span></button>`;
+                <span class="tab-code">⚙<span class="tab-settings-label"> Nastavení</span></span><span class="tab-name">${store.mode === "remote" ? "účet a vzhled" : "vzhled"}</span></button>`;
     }
 
     function ratioBar(spent, allocated, compact) {
@@ -213,7 +232,7 @@
             <div class="card stat">
                 <div class="stat-label">Zbývá dočerpat</div>
                 <div class="stat-value${neg(s.remaining)}">${money(s.remaining)}</div>
-                <div class="stat-sub">${esc(b.name)} · ${esc(ui.year)}</div>
+                <div class="stat-sub">${esc(b.name)} · ${esc(ui.year)}${canEdit() ? "" : " · jen čtení"}</div>
             </div>`;
     }
 
@@ -252,6 +271,7 @@
         const fieldLabels = [ch.field1Label, ch.field2Label].filter(Boolean);
         const items = ch.items.map((it, i) => ({ it, i })).filter(x => !ui.search || itemMatches(x.it) || matchesSearch(ch.name));
         const children = ch.children.filter(chapterMatches);
+        const edit = canEdit();
         return `
         <article class="chapter depth-${Math.min(info.depth, 4)}" data-chapter="${esc(ch.id)}">
             <div class="row chapter-row${collapsed ? " collapsed" : ""}">
@@ -264,43 +284,66 @@
                 <span class="c-amt num" data-label="${info.kind === "income" ? "Plánováno" : "Přiděleno"}">${money(t.allocated)}</span>
                 <span class="c-amt num" data-label="${info.kind === "income" ? "Přijato" : "Vyčerpáno"}">${money(t.spent)}${ratioBar(t.spent, t.allocated, true)}</span>
                 <span class="c-amt num${t.remaining < 0 ? " neg" : ""}" data-label="Zbývá">${money(t.remaining)}</span>
-                <button type="button" class="icon-btn more" data-action="chapter-menu" data-id="${esc(ch.id)}" aria-label="Akce kapitoly ${esc(info.number)}">⋯</button>
+                ${edit ? `<button type="button" class="icon-btn more" data-action="chapter-menu" data-id="${esc(ch.id)}" aria-label="Akce kapitoly ${esc(info.number)}">⋯</button>` : `<span></span>`}
             </div>
             ${collapsed ? "" : `
             <div class="chapter-body">
-                ${items.map(({ it, i }) => renderItem(it, M.itemNumber(info, ch, i), ch, info)).join("")}
+                ${items.map(({ it, i }) => renderItem(it, M.itemNumber(info, ch, i), ch, info, edit)).join("")}
                 ${children.map(c => renderChapter(c, infos)).join("")}
-                <div class="row add-row">
+                ${edit ? `<div class="row add-row">
                     <button type="button" class="btn btn-ghost btn-sm" data-action="add-item" data-id="${esc(ch.id)}">+ Položka</button>
                     <button type="button" class="btn btn-ghost btn-sm" data-action="add-sub" data-id="${esc(ch.id)}">+ Podkapitola</button>
-                </div>
+                </div>` : ""}
             </div>`}
         </article>`;
     }
 
-    function renderItem(it, number, ch, info) {
+    function renderItem(it, number, ch, info, edit) {
         const rem = it.allocated - it.spent;
         const extra = [];
         if (ch.field1Label && it.field1) extra.push(`<span class="chip"><b>${esc(ch.field1Label)}:</b> ${esc(it.field1)}</span>`);
         if (ch.field2Label && it.field2) extra.push(`<span class="chip"><b>${esc(ch.field2Label)}:</b> ${esc(it.field2)}</span>`);
+        const name = esc(it.name) || '<em class="muted">(bez názvu)</em>';
         return `
             <div class="row item-row${it.spent > it.allocated ? " is-over" : ""}" data-item="${esc(it.id)}">
                 <span class="c-num">${esc(number)}</span>
                 <span class="c-name">
-                    <button type="button" class="link name" data-action="edit-item" data-id="${esc(it.id)}">${esc(it.name) || '<em class="muted">(bez názvu)</em>'}</button>
+                    ${edit ? `<button type="button" class="link name" data-action="edit-item" data-id="${esc(it.id)}">${name}</button>` : `<span class="name">${name}</span>`}
                     ${it.note ? `<span class="note">${esc(it.note)}</span>` : ""}
                     ${extra.length ? `<span class="chips">${extra.join("")}</span>` : ""}
                 </span>
                 <span class="c-amt num" data-label="${info.kind === "income" ? "Plánováno" : "Přiděleno"}">${money(it.allocated)}</span>
                 <span class="c-amt num" data-label="${info.kind === "income" ? "Přijato" : "Vyčerpáno"}">${money(it.spent)}${ratioBar(it.spent, it.allocated, true)}</span>
                 <span class="c-amt num${rem < 0 ? " neg" : ""}" data-label="Zbývá">${money(rem)}</span>
-                <button type="button" class="icon-btn more" data-action="item-menu" data-id="${esc(it.id)}" aria-label="Akce položky ${esc(number)}">⋯</button>
+                ${edit ? `<button type="button" class="icon-btn more" data-action="item-menu" data-id="${esc(it.id)}" aria-label="Akce položky ${esc(number)}">⋯</button>` : `<span></span>`}
             </div>`;
     }
 
+    // ------------------------------------------------------------ nastavení
+
     function renderSettings() {
+        const remoteMode = store.mode === "remote";
+        const account = remoteMode ? `
+            <div class="card settings-card">
+                <div class="settings-group">
+                    <div class="legend">Účet</div>
+                    <p class="settings-line"><b>${esc(store.user.email)}</b><br><span class="muted">${store.isAdmin() ? "Administrátor – vidí a upravuje vše" : "Přístup podle rozpočtů (viz níže)"}</span></p>
+                    ${!store.isAdmin() && currentYear() ? `<ul class="role-list">${currentYear().budgets.map(b => `<li><b>${esc(b.code)}</b> ${esc(b.name)}: ${esc(store.roleLabel(b))}</li>`).join("")}</ul>` : ""}
+                    <div class="settings-actions">
+                        <button type="button" class="btn btn-ghost" data-action="change-password">Změnit heslo</button>
+                        <button type="button" class="btn btn-ghost" data-action="sign-out">Odhlásit se</button>
+                    </div>
+                </div>
+            </div>` : `
+            <div class="card settings-card">
+                <div class="settings-group">
+                    <div class="legend">Úložiště dat</div>
+                    <p class="settings-line">Data jsou uložena <b>jen v tomto prohlížeči</b>. Pro sdílená data všech uživatelů nastavte databázi Supabase (návod v <code>docs/NASAZENI.md</code>).</p>
+                </div>
+            </div>`;
         $("settingsView").innerHTML = `
             <h2>Nastavení</h2>
+            ${account}
             <div class="card settings-card">
                 <fieldset class="settings-group">
                     <legend>Režim zobrazení</legend>
@@ -310,8 +353,47 @@
                         <span><b>${esc(t.label)}</b>${t.hint ? `<small>${esc(t.hint)}</small>` : ""}</span>
                     </label>`).join("")}
                 </fieldset>
+                <p class="muted small">Vzhled se ukládá jen v tomto prohlížeči.</p>
             </div>
-            <p class="muted">Nastavení platí pro tento prohlížeč.</p>`;
+            ${remoteMode && store.isAdmin() ? `<div class="card settings-card" id="accessCard"><div class="settings-group"><div class="legend">Přístupy k rozpočtům roku ${esc(ui.year || "")}</div><p class="muted">Načítám…</p></div></div>` : ""}`;
+        if (remoteMode && store.isAdmin()) renderAccess();
+    }
+
+    const ROLE_OPTIONS = [["", "bez přístupu"], ["viewer", "jen čtení"], ["manager", "úpravy"]];
+
+    async function renderAccess() {
+        const card = $("accessCard");
+        const y = currentYear();
+        if (!card) return;
+        if (!y || !y.budgets.length) {
+            card.querySelector(".settings-group").innerHTML = `<div class="legend">Přístupy k rozpočtům</div><p class="muted">V tomto roce zatím nejsou rozpočty.</p>`;
+            return;
+        }
+        try {
+            const [users, members] = await Promise.all([store.listUsers(), store.listMembers(y.budgets.map(b => b.id))]);
+            accessCache = { users, members };
+            const role = (b, u) => (members.find(m => m.budget_id === b.id && m.user_id === u.user_id) || {}).role || "";
+            const el = $("accessCard");
+            if (!el) return;
+            el.querySelector(".settings-group").innerHTML = `
+                <div class="legend">Přístupy k rozpočtům roku ${esc(y.year)}</div>
+                <p class="muted small">Nové uživatele zakládáte v Supabase (Authentication → Users → Add user). Tady jim přidělíte rozpočty. Při založení nového roku kopií se přístupy přenesou.</p>
+                <div class="access-list">
+                ${users.map(u => `
+                    <div class="access-user">
+                        <div class="access-email"><b>${esc(u.email)}</b>${u.is_admin ? ` <span class="chip">administrátor</span>` : ""}</div>
+                        ${u.is_admin ? `<div class="muted small">Administrátor má přístup ke všemu.</div>` : `<div class="access-roles">
+                        ${y.budgets.map(b => `
+                            <label class="access-role"><span>${esc(b.code)}</span>
+                                <select data-access-budget="${esc(b.id)}" data-access-user="${esc(u.user_id)}">
+                                    ${ROLE_OPTIONS.map(([v, l]) => `<option value="${v}"${role(b, u) === v ? " selected" : ""}>${l}</option>`).join("")}
+                                </select></label>`).join("")}
+                        </div>`}
+                    </div>`).join("")}
+                </div>`;
+        } catch (e) {
+            card.querySelector(".settings-group").innerHTML = `<div class="legend">Přístupy</div><p class="form-error">${esc(e.message)}</p>`;
+        }
     }
 
     function applyTheme() {
@@ -320,8 +402,14 @@
         else root.removeAttribute("data-theme");
     }
 
-    function renderBackupInfo() {
+    function renderFooter() {
         const el = $("lastBackup");
+        if (store.mode === "remote") {
+            $("footNote").innerHTML = `Přihlášen: <b>${esc(store.user.email)}</b> · data jsou sdílená v databázi, změny ostatních se zobrazují automaticky.`;
+            el.textContent = "";
+            return;
+        }
+        $("footNote").innerHTML = `Data jsou uložena jen v tomto prohlížeči. Pravidelně si je zálohujte přes <strong>☰ → Exportovat zálohu</strong>.`;
         if (meta.lastExport) {
             const d = new Date(meta.lastExport);
             el.textContent = "Poslední záloha: " + d.toLocaleString("cs-CZ") + (meta.changesSinceExport ? " · od té doby " + meta.changesSinceExport + " změn" : "");
@@ -330,19 +418,57 @@
         }
     }
 
+    // ------------------------------------------------------------ přihlášení
+
+    function showLogin(message) {
+        $("app").hidden = true;
+        $("authView").hidden = false;
+        $("authError").hidden = !message;
+        $("authError").textContent = message || "";
+        setTimeout(() => $("authEmail").focus(), 0);
+    }
+
+    async function onLogin(e) {
+        e.preventDefault();
+        const email = $("authEmail").value.trim();
+        const password = $("authPassword").value;
+        const btn = $("authSubmit");
+        btn.disabled = true;
+        $("authError").hidden = true;
+        try {
+            await store.signIn(email, password);
+            $("authPassword").value = "";
+            await afterSignedIn();
+        } catch (err) {
+            $("authError").textContent = err.message;
+            $("authError").hidden = false;
+        } finally {
+            btn.disabled = false;
+        }
+    }
+
+    async function afterSignedIn() {
+        ensureSelection();
+        if (ui.year !== null) await store.loadYear(ui.year);
+        ensureSelection();
+        render();
+    }
+
     // ------------------------------------------------------------ dialogy
 
     let dialogResolve = null;
 
     /**
-     * Otevře dialog. opts: { title, body (HTML), actions: [{label, value, cls}], onSubmit(value, form) → true/false nebo vyhodí chybu }.
+     * Otevře dialog. opts: { title, body (HTML), actions: [{label, value, cls}], onSubmit(value, form) → (async) false = nezavírat }.
      * Vrací Promise s hodnotou tlačítka (nebo null při zrušení).
      */
     function openDialog(opts) {
         const dlg = $("dialog");
+        if (dlg.open) closeDialog(null);
         $("dialogTitle").textContent = opts.title || "";
         $("dialogBody").innerHTML = opts.body || "";
         $("dialogError").hidden = true;
+        $("dialogNotice").hidden = true;
         const actions = opts.actions || [{ label: "Zavřít", value: "cancel" }];
         $("dialogActions").innerHTML = actions.map(a =>
             `<button type="submit" value="${esc(a.value)}" class="btn ${a.cls || "btn-ghost"}"${a.value === "cancel" ? " formnovalidate" : ""}>${esc(a.label)}</button>`).join("");
@@ -351,29 +477,35 @@
             dialogResolve = { resolve, onSubmit: opts.onSubmit };
             if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
             const first = dlg.querySelector("#dialogBody input, #dialogBody select, #dialogBody textarea");
-            if (first && !opts.sheet) { first.focus(); if (first.select) first.select(); }
+            if (first && !opts.sheet && window.matchMedia("(pointer: fine)").matches) { first.focus(); if (first.select) first.select(); }
         });
     }
 
     function closeDialog(value) {
         const dlg = $("dialog");
         if (dlg.open) { if (typeof dlg.close === "function") dlg.close(); else dlg.removeAttribute("open"); }
+        editing = null;
         if (dialogResolve) { const r = dialogResolve.resolve; dialogResolve = null; r(value); }
     }
 
     function setupDialog() {
         const form = $("dialogForm");
-        form.addEventListener("submit", e => {
+        form.addEventListener("submit", async e => {
             e.preventDefault();
             const value = e.submitter ? e.submitter.value : "ok";
             if (value === "cancel" || !dialogResolve || !dialogResolve.onSubmit) { closeDialog(value === "cancel" ? null : value); return; }
+            const buttons = form.querySelectorAll("#dialogActions button");
+            buttons.forEach(b => { b.disabled = true; });
             try {
-                const ok = dialogResolve.onSubmit(value, form);
+                const ok = await dialogResolve.onSubmit(value, form);
                 if (ok !== false) closeDialog(value);
             } catch (err) {
+                if (err && err.handled) { closeDialog(null); return; }
                 const el = $("dialogError");
                 el.textContent = err.message;
                 el.hidden = false;
+            } finally {
+                buttons.forEach(b => { b.disabled = false; });
             }
         });
         $("dialog").addEventListener("cancel", e => { e.preventDefault(); closeDialog(null); });
@@ -406,18 +538,114 @@
         const attrs = [
             `id="${id}"`, `name="${name}"`, `value="${esc(value)}"`,
             opts.number ? `inputmode="decimal" autocomplete="off"` : "",
+            opts.type ? "" : "",
             opts.required ? "required" : "",
             opts.maxlength ? `maxlength="${opts.maxlength}"` : "",
-            opts.placeholder ? `placeholder="${esc(opts.placeholder)}"` : ""
+            opts.placeholder ? `placeholder="${esc(opts.placeholder)}"` : "",
+            opts.autocomplete ? `autocomplete="${opts.autocomplete}"` : ""
         ].join(" ");
         if (opts.textarea) return `<label class="field" for="${id}"><span>${esc(label)}</span><textarea id="${id}" name="${name}" rows="2">${esc(value)}</textarea></label>`;
-        return `<label class="field" for="${id}"><span>${esc(label)}</span><input type="text" ${attrs}></label>`;
+        return `<label class="field" for="${id}"><span>${esc(label)}</span><input type="${opts.type || "text"}" ${attrs}></label>`;
     }
 
     function formValues(form) {
         const out = {};
         new FormData(form).forEach((v, k) => { out[k] = typeof v === "string" ? v.trim() : v; });
         return out;
+    }
+
+    /** Po načtení změn od jiného uživatele upozorní v otevřeném formuláři, že se záznam změnil. */
+    function checkEditingStale() {
+        if (!editing || !$("dialog").open) return;
+        const b = currentBudget();
+        const f = b && (editing.kind === "item" ? M.findItem(b, editing.id) : M.findChapter(b, editing.id));
+        const current = f && (editing.kind === "item" ? f.item : f.chapter);
+        let text = "";
+        if (!current) text = "Pozor: tento záznam mezitím smazal jiný uživatel.";
+        else if (current.version !== editing.version) text = "Pozor: tento záznam mezitím upravil jiný uživatel. Při uložení uvidíte rozdíly.";
+        if (text) {
+            $("dialogNotice").textContent = text;
+            $("dialogNotice").hidden = false;
+        }
+    }
+
+    // ------------------------------------------------------------ konflikty souběžných úprav
+
+    function fmtTime(iso) {
+        if (!iso) return "";
+        try { return new Date(iso).toLocaleString("cs-CZ"); } catch (e) { return ""; }
+    }
+
+    /**
+     * Ukáže rozdíl mezi hodnotami uživatele a aktuálním stavem v databázi.
+     * rows: [[popisek, aktuální, vaše]]. Vrací "overwrite" nebo null.
+     */
+    function conflictDialog(what, current, rows) {
+        if (!current) {
+            return openDialog({
+                title: what + " byla mezitím smazána",
+                body: `<p>${what} mezitím smazal jiný uživatel, vaše změny se neuložily.</p>`,
+                actions: [{ label: "Rozumím", value: "cancel", cls: "btn-primary" }]
+            });
+        }
+        const table = `<table class="diff"><thead><tr><th></th><th>Aktuálně v databázi</th><th>Vaše změna</th></tr></thead><tbody>
+            ${rows.map(r => `<tr><th>${esc(r[0])}</th><td>${esc(r[1])}</td><td>${esc(r[2])}</td></tr>`).join("")}</tbody></table>`;
+        return openDialog({
+            title: "Souběžná úprava",
+            body: `<p>${what} mezitím upravil jiný uživatel${current.updatedAt ? " (" + esc(fmtTime(current.updatedAt)) + ")" : ""} a změnil stejná pole jako vy. Vaše změny zatím <b>nebyly uloženy</b>.</p>${table}
+                   <p class="muted small">Ostatní pole, která jste neměnili, zůstanou podle aktuálního stavu.</p>`,
+            actions: [{ label: "Ponechat aktuální", value: "cancel" }, { label: "Přepsat mými hodnotami", value: "overwrite", cls: "btn-danger" }]
+        });
+    }
+
+    const ITEM_FIELDS = [["name", "Název"], ["allocated", "Přiděleno"], ["spent", "Vyčerpáno"], ["note", "Poznámka"], ["field1", "Údaj 1"], ["field2", "Údaj 2"]];
+    const CHAPTER_FIELDS = [["name", "Název"], ["field1Label", "Údaj 1 – název"], ["field2Label", "Údaj 2 – název"]];
+    const isAmount = k => k === "allocated" || k === "spent";
+    const norm = (k, v) => isAmount(k) ? M.toNumber(v) : String(v === null || v === undefined ? "" : v);
+    const show = (k, v) => isAmount(k) ? money(M.toNumber(v)) : String(v || "");
+
+    /**
+     * Sloučení souběžných úprav: vezme aktuální stav z databáze a přepíše jen pole, která uživatel
+     * skutečně změnil. Když jiný uživatel měnil jiná pole, uloží se bez ptaní; kolize stejného pole
+     * se ukáže a uživatel rozhodne.
+     */
+    async function resolveConflict(what, fields, err, original, values, save) {
+        const c = err.current;
+        render();
+        if (!c) { await conflictDialog(what, null, []); return; }
+        // pole, která formulář neobsahoval (např. údaj bez názvu v kapitole), se berou jako nezměněná
+        const mine = fields.filter(([k]) => values[k] !== undefined && norm(k, values[k]) !== norm(k, original[k]));
+        const merged = {};
+        fields.forEach(([k]) => { merged[k] = c[k]; });
+        mine.forEach(([k]) => { merged[k] = values[k]; });
+        const clashes = mine.filter(([k]) => norm(k, c[k]) !== norm(k, original[k]) && norm(k, c[k]) !== norm(k, values[k]));
+        if (!clashes.length) {
+            await runSafe("Uloženo a sloučeno se souběžnou změnou jiného uživatele", () => save(merged, c.version));
+            return;
+        }
+        const rows = clashes.map(([k, label]) => [label, show(k, c[k]), show(k, values[k])]);
+        const choice = await conflictDialog(what, c, rows);
+        if (choice === "overwrite") {
+            await runSafe((what === "Položku" ? "Položka" : "Kapitola") + " uložena (vaše hodnoty mají přednost)", () => save(merged, c.version));
+        }
+    }
+
+    function handleItemConflict(err, itemId, values, original) {
+        return resolveConflict("Položku", ITEM_FIELDS, err, original, values,
+            (data, version) => store.updateItem(currentBudget(), itemId, data, version));
+    }
+
+    function handleChapterConflict(err, chapterId, values, original) {
+        return resolveConflict("Kapitolu", CHAPTER_FIELDS, err, original, values,
+            (data, version) => store.updateChapter(currentBudget(), chapterId, data, version));
+    }
+
+    /** Zavře formulář a nechá konflikt vyřešit v samostatném dialogu. */
+    function deferConflict(err, handler) {
+        const e = new Error(err.message);
+        e.handled = true;
+        setTimeout(handler, 0);
+        return e;
     }
 
     // ------------------------------------------------------------ akce: položky
@@ -431,7 +659,8 @@
             + field("note", "Poznámka", item ? item.note : "", { textarea: true })
             + (chapter.field1Label || chapter.field2Label ? `<div class="field-pair">
                 ${chapter.field1Label ? field("field1", chapter.field1Label, item ? item.field1 : "", { maxlength: 200 }) : ""}
-                ${chapter.field2Label ? field("field2", chapter.field2Label, item ? item.field2 : "", { maxlength: 200 }) : ""}</div>` : "");
+                ${chapter.field2Label ? field("field2", chapter.field2Label, item ? item.field2 : "", { maxlength: 200 }) : ""}</div>` : "")
+            + (item && item.updatedAt && store.mode === "remote" ? `<p class="muted small">Naposledy změněno ${esc(fmtTime(item.updatedAt))}</p>` : "");
     }
 
     function validateItemValues(v) {
@@ -439,17 +668,18 @@
         if (!M.isValidNumber(v.allocated) || !M.isValidNumber(v.spent)) throw new Error("Částka musí být číslo (např. 12 500 nebo 1250,50).");
     }
 
-    function addItemDialog(chapterId) {
+    function addItemDialog(chapterId, position) {
         const b = currentBudget();
         const f = M.findChapter(b, chapterId);
+        if (!f) return;
         openDialog({
             title: "Nová položka v kapitole " + f.number,
             body: itemForm(null, f.chapter, f.kind),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Přidat", value: "ok", cls: "btn-primary" }],
-            onSubmit: (_, form) => {
+            onSubmit: async (_, form) => {
                 const v = formValues(form);
                 validateItemValues(v);
-                mutate("Přidána položka „" + v.name + "“", bud => M.addItem(bud, chapterId, v));
+                await run("Přidána položka „" + v.name + "“", () => store.addItem(currentBudget(), chapterId, v, position));
             }
         });
     }
@@ -458,16 +688,24 @@
         const b = currentBudget();
         const f = M.findItem(b, itemId);
         if (!f) return;
+        const version = f.item.version;
+        const original = Object.assign({}, f.item);
         openDialog({
             title: "Položka " + M.itemNumber(f.chapterInfo, f.chapter, f.index),
             body: itemForm(f.item, f.chapter, f.chapterInfo.kind),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
-            onSubmit: (_, form) => {
+            onSubmit: async (_, form) => {
                 const v = formValues(form);
                 validateItemValues(v);
-                mutate("Upravena položka „" + v.name + "“", bud => M.updateItem(bud, itemId, v));
+                try {
+                    await run("Upravena položka „" + v.name + "“", () => store.updateItem(currentBudget(), itemId, v, version));
+                } catch (e) {
+                    if (isConflict(e)) throw deferConflict(e, () => handleItemConflict(e, itemId, v, original));
+                    throw e;
+                }
             }
         });
+        editing = { kind: "item", id: itemId, version };
     }
 
     async function itemMenu(itemId) {
@@ -475,7 +713,8 @@
         const f = M.findItem(b, itemId);
         if (!f) return;
         const num = M.itemNumber(f.chapterInfo, f.chapter, f.index);
-        const choice = await actionSheet((num + " ") + (f.item.name || "Položka"), [
+        const version = f.item.version;
+        const choice = await actionSheet(num + " " + (f.item.name || "Položka"), [
             { label: "Upravit", value: "edit" },
             { label: "Posunout nahoru", value: "up", disabled: f.index === 0 },
             { label: "Posunout dolů", value: "down", disabled: f.index === f.chapter.items.length - 1 },
@@ -485,30 +724,26 @@
             { label: "Smazat položku", value: "delete", danger: true }
         ]);
         if (choice === "edit") editItemDialog(itemId);
-        else if (choice === "up") mutate("Položka posunuta nahoru", bud => M.shiftItem(bud, itemId, -1));
-        else if (choice === "down") mutate("Položka posunuta dolů", bud => M.shiftItem(bud, itemId, 1));
+        else if (choice === "up") runSafe("Položka posunuta nahoru", () => store.shiftItem(currentBudget(), itemId, -1));
+        else if (choice === "down") runSafe("Položka posunuta dolů", () => store.shiftItem(currentBudget(), itemId, 1));
         else if (choice === "move") moveItemDialog(itemId);
-        else if (choice === "insert") insertItemDialog(f.chapter.id, f.index + 1);
+        else if (choice === "insert") addItemDialog(f.chapter.id, f.index + 1);
         else if (choice === "delete") {
-            if (await confirmDialog("Smazat položku?", `Položka <b>${esc(f.item.name || num)}</b> bude odstraněna. Akci lze vrátit tlačítkem Zpět.`, "Smazat", true)) {
-                mutate("Smazána položka „" + (f.item.name || num) + "“", bud => M.deleteItem(bud, itemId));
+            if (await confirmDialog("Smazat položku?", `Položka <b>${esc(num + " " + (f.item.name || ""))}</b> bude odstraněna.${store.mode === "local" ? " Akci lze vrátit tlačítkem Zpět." : ""}`, "Smazat", true)) {
+                try {
+                    await run("Smazána položka „" + (f.item.name || num) + "“", () => store.deleteItem(currentBudget(), itemId, version));
+                } catch (e) {
+                    if (isConflict(e) && e.current) {
+                        if (await confirmDialog("Položka byla mezitím změněna", `Položku mezitím upravil jiný uživatel (nyní: ${esc(e.current.name)}, přiděleno ${esc(money(e.current.allocated))}, vyčerpáno ${esc(money(e.current.spent))}). Přesto ji smazat?`, "Přesto smazat", true)) {
+                            await runSafe("Smazána položka", () => store.deleteItem(currentBudget(), itemId, e.current.version));
+                        }
+                    } else {
+                        render();
+                        toast(e.message);
+                    }
+                }
             }
         }
-    }
-
-    function insertItemDialog(chapterId, position) {
-        const b = currentBudget();
-        const f = M.findChapter(b, chapterId);
-        openDialog({
-            title: "Nová položka v kapitole " + f.number,
-            body: itemForm(null, f.chapter, f.kind),
-            actions: [{ label: "Zrušit", value: "cancel" }, { label: "Přidat", value: "ok", cls: "btn-primary" }],
-            onSubmit: (_, form) => {
-                const v = formValues(form);
-                validateItemValues(v);
-                mutate("Přidána položka „" + v.name + "“", bud => M.addItem(bud, chapterId, v, position));
-            }
-        });
     }
 
     function moveItemDialog(itemId) {
@@ -523,9 +758,9 @@
             body: `<label class="field"><span>Cílová kapitola</span><select name="target">${opts.join("")}</select></label>
                    <label class="field"><span>Umístění</span><select name="pos"><option value="end">Na konec kapitoly</option><option value="start">Na začátek kapitoly</option></select></label>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Přesunout", value: "ok", cls: "btn-primary" }],
-            onSubmit: (_, form) => {
+            onSubmit: async (_, form) => {
                 const v = formValues(form);
-                mutate("Položka přesunuta", bud => M.moveItem(bud, itemId, v.target, v.pos === "start" ? 0 : undefined));
+                await run("Položka přesunuta", () => store.moveItem(currentBudget(), itemId, v.target, v.pos === "start" ? 0 : undefined));
             }
         });
     }
@@ -546,14 +781,11 @@
             title: parent ? "Nová podkapitola v " + parent.number : (kind === "income" ? "Nová příjmová kapitola" : "Nová výdajová kapitola"),
             body: chapterForm(null),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Přidat", value: "ok", cls: "btn-primary" }],
-            onSubmit: (_, form) => {
+            onSubmit: async (_, form) => {
                 const v = formValues(form);
                 if (!v.name) throw new Error("Vyplňte název kapitoly.");
-                mutate("Přidána kapitola „" + v.name + "“", bud => {
-                    const ch = M.addChapter(bud, kind, parentId || null, v);
-                    if (parentId) delete ui.collapsed[parentId];
-                    return ch;
-                });
+                if (parentId) delete ui.collapsed[parentId];
+                await run("Přidána kapitola „" + v.name + "“", () => store.addChapter(currentBudget(), parent ? null : kind, parentId || null, v));
             }
         });
     }
@@ -561,22 +793,32 @@
     function editChapterDialog(chapterId) {
         const b = currentBudget();
         const f = M.findChapter(b, chapterId);
+        if (!f) return;
+        const version = f.chapter.version;
+        const original = Object.assign({}, f.chapter);
         openDialog({
             title: "Kapitola " + f.number,
             body: chapterForm(f.chapter),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
-            onSubmit: (_, form) => {
+            onSubmit: async (_, form) => {
                 const v = formValues(form);
                 if (!v.name) throw new Error("Vyplňte název kapitoly.");
-                mutate("Upravena kapitola „" + v.name + "“", bud => M.updateChapter(bud, chapterId, v));
+                try {
+                    await run("Upravena kapitola „" + v.name + "“", () => store.updateChapter(currentBudget(), chapterId, v, version));
+                } catch (e) {
+                    if (isConflict(e)) throw deferConflict(e, () => handleChapterConflict(e, chapterId, v, original));
+                    throw e;
+                }
             }
         });
+        editing = { kind: "chapter", id: chapterId, version };
     }
 
     async function chapterMenu(chapterId) {
         const b = currentBudget();
         const f = M.findChapter(b, chapterId);
         if (!f) return;
+        const version = f.chapter.version;
         const choice = await actionSheet(f.number + " " + (f.chapter.name || "Kapitola"), [
             { label: "Upravit název a údaje", value: "edit" },
             { label: "Přidat položku", value: "add-item" },
@@ -590,18 +832,27 @@
         if (choice === "edit") editChapterDialog(chapterId);
         else if (choice === "add-item") addItemDialog(chapterId);
         else if (choice === "add-sub") addChapterDialog(f.kind, chapterId);
-        else if (choice === "up") mutate("Kapitola posunuta nahoru", bud => M.shiftChapter(bud, chapterId, -1));
-        else if (choice === "down") mutate("Kapitola posunuta dolů", bud => M.shiftChapter(bud, chapterId, 1));
+        else if (choice === "up") runSafe("Kapitola posunuta nahoru", () => store.shiftChapter(currentBudget(), chapterId, -1));
+        else if (choice === "down") runSafe("Kapitola posunuta dolů", () => store.shiftChapter(currentBudget(), chapterId, 1));
         else if (choice === "move") moveChapterDialog(chapterId);
         else if (choice === "delete") {
             const c = M.countSubtree(f.chapter);
             const detail = c.chapters > 1
                 ? `Smaže se celá kapitola <b>${esc(f.number)} ${esc(f.chapter.name)}</b> včetně ${c.chapters - 1} podkapitol a ${c.items} položek.`
                 : `Smaže se kapitola <b>${esc(f.number)} ${esc(f.chapter.name)}</b> a ${c.items} položek.`;
-            if (await confirmDialog("Smazat kapitolu?", detail + " Akci lze vrátit tlačítkem Zpět.", "Smazat", true)) {
+            if (await confirmDialog("Smazat kapitolu?", detail + (store.mode === "local" ? " Akci lze vrátit tlačítkem Zpět." : ""), "Smazat", true)) {
                 try {
-                    mutate("Smazána kapitola „" + (f.chapter.name || f.number) + "“", bud => M.deleteChapter(bud, chapterId));
-                } catch (e) { toast(e.message); }
+                    await run("Smazána kapitola „" + (f.chapter.name || f.number) + "“", () => store.deleteChapter(currentBudget(), chapterId, version));
+                } catch (e) {
+                    if (isConflict(e) && e.current) {
+                        if (await confirmDialog("Kapitola byla mezitím změněna", `Kapitolu mezitím upravil jiný uživatel (nyní: ${esc(e.current.name)}). Přesto ji smazat i s obsahem?`, "Přesto smazat", true)) {
+                            await runSafe("Smazána kapitola", () => store.deleteChapter(currentBudget(), chapterId, e.current.version));
+                        }
+                    } else {
+                        render();
+                        toast(e.message);
+                    }
+                }
             }
         }
     }
@@ -619,9 +870,9 @@
             title: "Přesunout kapitolu " + f.number,
             body: `<label class="field"><span>Kam (kapitola se přesune na konec cíle i s podkapitolami a položkami)</span><select name="target">${opts}</select></label>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Přesunout", value: "ok", cls: "btn-primary" }],
-            onSubmit: (_, form) => {
+            onSubmit: async (_, form) => {
                 const t = targets[Number(formValues(form).target)];
-                mutate("Kapitola přesunuta", bud => M.moveChapter(bud, chapterId, { parentId: t.parentId, kind: t.kind }));
+                await run("Kapitola přesunuta", () => store.moveChapter(currentBudget(), chapterId, { parentId: t.parentId, kind: t.kind }));
             }
         });
     }
@@ -629,24 +880,28 @@
     // ------------------------------------------------------------ akce: roky a rozpočty
 
     function addYearDialog() {
-        const last = state.years.length ? state.years[state.years.length - 1].year : null;
+        const years = state().years;
+        const last = years.length ? years[years.length - 1].year : null;
         const suggestion = last ? last + 1 : new Date().getFullYear();
-        const copyOpts = state.years.map(y => `<option value="${y.year}"${y.year === last ? " selected" : ""}>Zkopírovat strukturu z roku ${y.year}</option>`).join("");
+        const copyOpts = years.map(y => `<option value="${y.year}"${y.year === last ? " selected" : ""}>Zkopírovat strukturu z roku ${y.year}</option>`).join("");
         openDialog({
             title: "Nový rok",
             body: field("year", "Rok", String(suggestion), { number: true, required: true })
                 + `<label class="field"><span>Obsah</span><select name="copy"><option value="">Prázdný rok (bez rozpočtů)</option>${copyOpts}</select></label>
                    <label class="field"><span>Částky při kopírování</span><select name="amounts">
                      <option value="keepAllocated">Zachovat přidělené částky, vynulovat čerpání</option>
-                     <option value="reset">Vynulovat všechny částky</option></select></label>`,
+                     <option value="reset">Vynulovat všechny částky</option></select></label>`
+                + (store.mode === "remote" ? `<p class="muted small">Při kopírování se přenesou i přístupy uživatelů k rozpočtům.</p>` : ""),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Založit", value: "ok", cls: "btn-primary" }],
-            onSubmit: (_, form) => {
+            onSubmit: async (_, form) => {
                 const v = formValues(form);
-                mutate("Založen rok " + v.year, () => {
-                    M.addYear(state, Number(v.year), v.copy ? Number(v.copy) : null, { resetAllocated: v.amounts === "reset" });
-                    ui.year = Number(v.year);
+                const year = Number(v.year);
+                if (!Number.isInteger(year) || year < 1900 || year > 2999) throw new Error("Neplatný rok.");
+                await run("Založen rok " + year, async () => {
+                    await store.addYear(year, v.copy ? Number(v.copy) : null, { resetAllocated: v.amounts === "reset" });
+                    ui.year = year;
                     ui.budget = null;
-                    ensureSelection();
+                    await store.loadYear(year);
                 });
             }
         }).then(() => renderYears());
@@ -659,16 +914,11 @@
                 + field("name", "Název", "", { maxlength: 100 })
                 + `<label class="check"><input type="checkbox" name="starter" checked> Založit první výdajovou a příjmovou kapitolu</label>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Založit", value: "ok", cls: "btn-primary" }],
-            onSubmit: (_, form) => {
+            onSubmit: async (_, form) => {
                 const v = formValues(form);
-                mutate("Založen rozpočet " + v.code.toUpperCase(), () => {
-                    const b = M.addBudget(state, ui.year, v.code, v.name);
-                    if (v.starter) {
-                        M.addChapter(b, "expense", null, { name: "Výdaje" });
-                        M.addChapter(b, "income", null, { name: "Příjmy" });
-                    }
-                    ui.budget = b.code;
-                    saveUi();
+                await run("Založen rozpočet " + v.code.toUpperCase(), async () => {
+                    ui.budget = await store.addBudget(ui.year, v.code, v.name, !!v.starter);
+                    ui.view = "budget";
                 });
             }
         });
@@ -677,20 +927,28 @@
     async function manageDialog() {
         const y = currentYear();
         const b = currentBudget();
-        const entries = [
-            { label: "Přidat rok…", value: "add-year" },
-            { label: "Přidat rozpočet…", value: "add-budget", disabled: !y },
-            { label: b ? "Přejmenovat rozpočet " + b.code + "…" : "Přejmenovat rozpočet", value: "rename-budget", disabled: !b },
-            { sep: true },
-            { label: "Exportovat zálohu (JSON)", value: "export" },
-            { label: "Importovat zálohu…", value: "import" },
+        const admin = store.isAdmin();
+        const local = store.mode === "local";
+        const entries = [];
+        if (admin) {
+            entries.push(
+                { label: "Přidat rok…", value: "add-year" },
+                { label: "Přidat rozpočet…", value: "add-budget", disabled: !y },
+                { label: b ? "Přejmenovat rozpočet " + b.code + "…" : "Přejmenovat rozpočet", value: "rename-budget", disabled: !b },
+                { sep: true });
+        }
+        entries.push({ label: "Exportovat zálohu (JSON)", value: "export" });
+        if (local) entries.push({ label: "Importovat zálohu…", value: "import" });
+        entries.push(
             { label: b ? "Exportovat " + b.code + " do CSV (Excel)" : "Exportovat do CSV", value: "csv", disabled: !b },
-            { label: "Tisk / PDF", value: "print", disabled: !b },
-            { sep: true },
-            { label: b ? "Smazat rozpočet " + b.code + "…" : "Smazat rozpočet", value: "delete-budget", danger: true, disabled: !b },
-            { label: y ? "Smazat rok " + y.year + "…" : "Smazat rok", value: "delete-year", danger: true, disabled: !y },
-            { label: "Obnovit ukázková data…", value: "reset", danger: true }
-        ];
+            { label: "Tisk / PDF", value: "print", disabled: !b });
+        if (!local) entries.push({ label: "Načíst znovu ze serveru", value: "refresh" });
+        if (admin) {
+            entries.push({ sep: true },
+                { label: b ? "Smazat rozpočet " + b.code + "…" : "Smazat rozpočet", value: "delete-budget", danger: true, disabled: !b },
+                { label: y ? "Smazat rok " + y.year + "…" : "Smazat rok", value: "delete-year", danger: true, disabled: !y });
+        }
+        if (local) entries.push({ label: "Obnovit ukázková data…", value: "reset", danger: true });
         const choice = await actionSheet("Nabídka", entries);
         if (choice === "add-year") addYearDialog();
         else if (choice === "add-budget") addBudgetDialog();
@@ -699,17 +957,18 @@
         else if (choice === "import") $("importFile").click();
         else if (choice === "csv") exportCsv();
         else if (choice === "print") window.print();
+        else if (choice === "refresh") runSafe("Načteno ze serveru", () => store.refresh());
         else if (choice === "delete-budget") {
             if (await confirmDialog("Smazat rozpočet?", `Rozpočet <b>${esc(b.code)} – ${esc(b.name)}</b> v roce ${esc(ui.year)} bude odstraněn i se všemi kapitolami a položkami.`, "Smazat", true)) {
-                mutate("Smazán rozpočet " + b.code, () => { M.deleteBudget(state, ui.year, b.code); ensureSelection(); });
+                runSafe("Smazán rozpočet " + b.code, () => store.deleteBudget(ui.year, b.code));
             }
         } else if (choice === "delete-year") {
-            if (await confirmDialog("Smazat rok?", `Rok <b>${esc(y.year)}</b> bude odstraněn včetně ${y.budgets.length} rozpočtů.`, "Smazat", true)) {
-                mutate("Smazán rok " + y.year, () => { M.deleteYear(state, y.year); ui.year = null; ensureSelection(); });
+            if (await confirmDialog("Smazat rok?", `Rok <b>${esc(y.year)}</b> bude odstraněn včetně ${y.budgets.length} rozpočtů a všech jejich dat.`, "Smazat", true)) {
+                runSafe("Smazán rok " + y.year, async () => { await store.deleteYear(y.year); ui.year = null; ensureSelection(); if (ui.year !== null) await store.loadYear(ui.year); });
             }
         } else if (choice === "reset") {
             if (await confirmDialog("Obnovit ukázková data?", "Všechna data v tomto prohlížeči se nahradí ukázkovými. Doporučujeme nejdřív exportovat zálohu.", "Nahradit", true)) {
-                mutate("Obnovena ukázková data", () => { state = M.sampleState(); ui.year = null; ensureSelection(); });
+                runSafe("Obnovena ukázková data", async () => { await store.resetSample(); ui.year = null; });
             }
         }
     }
@@ -720,9 +979,26 @@
             title: "Přejmenovat rozpočet " + b.code,
             body: field("name", "Název", b.name, { required: true, maxlength: 100 }),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
-            onSubmit: (_, form) => {
+            onSubmit: async (_, form) => {
                 const v = formValues(form);
-                mutate("Rozpočet přejmenován", () => M.renameBudget(state, ui.year, b.code, v.name));
+                await run("Rozpočet přejmenován", () => store.renameBudget(ui.year, b.code, v.name));
+            }
+        });
+    }
+
+    function changePasswordDialog() {
+        openDialog({
+            title: "Změnit heslo",
+            body: field("password", "Nové heslo (alespoň 8 znaků)", "", { type: "password", required: true, autocomplete: "new-password" })
+                + field("password2", "Nové heslo znovu", "", { type: "password", required: true, autocomplete: "new-password" }),
+            actions: [{ label: "Zrušit", value: "cancel" }, { label: "Změnit", value: "ok", cls: "btn-primary" }],
+            onSubmit: async (_, form) => {
+                const v = new FormData(form);
+                const p1 = String(v.get("password") || ""), p2 = String(v.get("password2") || "");
+                if (p1.length < 8) throw new Error("Heslo musí mít alespoň 8 znaků.");
+                if (p1 !== p2) throw new Error("Hesla se neshodují.");
+                await store.changePassword(p1);
+                toast("Heslo změněno");
             }
         });
     }
@@ -747,13 +1023,21 @@
         return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate()) + "_" + p(d.getHours()) + p(d.getMinutes());
     }
 
-    function exportJson() {
-        download("rozpocet-zaloha_" + stamp() + ".json", JSON.stringify(state, null, 2), "application/json");
-        meta.lastExport = new Date().toISOString();
-        meta.changesSinceExport = 0;
-        saveMeta();
-        renderBackupInfo();
-        toast("Záloha exportována");
+    async function exportJson() {
+        setBusy(true);
+        try {
+            const data = await store.exportState();
+            download("rozpocet-zaloha_" + stamp() + ".json", JSON.stringify(data, null, 2), "application/json");
+            meta.lastExport = new Date().toISOString();
+            meta.changesSinceExport = 0;
+            saveMeta();
+            renderFooter();
+            toast("Záloha exportována");
+        } catch (e) {
+            toast("Export selhal: " + e.message);
+        } finally {
+            setBusy(false);
+        }
     }
 
     function exportCsv() {
@@ -774,8 +1058,7 @@
             }
             const yrs = next.years.map(y => y.year).join(", ") || "žádné";
             if (await confirmDialog("Importovat zálohu?", `Soubor obsahuje roky: <b>${esc(yrs)}</b>. Současná data v prohlížeči budou nahrazena (akci lze vrátit tlačítkem Zpět).`, "Importovat", true)) {
-                storageOk = true;
-                mutate("Záloha importována", () => { state = next; ensureSelection(); });
+                runSafe("Záloha importována", () => store.importState(next));
             }
         };
         reader.readAsText(file);
@@ -800,25 +1083,25 @@
         if (!el) return;
         const action = el.getAttribute("data-action");
         const id = el.getAttribute("data-id");
-        try {
-            switch (action) {
-                case "select-budget": ui.budget = el.getAttribute("data-code"); ui.view = "budget"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
-                case "open-settings": ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
-                case "add-budget": addBudgetDialog(); break;
-                case "add-year": addYearDialog(); break;
-                case "add-root": addChapterDialog(el.getAttribute("data-kind"), null); break;
-                case "add-sub": addChapterDialog(null, id); break;
-                case "add-item": addItemDialog(id); break;
-                case "edit-item": editItemDialog(id); break;
-                case "item-menu": itemMenu(id); break;
-                case "chapter-menu": chapterMenu(id); break;
-                case "toggle":
-                    if (ui.collapsed[id]) delete ui.collapsed[id]; else ui.collapsed[id] = true;
-                    saveUi(); render(); break;
-                case "undo": $("toast").hidden = true; undo(); break;
-            }
-        } catch (err) {
-            toast(err.message);
+        switch (action) {
+            case "select-budget": ui.budget = el.getAttribute("data-code"); ui.view = "budget"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
+            case "open-settings": ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
+            case "add-budget": addBudgetDialog(); break;
+            case "add-year": addYearDialog(); break;
+            case "add-root": addChapterDialog(el.getAttribute("data-kind"), null); break;
+            case "add-sub": addChapterDialog(null, id); break;
+            case "add-item": addItemDialog(id); break;
+            case "edit-item": editItemDialog(id); break;
+            case "item-menu": itemMenu(id); break;
+            case "chapter-menu": chapterMenu(id); break;
+            case "toggle":
+                if (ui.collapsed[id]) delete ui.collapsed[id]; else ui.collapsed[id] = true;
+                saveUi(); render(); break;
+            case "undo": $("toast").hidden = true; undo(); break;
+            case "change-password": changePasswordDialog(); break;
+            case "sign-out":
+                store.signOut().then(() => showLogin(""));
+                break;
         }
     }
 
@@ -831,8 +1114,7 @@
         render();
     }
 
-    function init() {
-        state = loadState();
+    async function init() {
         const savedUi = readJson(UI_KEY);
         if (savedUi) ui = Object.assign(ui, savedUi, { search: "" });
         const savedSettings = readJson(SETTINGS_KEY);
@@ -840,26 +1122,15 @@
         applyTheme();
         const savedMeta = readJson(META_KEY);
         if (savedMeta) meta = Object.assign(meta, savedMeta);
-        if (storageOk && !readJson(STORAGE_KEY)) persist(); // první spuštění: uložit ukázková data
-        ensureSelection();
 
         document.addEventListener("click", onClick);
         setupDialog();
+        $("authForm").addEventListener("submit", onLogin);
         $("yearSelect").addEventListener("change", e => {
-            if (e.target.value === "__new") { addYearDialog(); return; }
-            ui.year = Number(e.target.value);
-            ui.view = "budget";
-            ensureSelection();
-            render();
+            if (e.target.value === "__new") { renderYears(); addYearDialog(); return; }
+            selectYear(e.target.value);
         });
         $("menuBtn").addEventListener("click", manageDialog);
-        $("settingsView").addEventListener("change", e => {
-            if (e.target.name === "theme") {
-                settings.theme = e.target.value;
-                writeJson(SETTINGS_KEY, settings);
-                applyTheme();
-            }
-        });
         $("undoBtn").addEventListener("click", undo);
         $("expandAllBtn").addEventListener("click", () => setAllCollapsed(false));
         $("collapseAllBtn").addEventListener("click", () => setAllCollapsed(true));
@@ -873,6 +1144,22 @@
             if (file) importJson(file);
             e.target.value = "";
         });
+        $("settingsView").addEventListener("change", e => {
+            if (e.target.name === "theme") {
+                settings.theme = e.target.value;
+                writeJson(SETTINGS_KEY, settings);
+                applyTheme();
+            }
+            const budgetId = e.target.getAttribute("data-access-budget");
+            if (budgetId) {
+                const sel = e.target;
+                sel.disabled = true;
+                store.setMember(budgetId, sel.getAttribute("data-access-user"), sel.value)
+                    .then(() => toast("Přístup uložen"))
+                    .catch(err => { toast(err.message); renderAccess(); })
+                    .finally(() => { sel.disabled = false; });
+            }
+        });
         document.addEventListener("keydown", e => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey && !$("dialog").open
                 && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
@@ -880,19 +1167,31 @@
                 undo();
             }
         });
-        // změna v jiné záložce prohlížeče → načíst aktuální data
-        window.addEventListener("storage", e => {
-            if (e.key === STORAGE_KEY && e.newValue) {
-                try {
-                    state = M.normalizeState(JSON.parse(e.newValue));
-                    ensureSelection();
-                    render();
-                    toast("Data byla změněna v jiném okně – načteno.");
-                } catch (err) { /* ignorovat */ }
-            }
+
+        if (remote && !window.supabase) {
+            showBanner("Nepodařilo se načíst knihovnu Supabase (js/vendor). Aplikace nemůže pracovat se sdílenými daty.");
+            return;
+        }
+        store = remote ? new window.SupabaseStore(config) : new window.LocalStore();
+        store.onChange(message => {
+            if (!store.user && store.mode === "remote") return;
+            ensureSelection();
+            render();
+            checkEditingStale();
+            if (message) toast(message);
         });
 
-        render();
+        setBusy(true);
+        try {
+            const res = await store.init();
+            if (!res.signedIn) { showLogin(""); return; }
+            await afterSignedIn();
+        } catch (e) {
+            if (store.mode === "remote") showLogin("Nelze načíst data: " + e.message);
+            else showBanner(e.message);
+        } finally {
+            setBusy(false);
+        }
 
         if ("serviceWorker" in navigator && location.protocol === "https:") {
             navigator.serviceWorker.register("sw.js").catch(() => { /* offline režim není nutný */ });

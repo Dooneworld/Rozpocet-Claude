@@ -10,15 +10,24 @@
     <link rel="icon" href="icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="icon.svg">
     <link rel="stylesheet" href="css/app.css">
-    <script>
-        // Režim zobrazení nastavit ještě před vykreslením, aby stránka neproblikla.
-        try {
-            var t = (JSON.parse(localStorage.getItem("rozpocet-csmp:settings:v1")) || {}).theme;
-            if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
-        } catch (e) { /* bez uložených nastavení */ }
-    </script>
+    <script src="js/theme-init.js"></script>
 </head>
 <body>
+<section id="authView" class="auth" hidden>
+    <form id="authForm" class="card auth-card" autocomplete="on">
+        <img src="icon.svg" alt="" width="48" height="48">
+        <h1>Rozpočet ČSMP</h1>
+        <p class="muted">Přihlaste se účtem, který vám založil administrátor.</p>
+        <label class="field" for="authEmail"><span>E-mail</span><input type="email" id="authEmail" name="email" autocomplete="username" required></label>
+        <label class="field" for="authPassword"><span>Heslo</span><input type="password" id="authPassword" name="password" autocomplete="current-password" required></label>
+        <p id="authError" class="form-error" role="alert" hidden></p>
+        <button type="submit" id="authSubmit" class="btn btn-primary btn-block">Přihlásit se</button>
+        <p class="muted small">Zapomenuté heslo vám nastaví administrátor.</p>
+    </form>
+</section>
+
+<div id="app">
+<div class="busy-bar" aria-hidden="true"></div>
 <header class="topbar">
     <div class="topbar-row">
         <h1 class="brand">Rozpočet <span>ČSMP</span></h1>
@@ -71,9 +80,10 @@
 </main>
 
 <footer class="foot">
-    <p>Data jsou uložena jen v tomto prohlížeči. Pravidelně si je zálohujte přes <strong>☰ → Exportovat zálohu</strong>.</p>
+    <p id="footNote"></p>
     <p id="lastBackup" class="muted"></p>
 </footer>
+</div>
 
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 
@@ -82,6 +92,7 @@
     <form method="dialog" id="dialogForm" novalidate>
         <h3 id="dialogTitle"></h3>
         <div id="dialogBody"></div>
+        <p id="dialogNotice" class="form-notice" role="status" hidden></p>
         <p id="dialogError" class="form-error" role="alert" hidden></p>
         <div class="dialog-actions" id="dialogActions"></div>
     </form>
@@ -89,7 +100,11 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
+<script src="js/config.js"></script>
+<script src="js/vendor/supabase-2.119.0.js"></script>
 <script src="js/model.js"></script>
+<script src="js/store-local.js"></script>
+<script src="js/store-supabase.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

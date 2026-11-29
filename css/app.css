@@ -206,8 +206,48 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .more { color: var(--muted); }
 
 .empty { text-align: center; padding: 48px 16px; }
+.small { font-size: 13px; }
 
-.settings { max-width: 560px; }
+/* přihlášení */
+.auth { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.auth-card { width: min(400px, 100%); padding: 24px; display: flex; flex-direction: column; }
+.auth-card img { align-self: center; }
+.auth-card h1 { text-align: center; font-size: 22px; margin: 8px 0 4px; }
+.auth-card > p { text-align: center; margin: 0 0 16px; }
+.auth-card .small { margin: 12px 0 0; }
+.btn-block { width: 100%; }
+
+/* probíhající komunikace se serverem */
+.busy-bar { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 100; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .2s; }
+.busy-bar::after { content: ""; position: absolute; inset: 0; width: 40%; background: var(--accent); animation: busy 1s ease-in-out infinite; }
+body.busy .busy-bar { opacity: 1; }
+@keyframes busy { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+
+/* jen čtení */
+body.read-only .kind-head .btn { display: none; }
+
+/* konflikt souběžné úpravy */
+.diff { width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0; }
+.diff th, .diff td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.diff thead th { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .3px; }
+.diff td:last-child { font-weight: 600; }
+.form-notice { color: var(--warn-text); background: var(--warn-bg); padding: 8px 10px; border-radius: 8px; margin: 4px 0 0; }
+
+/* nastavení: účet a přístupy */
+.settings-card + .settings-card { margin-top: 12px; }
+.legend { font-weight: 650; margin-bottom: 8px; }
+.settings-line { margin: 0 0 8px; }
+.settings-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.role-list { margin: 0 0 8px; padding-left: 20px; }
+.access-list { display: flex; flex-direction: column; }
+.access-user { padding: 10px 0; border-top: 1px solid var(--border); }
+.access-email { overflow-wrap: anywhere; margin-bottom: 6px; }
+.access-roles { display: flex; flex-wrap: wrap; gap: 8px; }
+.access-role { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.access-role select { min-height: 40px; font: inherit; font-size: 15px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
+.settings code { background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
+
+.settings { max-width: 640px; }
 .settings h2 { font-size: 18px; margin: 4px 0 12px; }
 .settings-card { padding: 8px 16px; }
 .settings-group { border: 0; margin: 0; padding: 8px 0; }

@@ -1,0 +1,371 @@
+/*
+ * Rozpočet ČSMP – sdílená data v databázi Supabase (PostgreSQL).
+ *
+ * Všechny zápisy jdou přes databázové funkce (supabase/migrations/001_schema.sql), které
+ * ověří oprávnění a verzi záznamu. Když záznam mezitím změnil jiný uživatel, funkce vrátí
+ * chybu RB409 a tady se z ní stane ConflictError s aktuálními hodnotami z databáze.
+ * Změny ostatních uživatelů přicházejí přes Supabase Realtime a stav se znovu načte.
+ */
+(function (global) {
+    "use strict";
+
+    const M = global.BudgetModel;
+
+    class ConflictError extends Error {
+        constructor(message, current) {
+            super(message);
+            this.name = "ConflictError";
+            this.current = current; // aktuální záznam (ve tvaru modelu) nebo null, pokud byl smazán
+        }
+    }
+
+    const toItem = r => ({
+        id: r.id, name: r.name, allocated: Number(r.allocated) || 0, spent: Number(r.spent) || 0,
+        note: r.note || "", field1: r.field1 || "", field2: r.field2 || "",
+        version: r.version, updatedAt: r.updated_at, updatedBy: r.updated_by
+    });
+
+    const toChapter = r => ({
+        id: r.id, name: r.name, field1Label: r.field1_label || "", field2Label: r.field2_label || "",
+        items: [], children: [], version: r.version, updatedAt: r.updated_at, updatedBy: r.updated_by
+    });
+
+    /** Převede chybu z Supabase na srozumitelnou českou zprávu. */
+    function friendlyError(error) {
+        if (!error) return new Error("Neznámá chyba.");
+        const code = error.code || "";
+        const msg = error.message || "";
+        if (code === "RB409") return new ConflictError(msg, null);
+        if (code === "RB400") return new Error(msg);
+        if (code === "42501") return new Error(/oprávnění|administrátor/.test(msg) ? msg : "Nemáte oprávnění k této operaci.");
+        if (code === "23505") return new Error("Záznam se stejným kódem už existuje.");
+        if (code === "23514") return new Error("Neplatná hodnota (zkontrolujte kód, délku textu nebo rok).");
+        if (code === "PGRST301" || /JWT/i.test(msg)) return new Error("Přihlášení vypršelo. Obnovte stránku a přihlaste se znovu.");
+        if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return new Error("Nelze se spojit se serverem. Zkontrolujte připojení k internetu.");
+        return new Error(msg || "Operace se nezdařila.");
+    }
+
+    function SupabaseStore(config) {
+        this.mode = "remote";
+        this.config = config;
+        this.client = global.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey, {
+            auth: { persistSession: true, autoRefreshToken: true }
+        });
+        this.state = M.createState();
+        this.user = null;          // { id, email, isAdmin }
+        this.roles = {};           // budgetId → 'manager' | 'viewer'
+        this.loadedYear = null;
+        this.listeners = [];
+        this.channel = null;
+        this.lastOwnWrite = 0;
+        this.reloadTimer = null;
+        this.warning = null;
+    }
+
+    SupabaseStore.ConflictError = ConflictError;
+
+    SupabaseStore.prototype = {
+        canUndo: false,
+        undoLabel: "",
+
+        onChange(fn) { this.listeners.push(fn); },
+        _emit(message) { this.listeners.forEach(fn => fn(message)); },
+
+        // ---------------------------------------------------------------- přihlášení
+        async init() {
+            const { data } = await this.client.auth.getSession();
+            if (!data.session) return { signedIn: false };
+            await this._afterSignIn(data.session.user);
+            return { signedIn: true };
+        },
+
+        async signIn(email, password) {
+            const { data, error } = await this.client.auth.signInWithPassword({ email, password });
+            if (error) {
+                if (/invalid login credentials/i.test(error.message)) throw new Error("Neplatný e-mail nebo heslo.");
+                if (/email not confirmed/i.test(error.message)) throw new Error("E-mail účtu není potvrzený. Požádejte administrátora.");
+                throw friendlyError(error);
+            }
+            await this._afterSignIn(data.user);
+        },
+
+        async signOut() {
+            if (this.channel) await this.client.removeChannel(this.channel);
+            this.channel = null;
+            await this.client.auth.signOut();
+            this.user = null;
+            this.state = M.createState();
+        },
+
+        async changePassword(password) {
+            const { error } = await this.client.auth.updateUser({ password });
+            if (error) throw new Error(/should be at least|weak/i.test(error.message) ? "Heslo je příliš slabé (alespoň 8 znaků)." : error.message);
+        },
+
+        async _afterSignIn(authUser) {
+            const { data: me, error } = await this.client.from("app_users").select("user_id, email, is_admin").eq("user_id", authUser.id).maybeSingle();
+            if (error) throw friendlyError(error);
+            this.user = { id: authUser.id, email: authUser.email, isAdmin: !!(me && me.is_admin) };
+            await this._loadYears();
+            this._subscribe();
+        },
+
+        // ---------------------------------------------------------------- oprávnění
+        isAdmin() { return !!(this.user && this.user.isAdmin); },
+        canEdit(budget) {
+            if (!budget) return false;
+            return this.isAdmin() || this.roles[budget.id] === "manager";
+        },
+        roleLabel(budget) {
+            if (this.isAdmin()) return "administrátor";
+            const r = budget && this.roles[budget.id];
+            return r === "manager" ? "úpravy" : r === "viewer" ? "jen čtení" : "bez přístupu";
+        },
+
+        // ---------------------------------------------------------------- načítání
+        async _q(promise) {
+            const { data, error } = await promise;
+            if (error) throw friendlyError(error);
+            return data;
+        },
+
+        async _loadYears() {
+            const years = await this._q(this.client.from("years").select("year").order("year"));
+            const keep = new Map(this.state.years.map(y => [y.year, y]));
+            this.state.years = years.map(y => keep.get(y.year) || { year: y.year, budgets: [] });
+        },
+
+        /** Načte rozpočty, kapitoly a položky jednoho roku (jen ty, ke kterým má uživatel přístup). */
+        async loadYear(year) {
+            if (year === null || year === undefined) return;
+            year = Number(year);
+            const budgets = await this._q(this.client.from("budgets").select("id, year, code, name, created_at").eq("year", year).order("created_at"));
+            const ids = budgets.map(b => b.id);
+            let chapters = [], items = [], members = [];
+            if (ids.length) {
+                [chapters, items, members] = await Promise.all([
+                    this._q(this.client.from("chapters").select("*").in("budget_id", ids).order("position")),
+                    this._q(this.client.from("items").select("*").in("budget_id", ids).order("position")),
+                    this._q(this.client.from("budget_members").select("budget_id, role").eq("user_id", this.user.id).in("budget_id", ids))
+                ]);
+            }
+            members.forEach(m => { this.roles[m.budget_id] = m.role; });
+
+            const byId = new Map();
+            const built = budgets.map(b => ({ id: b.id, code: b.code, name: b.name, expense: [], income: [] }));
+            const budgetById = new Map(built.map(b => [b.id, b]));
+            chapters.forEach(r => byId.set(r.id, Object.assign(toChapter(r), { _row: r })));
+            chapters.forEach(r => {
+                const ch = byId.get(r.id);
+                const parent = r.parent_id ? byId.get(r.parent_id) : null;
+                if (parent) parent.children.push(ch);
+                else if (!r.parent_id) budgetById.get(r.budget_id)[r.kind === "income" ? "income" : "expense"].push(ch);
+            });
+            items.forEach(r => { const ch = byId.get(r.chapter_id); if (ch) ch.items.push(toItem(r)); });
+            byId.forEach(ch => { delete ch._row; });
+
+            let y = M.getYear(this.state, year);
+            if (!y) {
+                y = { year, budgets: [] };
+                this.state.years.push(y);
+                this.state.years.sort((a, b) => a.year - b.year);
+            }
+            y.budgets = built;
+            this.loadedYear = year;
+        },
+
+        async refresh() {
+            await this._loadYears();
+            if (this.loadedYear !== null) await this.loadYear(this.loadedYear);
+        },
+
+        // ---------------------------------------------------------------- realtime
+        _subscribe() {
+            if (this.channel) return;
+            const onChange = () => {
+                clearTimeout(this.reloadTimer);
+                this.reloadTimer = setTimeout(async () => {
+                    try {
+                        await this.refresh();
+                        const own = Date.now() - this.lastOwnWrite < 3000;
+                        this._emit(own ? null : "Data aktualizována – změny od jiného uživatele.");
+                    } catch (e) { /* další pokus při příští změně */ }
+                }, 400);
+            };
+            this.channel = this.client.channel("rozpocet-zmeny");
+            ["items", "chapters", "budgets", "years", "budget_members"].forEach(table => {
+                this.channel.on("postgres_changes", { event: "*", schema: "public", table }, onChange);
+            });
+            this.channel.subscribe();
+            // pojistka, kdyby se spojení přerušilo (telefon v kapse, uspaný počítač)
+            document.addEventListener("visibilitychange", () => { if (!document.hidden) onChange(); });
+        },
+
+        /** Zavolá databázovou funkci a po úspěchu znovu načte aktuální rok. */
+        async _rpc(name, args) {
+            this.lastOwnWrite = Date.now();
+            const { data, error } = await this.client.rpc(name, args);
+            if (error) throw friendlyError(error);
+            await this.refresh();
+            this.lastOwnWrite = Date.now();
+            return data;
+        },
+
+        async _write(promise) {
+            this.lastOwnWrite = Date.now();
+            await this._q(promise);
+            await this.refresh();
+            this.lastOwnWrite = Date.now();
+        },
+
+        async _fetchItem(id) {
+            const row = await this._q(this.client.from("items").select("*").eq("id", id).maybeSingle());
+            return row ? toItem(row) : null;
+        },
+
+        async _fetchChapter(id) {
+            const row = await this._q(this.client.from("chapters").select("*").eq("id", id).maybeSingle());
+            return row ? toChapter(row) : null;
+        },
+
+        /** Při konfliktu doplní aktuální stav záznamu z databáze. */
+        async _withConflict(kind, id, fn) {
+            try {
+                return await fn();
+            } catch (e) {
+                if (e instanceof ConflictError) {
+                    const current = kind === "item" ? await this._fetchItem(id) : await this._fetchChapter(id);
+                    await this.refresh();
+                    throw new ConflictError(current ? (kind === "item" ? "Položku" : "Kapitolu") + " mezitím upravil jiný uživatel."
+                        : (kind === "item" ? "Položku" : "Kapitolu") + " mezitím smazal jiný uživatel.", current);
+                }
+                throw e;
+            }
+        },
+
+        // ---------------------------------------------------------------- roky a rozpočty (administrátor)
+        async addYear(year, copyFrom, opts) {
+            await this._rpc("create_year", {
+                p_year: Number(year),
+                p_source: copyFrom === null || copyFrom === undefined || copyFrom === "" ? null : Number(copyFrom),
+                p_reset_allocated: !!(opts && opts.resetAllocated)
+            });
+        },
+        async deleteYear(year) {
+            await this._write(this.client.from("years").delete().eq("year", Number(year)));
+        },
+        async addBudget(year, code, name, starter) {
+            code = String(code || "").trim().toUpperCase();
+            if (!/^[A-Z0-9_]{1,20}$/.test(code)) throw new Error("Kód rozpočtu smí obsahovat jen písmena A–Z, číslice a podtržítko (max. 20 znaků).");
+            this.lastOwnWrite = Date.now();
+            const row = await this._q(this.client.from("budgets").insert({ year: Number(year), code, name: String(name || "").trim() || code }).select("id").single());
+            if (starter) {
+                await this._q(this.client.rpc("add_chapter", { p_budget: row.id, p_kind: "expense", p_parent: null, p_name: "Výdaje" }));
+                await this._q(this.client.rpc("add_chapter", { p_budget: row.id, p_kind: "income", p_parent: null, p_name: "Příjmy" }));
+            }
+            await this.refresh();
+            return code;
+        },
+        async renameBudget(year, code, name) {
+            const b = M.getBudget(this.state, year, code);
+            await this._write(this.client.from("budgets").update({ name: String(name || "").trim() || code }).eq("id", b.id));
+        },
+        async deleteBudget(year, code) {
+            const b = M.getBudget(this.state, year, code);
+            await this._write(this.client.from("budgets").delete().eq("id", b.id));
+        },
+
+        // ---------------------------------------------------------------- kapitoly
+        async addChapter(b, kind, parentId, data) {
+            await this._rpc("add_chapter", {
+                p_budget: b.id, p_kind: kind || null, p_parent: parentId || null, p_name: data.name,
+                p_field1_label: data.field1Label || "", p_field2_label: data.field2Label || ""
+            });
+        },
+        async updateChapter(b, id, data, version) {
+            await this._withConflict("chapter", id, () => this._rpc("update_chapter", {
+                p_chapter: id, p_version: version, p_name: data.name,
+                p_field1_label: data.field1Label || "", p_field2_label: data.field2Label || ""
+            }));
+        },
+        async deleteChapter(b, id, version) {
+            await this._withConflict("chapter", id, () => this._rpc("delete_chapter", { p_chapter: id, p_version: version }));
+        },
+        async shiftChapter(b, id, delta) {
+            const f = M.findChapter(b, id);
+            const target = f.index + delta;
+            if (target < 0 || target >= f.siblings.length) return;
+            await this._rpc("move_chapter", {
+                p_chapter: id, p_version: null, p_parent: f.parent ? f.parent.id : null, p_kind: f.kind, p_index: target
+            });
+        },
+        async moveChapter(b, id, target) {
+            await this._rpc("move_chapter", {
+                p_chapter: id, p_version: null, p_parent: target.parentId || null, p_kind: target.kind || null, p_index: null
+            });
+        },
+
+        // ---------------------------------------------------------------- položky
+        async addItem(b, chapterId, data, position) {
+            await this._rpc("add_item", {
+                p_chapter: chapterId, p_index: typeof position === "number" ? position : null, p_name: data.name,
+                p_allocated: M.toNumber(data.allocated), p_spent: M.toNumber(data.spent), p_note: data.note || "",
+                p_field1: data.field1 || "", p_field2: data.field2 || ""
+            });
+        },
+        async updateItem(b, id, data, version) {
+            const allocated = M.toNumber(data.allocated), spent = M.toNumber(data.spent);
+            if (isNaN(allocated) || isNaN(spent)) throw new Error("Neplatná částka.");
+            await this._withConflict("item", id, () => this._rpc("update_item", {
+                p_item: id, p_version: version, p_name: data.name, p_allocated: allocated, p_spent: spent,
+                p_note: data.note || "", p_field1: data.field1 || "", p_field2: data.field2 || ""
+            }));
+        },
+        async deleteItem(b, id, version) {
+            await this._withConflict("item", id, () => this._rpc("delete_item", { p_item: id, p_version: version }));
+        },
+        async shiftItem(b, id, delta) {
+            const f = M.findItem(b, id);
+            const target = f.index + delta;
+            if (target < 0 || target >= f.chapter.items.length) return;
+            await this._rpc("move_item", { p_item: id, p_version: null, p_target: f.chapter.id, p_index: target });
+        },
+        async moveItem(b, id, targetChapterId, position) {
+            await this._rpc("move_item", {
+                p_item: id, p_version: null, p_target: targetChapterId, p_index: typeof position === "number" ? position : null
+            });
+        },
+
+        // ---------------------------------------------------------------- správa přístupů (administrátor)
+        async listUsers() {
+            return this._q(this.client.from("app_users").select("user_id, email, display_name, is_admin").order("email"));
+        },
+        async listMembers(budgetIds) {
+            if (!budgetIds.length) return [];
+            return this._q(this.client.from("budget_members").select("budget_id, user_id, role").in("budget_id", budgetIds));
+        },
+        async setMember(budgetId, userId, role) {
+            this.lastOwnWrite = Date.now();
+            if (!role) {
+                await this._q(this.client.from("budget_members").delete().eq("budget_id", budgetId).eq("user_id", userId));
+            } else {
+                await this._q(this.client.from("budget_members").upsert({ budget_id: budgetId, user_id: userId, role }));
+            }
+        },
+
+        // ---------------------------------------------------------------- záloha
+        /** Načte všechny roky, ke kterým má uživatel přístup (pro export JSON). */
+        async exportState() {
+            const current = this.loadedYear;
+            const out = M.createState();
+            for (const y of this.state.years.map(x => x.year)) {
+                await this.loadYear(y);
+                out.years.push(JSON.parse(JSON.stringify(M.getYear(this.state, y))));
+            }
+            if (current !== null) await this.loadYear(current);
+            return out;
+        }
+    };
+
+    global.SupabaseStore = SupabaseStore;
+})(window);

@@ -1,0 +1,66 @@
+# Denní záloha databáze Supabase zdarma (bezplatný plán Supabase automatické zálohy nemá).
+#
+# Potřebné tajné hodnoty (GitHub → Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL    – připojovací řetězec „Session pooler“ ze Supabase (tlačítko Connect),
+#                        s doplněným heslem k databázi
+#   BACKUP_PASSPHRASE  – dlouhé heslo, kterým se záloha zašifruje (uložte si ho, bez něj zálohu neotevřete)
+#
+# Výsledek: zašifrovaný soubor jako „artifact“ běhu, uchovává se 90 dní (Actions → běh → Artifacts).
+# Šifruje se proto, že artefakty veřejného repozitáře si může stáhnout kdokoli přihlášený na GitHubu.
+# Denní přístup do databáze zároveň pomáhá, aby Supabase projekt neuspal (uspává po 7 dnech nečinnosti).
+name: Záloha databáze
+
+on:
+  schedule:
+    - cron: "17 2 * * *"   # každý den 02:17 UTC
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  zaloha:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Kontrola nastavení
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$DB_URL" ] || [ -z "$PASS" ]; then
+            echo "::error::Chybí tajné hodnoty SUPABASE_DB_URL nebo BACKUP_PASSPHRASE (viz docs/NASAZENI.md)."
+            exit 1
+          fi
+
+      - name: Export dat (pg_dump)
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          mkdir -p zaloha
+          # pg_dump z oficiálního obrazu PostgreSQL 17 (verze musí být stejná nebo novější než server)
+          docker run --rm -e DB_URL -v "$PWD/zaloha:/out" postgres:17 bash -c '
+            set -euo pipefail
+            pg_dump "$DB_URL" --schema=public --no-owner --no-privileges > /out/schema-a-data.sql
+            pg_dump "$DB_URL" --data-only --table=auth.users --no-owner --no-privileges > /out/uzivatele.sql
+          '
+          ls -la zaloha
+          test -s zaloha/schema-a-data.sql
+
+      - name: Zašifrování
+        env:
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          name="rozpocet-zaloha-$(date -u +%Y-%m-%d)"
+          tar czf "$name.tar.gz" -C zaloha .
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASS" --symmetric --cipher-algo AES256 -o "$name.tar.gz.gpg" "$name.tar.gz"
+          rm -rf zaloha "$name.tar.gz"
+          echo "NAME=$name" >> "$GITHUB_ENV"
+
+      - name: Uložení zálohy
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.NAME }}.tar.gz.gpg
+          retention-days: 90
+          if-no-files-found: error
