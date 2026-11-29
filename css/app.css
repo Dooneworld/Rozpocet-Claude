@@ -168,6 +168,9 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .bar.full span { background: var(--ok); }
 .bar.over span { background: var(--danger); }
 .c-amt .bar { height: 4px; margin-top: 3px; }
+.bar.inv span { margin-left: auto; }
+.c-amt.done { color: var(--ok-text); }
+.c-amt.done .bar span { background: var(--ok); }
 
 .toolbar { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
 .toolbar input[type="search"] {

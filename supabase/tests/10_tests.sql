@@ -249,6 +249,8 @@ begin
     perform set_amount_order(sub, array['spent', 'allocated', 'remaining']);
     assert (select amount_order from chapters where id = c1) = array['spent', 'allocated', 'remaining'], 'pořadí patří hlavní kapitole';
     assert (select version from chapters where id = c1) = v, 'pořadí nemění verzi';
+    assert (select amount_order from chapters where id = inc) = array['spent', 'allocated', 'remaining'], 'pořadí je společné pro rozpočet (migrace 004)';
+    assert (select amount_order from chapters where budget_id = b and name = 'Lidé') = (select amount_order from chapters where budget_id = b and parent_id is null and kind = 'income' limit 1);
     perform expect_error(format('select set_amount_order(%L, %L)', c1, '{spent,spent,remaining}'), 'RB400');
     perform expect_error(format('select set_amount_order(%L, %L)', c1, '{spent,allocated}'), 'RB400');
 
@@ -257,6 +259,7 @@ begin
         r2 uuid; pc uuid; moved uuid; e2 jsonb;
     begin
         r2 := (add_chapter(b, 'expense', null, 'Akce')).id;
+        assert (select amount_order from chapters where id = r2) = array['spent', 'allocated', 'remaining'], 'nová hlavní kapitola převezme pořadí';
         pc := (add_column(r2, 'počet OSOB', 'number')).id;
         moved := (add_item(c1, null, 'Přesouvaná', 0, 0, '', jsonb_build_object(k1::text, 'S-9', k2::text, '7'))).id;
         perform move_item(moved, null, r2, null);
