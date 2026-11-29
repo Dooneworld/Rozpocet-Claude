@@ -7,8 +7,9 @@
  * kapitola 1 se dvěma položkami a jednou podkapitolou má položky 1.1, 1.2 a podkapitolu 1.3
  * (její položky 1.3.1, …). Každá položka i kapitola tak má jednoznačné číslo.
  *
- * Rozpočet může mít vlastní sloupce (columns: [{ id, name, type: "text" | "number" }]); hodnoty
- * jsou u položek v item.extra[columnId] (text). U výdajů nesmí vyčerpáno přesáhnout naplánováno
+ * Každá hlavní kapitola může mít vlastní volitelné sloupce (columns: [{ id, name, type: "text" | "number" }]),
+ * které platí pro celý její podstrom; hodnoty jsou u položek v item.extra[columnId] (text). Hlavní kapitola
+ * má také pořadí tří pevných sloupců částek (amountOrder). U výdajů nesmí vyčerpáno přesáhnout naplánováno
  * a naplánované výdaje celkem nesmí přesáhnout plánované příjmy rozpočtu.
  *
  * Soubor funguje v prohlížeči (globální objekt BudgetModel) i v Node (module.exports).
@@ -16,8 +17,9 @@
 (function (global) {
     "use strict";
 
-    const SCHEMA_VERSION = 2;
+    const SCHEMA_VERSION = 3;
     const COLUMN_TYPES = ["text", "number"];
+    const AMOUNT_COLUMNS = ["allocated", "spent", "remaining"];
     const KIND = { EXPENSE: "expense", INCOME: "income" };
 
     function uid() {
@@ -59,13 +61,15 @@
         return {
             id: uid(),
             name: String(data.name || ""),
+            columns: [],
+            amountOrder: AMOUNT_COLUMNS.slice(),
             items: [],
             children: []
         };
     }
 
     function createBudget(code, name) {
-        return { code: String(code), name: String(name || code), columns: [], expense: [], income: [] };
+        return { code: String(code), name: String(name || code), expense: [], income: [] };
     }
 
     function createState() {
@@ -108,20 +112,27 @@
 
     /**
      * Projde celý rozpočet do hloubky (pre-order) a pro každou kapitolu zavolá cb.
-     * cb(chapter, info) kde info = { kind, depth, parent, siblings, index, number }.
+     * cb(chapter, info) kde info = { kind, depth, parent, root, siblings, index, number }; root = hlavní kapitola.
      */
     function walkChapters(budget, cb) {
         [KIND.EXPENSE, KIND.INCOME].forEach(kind => {
-            const visit = (list, parent, depth, parentNumber) => {
+            const visit = (list, parent, root, depth, parentNumber) => {
                 const offset = parent ? parent.items.length : 0; // podkapitoly následují za přímými položkami
                 list.forEach((ch, index) => {
                     const number = depth === 1 ? String(index + 1) : parentNumber + "." + (offset + index + 1);
-                    cb(ch, { kind, depth, parent, siblings: list, index, number });
-                    visit(ch.children, ch, depth + 1, number);
+                    const r = root || ch;
+                    cb(ch, { kind, depth, parent, root: r, siblings: list, index, number });
+                    visit(ch.children, ch, r, depth + 1, number);
                 });
             };
-            visit(budget[kind], null, 1, "");
+            visit(budget[kind], null, null, 1, "");
         });
+    }
+
+    /** Volitelné sloupce, které platí pro kapitolu (= sloupce její hlavní kapitoly). */
+    function columnsOf(budget, chapterId) {
+        const f = findChapter(budget, chapterId);
+        return f ? f.root.columns || [] : [];
     }
 
     /** Najde kapitolu podle id. Vrací info z walkChapters doplněné o chapter, nebo null. */
@@ -256,10 +267,16 @@
         checkPlan(budget, d.exp, d.inc);
     }
 
-    // ------------------------------------------------------------ vlastní sloupce
+    // ------------------------------------------------------------ volitelné sloupce (u hlavních kapitol)
 
+    /** Najde sloupec: { column, root, index } nebo null. */
     function findColumn(budget, columnId) {
-        return (budget.columns || []).find(c => c.id === columnId) || null;
+        let found = null;
+        [KIND.EXPENSE, KIND.INCOME].forEach(kind => budget[kind].forEach(root => {
+            const index = (root.columns || []).findIndex(c => c.id === columnId);
+            if (!found && index >= 0) found = { column: root.columns[index], root, index };
+        }));
+        return found;
     }
 
     function normalizeColumnData(data) {
@@ -270,37 +287,84 @@
         return { name, type };
     }
 
-    function addColumn(budget, data) {
+    function rootOf(budget, chapterId) {
+        const f = findChapter(budget, chapterId);
+        if (!f) throw new Error("Kapitola neexistuje.");
+        f.root.columns = f.root.columns || [];
+        return f.root;
+    }
+
+    /** Přidá sloupec hlavní kapitole, do které patří chapterId (na pozici index, jinak na konec). */
+    function addColumn(budget, chapterId, data, index) {
         const d = normalizeColumnData(data);
-        budget.columns = budget.columns || [];
-        if (budget.columns.some(c => c.name.toLowerCase() === d.name.toLowerCase())) throw new Error("Sloupec „" + d.name + "“ už existuje.");
+        const root = rootOf(budget, chapterId);
+        if (root.columns.some(c => c.name.toLowerCase() === d.name.toLowerCase())) throw new Error("Sloupec „" + d.name + "“ už v kapitole existuje.");
         const col = { id: uid(), name: d.name, type: d.type };
-        budget.columns.push(col);
+        if (typeof index === "number" && index >= 0 && index <= root.columns.length) root.columns.splice(index, 0, col);
+        else root.columns.push(col);
         return col;
     }
 
     function updateColumn(budget, columnId, data) {
-        const col = findColumn(budget, columnId);
-        if (!col) throw new Error("Sloupec neexistuje.");
-        const d = normalizeColumnData(Object.assign({ type: col.type }, data));
-        if (budget.columns.some(c => c.id !== columnId && c.name.toLowerCase() === d.name.toLowerCase())) throw new Error("Sloupec „" + d.name + "“ už existuje.");
-        col.name = d.name;
-        col.type = d.type;
-        return col;
+        const f = findColumn(budget, columnId);
+        if (!f) throw new Error("Sloupec neexistuje.");
+        const d = normalizeColumnData(Object.assign({ type: f.column.type }, data));
+        if (f.root.columns.some(c => c.id !== columnId && c.name.toLowerCase() === d.name.toLowerCase())) throw new Error("Sloupec „" + d.name + "“ už v kapitole existuje.");
+        f.column.name = d.name;
+        f.column.type = d.type;
+        return f.column;
     }
 
-    /** Smaže sloupec i jeho hodnoty u všech položek. */
+    /** Smaže sloupec i jeho hodnoty u položek kapitoly. */
     function deleteColumn(budget, columnId) {
-        const i = (budget.columns || []).findIndex(c => c.id === columnId);
-        if (i < 0) throw new Error("Sloupec neexistuje.");
-        budget.columns.splice(i, 1);
-        walkChapters(budget, ch => ch.items.forEach(it => { delete it.extra[columnId]; }));
+        const f = findColumn(budget, columnId);
+        if (!f) throw new Error("Sloupec neexistuje.");
+        f.root.columns.splice(f.index, 1);
+        forEachItem(f.root, it => { delete it.extra[columnId]; });
+    }
+
+    /** Přesune sloupec na pozici index mezi volitelnými sloupci své kapitoly. */
+    function moveColumn(budget, columnId, index) {
+        const f = findColumn(budget, columnId);
+        if (!f) throw new Error("Sloupec neexistuje.");
+        f.root.columns.splice(f.index, 1);
+        index = Math.max(0, Math.min(Number(index) || 0, f.root.columns.length));
+        f.root.columns.splice(index, 0, f.column);
     }
 
     function shiftColumn(budget, columnId, delta) {
-        const i = (budget.columns || []).findIndex(c => c.id === columnId);
-        if (i < 0) throw new Error("Sloupec neexistuje.");
-        return shiftInList(budget.columns, i, delta);
+        const f = findColumn(budget, columnId);
+        if (!f) throw new Error("Sloupec neexistuje.");
+        return shiftInList(f.root.columns, f.index, delta);
+    }
+
+    /** Pořadí tří pevných sloupců částek v hlavní kapitole (permutace allocated, spent, remaining). */
+    function setAmountOrder(budget, chapterId, order) {
+        if (!isAmountOrder(order)) throw new Error("Neplatné pořadí sloupců.");
+        rootOf(budget, chapterId).amountOrder = order.slice();
+    }
+
+    function isAmountOrder(order) {
+        return Array.isArray(order) && order.length === 3 && AMOUNT_COLUMNS.every(k => order.indexOf(k) >= 0);
+    }
+
+    function forEachItem(chapter, fn) {
+        chapter.items.forEach(fn);
+        chapter.children.forEach(c => forEachItem(c, fn));
+    }
+
+    /** Hodnoty položek převede ze sloupců fromCols na sloupce toCols se stejným názvem; ostatní zahodí. */
+    function remapExtra(chapterOrItems, fromCols, toCols) {
+        const byName = {};
+        (toCols || []).forEach(c => { byName[c.name.toLowerCase()] = c.id; });
+        const map = {};
+        (fromCols || []).forEach(c => { if (byName[c.name.toLowerCase()]) map[c.id] = byName[c.name.toLowerCase()]; });
+        const fix = it => {
+            const next = {};
+            Object.keys(it.extra || {}).forEach(k => { if (map[k]) next[map[k]] = it.extra[k]; });
+            it.extra = next;
+        };
+        if (Array.isArray(chapterOrItems)) chapterOrItems.forEach(fix); else forEachItem(chapterOrItems, fix);
     }
 
     /** Součet číselného sloupce za kapitolu (včetně podkapitol). */
@@ -486,6 +550,7 @@
         if (!t) throw new Error("Cílová kapitola neexistuje.");
         checkSpent(t.kind, f.item.allocated, f.item.spent, f.item.name);
         if (t.kind !== f.chapterInfo.kind) checkPlanMove(budget, f.chapterInfo.kind, t.kind, f.item.allocated);
+        if (t.root !== f.chapterInfo.root) remapExtra([f.item], f.chapterInfo.root.columns, t.root.columns);
         f.chapter.items.splice(f.index, 1);
         const list = t.chapter.items;
         if (typeof position === "number" && position >= 0 && position <= list.length) list.splice(position, 0, f.item);
@@ -500,13 +565,14 @@
         const f = findChapter(budget, chapterId);
         if (!f) throw new Error("Kapitola neexistuje.");
         const parentId = target && target.parentId ? target.parentId : null;
-        let destList, destKind;
+        let destList, destKind, destRoot = null;
         if (parentId) {
             if (isInSubtree(f.chapter, parentId)) throw new Error("Kapitolu nelze přesunout do jejího vlastního podstromu.");
             const p = findChapter(budget, parentId);
             if (!p) throw new Error("Cílová kapitola neexistuje.");
             destList = p.chapter.children;
             destKind = p.kind;
+            destRoot = p.root;
         } else {
             const kind = (target && target.kind) || f.kind;
             if (kind !== KIND.EXPENSE && kind !== KIND.INCOME) throw new Error("Neznámý druh kapitoly.");
@@ -520,6 +586,17 @@
         if (destKind !== f.kind) checkPlanMove(budget, f.kind, destKind, chapterTotals(f.chapter).allocated);
         f.siblings.splice(f.index, 1);
         destList.push(f.chapter);
+        // volitelné sloupce: z podkapitoly se stane hlavní kapitola s kopií sloupců, jinak se hodnoty převedou podle názvu
+        const oldRoot = f.root;
+        if (!destRoot && f.depth > 1) {
+            f.chapter.columns = (oldRoot.columns || []).map(c => ({ id: uid(), name: c.name, type: c.type }));
+            f.chapter.amountOrder = (oldRoot.amountOrder || AMOUNT_COLUMNS).slice();
+            remapExtra(f.chapter, oldRoot.columns, f.chapter.columns);
+        } else if (destRoot && destRoot !== oldRoot) {
+            remapExtra(f.chapter, oldRoot.columns, destRoot.columns);
+            f.chapter.columns = [];
+            f.chapter.amountOrder = AMOUNT_COLUMNS.slice();
+        }
     }
 
     /** Seznam možných cílů pro přesun kapitoly (vynechá vlastní podstrom). */
@@ -553,11 +630,10 @@
                 if (!code || seenCodes.has(code)) throw new Error("Neplatný nebo duplicitní kód rozpočtu v roce " + year + ".");
                 seenCodes.add(code);
                 const nb = createBudget(code, b.name || code);
-                nb.columns = Array.isArray(b.columns) ? b.columns.filter(c => c && c.id && c.name).map(c => ({
-                    id: String(c.id), name: String(c.name).slice(0, 40), type: COLUMN_TYPES.indexOf(c.type) >= 0 ? c.type : "text"
-                })) : migrateFieldColumns(b);
-                nb.expense = (b.expense || []).map(c => normalizeChapter(c, nb.columns));
-                nb.income = (b.income || []).map(c => normalizeChapter(c, nb.columns));
+                // verze 2 měla sloupce u rozpočtu, verze 1 pevné „Údaj 1/2“: převést na sloupce hlavních kapitol
+                const budgetCols = Array.isArray(b.columns) ? b.columns : (hasFieldData(b) ? migrateFieldColumns(b) : null);
+                nb.expense = (b.expense || []).map(c => normalizeRoot(c, budgetCols));
+                nb.income = (b.income || []).map(c => normalizeRoot(c, budgetCols));
                 return nb;
             });
             state.years.push({ year, budgets });
@@ -593,7 +669,39 @@
         return cols;
     }
 
-    function normalizeChapter(c, columns) {
+    function hasFieldData(b) {
+        let found = false;
+        const visit = ch => {
+            if (ch.field1Label || ch.field2Label || (ch.items || []).some(it => it.field1 || it.field2)) found = true;
+            (ch.children || []).forEach(visit);
+        };
+        (b.expense || []).concat(b.income || []).forEach(visit);
+        return found;
+    }
+
+    function cleanColumns(list) {
+        const seen = new Set();
+        return (Array.isArray(list) ? list : []).filter(c => c && c.id && String(c.name || "").trim()).map(c => ({
+            id: String(c.id), name: String(c.name).trim().slice(0, 40), type: COLUMN_TYPES.indexOf(c.type) >= 0 ? c.type : "text"
+        })).filter(c => !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase()));
+    }
+
+    /** Hlavní kapitola: vlastní sloupce, nebo (starší data) kopie sloupců rozpočtu s novými id. */
+    function normalizeRoot(c, budgetCols) {
+        let columns, map = null;
+        if (budgetCols) {
+            map = {};
+            columns = cleanColumns(budgetCols).map(col => { const id = uid(); map[col.id] = id; return { id, name: col.name, type: col.type }; });
+        } else {
+            columns = cleanColumns(c.columns);
+        }
+        const ch = normalizeChapter(c, columns, map);
+        ch.columns = columns;
+        ch.amountOrder = isAmountOrder(c.amountOrder) ? c.amountOrder.slice() : AMOUNT_COLUMNS.slice();
+        return ch;
+    }
+
+    function normalizeChapter(c, columns, map) {
         const ch = createChapter(c);
         if (c.id) ch.id = String(c.id);
         const ids = new Set((columns || []).map(x => x.id));
@@ -602,10 +710,11 @@
             if (i.id) it.id = String(i.id);
             if (isNaN(it.allocated)) it.allocated = 0;
             if (isNaN(it.spent)) it.spent = 0;
+            if (map) { const e = {}; Object.keys(it.extra).forEach(k => { if (map[k]) e[map[k]] = it.extra[k]; }); it.extra = e; }
             Object.keys(it.extra).forEach(k => { if (!ids.has(k)) delete it.extra[k]; });
             return it;
         });
-        ch.children = (c.children || []).map(x => normalizeChapter(x, columns));
+        ch.children = (c.children || []).map(x => normalizeChapter(x, columns, map));
         return ch;
     }
 
@@ -614,19 +723,22 @@
     /** Plochý seznam řádků rozpočtu v pořadí jako v původní tabulce. */
     function flattenBudget(budget) {
         const rows = [];
-        const cols = budget.columns || [];
+        const names = csvColumnNames(budget);
         walkChapters(budget, (ch, info) => {
             const t = chapterTotals(ch);
+            const own = info.root.columns || [];
+            const cols = names.map(n => own.find(c => c.name.toLowerCase() === n.toLowerCase()) || null);
             rows.push({
                 type: "chapter", kind: info.kind, depth: info.depth, number: info.number, name: ch.name,
                 allocated: t.allocated, spent: t.spent, remaining: t.remaining, note: "",
-                extra: cols.map(c => c.type === "number" ? chapterColumnSum(ch, c.id) : "")
+                extra: cols.map(c => c && c.type === "number" ? chapterColumnSum(ch, c.id) : "")
             });
             ch.items.forEach((it, i) => {
                 rows.push({
                     type: "item", kind: info.kind, depth: info.depth + 1, number: itemNumber(info, ch, i), name: it.name,
                     allocated: it.allocated, spent: it.spent, remaining: it.allocated - it.spent, note: it.note,
                     extra: cols.map(c => {
+                        if (!c) return "";
                         const v = it.extra[c.id] || "";
                         const n = toNumber(v);
                         return c.type === "number" && v !== "" && !isNaN(n) ? n : v;
@@ -635,6 +747,15 @@
             });
         });
         return rows;
+    }
+
+    /** Sloupce do CSV: sjednocení názvů volitelných sloupců všech kapitol v pořadí výskytu. */
+    function csvColumnNames(budget) {
+        const names = [];
+        [KIND.EXPENSE, KIND.INCOME].forEach(kind => budget[kind].forEach(root => (root.columns || []).forEach(c => {
+            if (!names.some(n => n.toLowerCase() === c.name.toLowerCase())) names.push(c.name);
+        })));
+        return names;
     }
 
     function csvCell(v) {
@@ -647,7 +768,7 @@
     }
 
     function budgetToCsv(budget) {
-        const head = ["Typ", "Číslo", "Název", "Naplánováno (Kč)", "Vyčerpáno (Kč)", "Zbývá (Kč)", "Poznámka"].concat((budget.columns || []).map(c => c.name));
+        const head = ["Typ", "Číslo", "Název", "Naplánováno (Kč)", "Vyčerpáno (Kč)", "Zbývá (Kč)", "Poznámka"].concat(csvColumnNames(budget));
         const lines = [head.map(csvCell).join(";")];
         flattenBudget(budget).forEach(r => {
             const typ = r.type === "chapter" ? (r.kind === KIND.INCOME ? "Příjmová kapitola" : "Kapitola") : "Položka";
@@ -678,9 +799,9 @@
             addItem(b, c2.id, { name: "Ubytování, stravování", allocated: 60000, spent: 15000 });
             addItem(b, c2.id, { name: "Cestovné, jízdní výdaje", allocated: 30000, spent: 28000, note: "Téměř vyčerpáno" });
             addItem(b, c2.id, { name: "Telefony, poštovné, internet", allocated: 20000, spent: 6000 });
-            const term = addColumn(b, { name: "Termín", type: "text" });
-            const place = addColumn(b, { name: "Místo", type: "text" });
             const c3 = addChapter(b, KIND.EXPENSE, null, { name: "Sportovní akce" });
+            const term = addColumn(b, c3.id, { name: "Termín", type: "text" });
+            const place = addColumn(b, c3.id, { name: "Místo", type: "text" });
             addItem(b, c3.id, { name: "Soustředění", allocated: 80000, spent: 0, extra: { [term.id]: "červen", [place.id]: "Praha" } });
             const c4 = addChapter(b, KIND.EXPENSE, c3.id, { name: "Mezinárodní závody" });
             addItem(b, c4.id, { name: "Mistrovství Evropy", allocated: 150000, spent: 40000, extra: { [term.id]: "září", [place.id]: "zahraničí" } });
@@ -690,12 +811,12 @@
     }
 
     const api = {
-        SCHEMA_VERSION, KIND, COLUMN_TYPES,
+        SCHEMA_VERSION, KIND, COLUMN_TYPES, AMOUNT_COLUMNS,
         uid, deepClone, toNumber, isValidNumber,
         createState, createBudget, createChapter, createItem,
         getYear, getBudget, walkChapters, findChapter, findItem, itemNumber, isInSubtree, countSubtree,
         chapterTotals, kindTotals, budgetSummary, checkSpent, checkPlan, checkPlanMove, chapterColumnSum,
-        findColumn, addColumn, updateColumn, deleteColumn, shiftColumn,
+        columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder,
         addYear, deleteYear, copyBudgetStructure, addBudget, renameBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets,

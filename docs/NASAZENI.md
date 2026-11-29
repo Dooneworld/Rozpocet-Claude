@@ -107,6 +107,8 @@ Supabase).
      - **nic**: rozpočet vůbec nevidí,
      - **čtení**: vidí rozpočet, nic nemění,
      - **úpravy**: přidává, upravuje, přesouvá a maže kapitoly a položky.
+     - **úpravy + sloupce**: navíc přidává, přejmenovává, maže a přehazuje sloupce kapitol
+       (administrátor smí vždy).
 
      Sloupec **Všechny** platí pro všechny rozpočty, i ty založené později. Práva se vážou na kód
      rozpočtu (např. REPRE), takže platí ve všech letech a po založení nového roku se nic nenastavuje.

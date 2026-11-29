@@ -48,7 +48,6 @@
 
     <div class="toolbar">
         <input type="search" id="searchInput" placeholder="Hledat položku nebo poznámku…" aria-label="Hledat">
-        <button type="button" class="btn btn-ghost edit-only" id="columnsBtn" title="Vlastní sloupce rozpočtu">Sloupce…</button>
         <button type="button" class="btn btn-ghost" id="expandAllBtn">Rozbalit vše</button>
         <button type="button" class="btn btn-ghost" id="collapseAllBtn">Sbalit vše</button>
     </div>
@@ -58,7 +57,6 @@
             <h2 id="expHead">Výdaje</h2>
             <button type="button" class="btn btn-primary" data-action="add-root" data-kind="expense">+ Kapitola</button>
         </div>
-        <div class="col-head" data-kind="expense" aria-hidden="true"></div>
         <div id="expenseTree" class="tree"></div>
     </section>
 
@@ -67,7 +65,6 @@
             <h2 id="incHead">Příjmy</h2>
             <button type="button" class="btn btn-primary" data-action="add-root" data-kind="income">+ Kapitola</button>
         </div>
-        <div class="col-head" data-kind="income" aria-hidden="true"></div>
         <div id="incomeTree" class="tree"></div>
     </section>
 
