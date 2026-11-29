@@ -160,6 +160,20 @@
             this._mutate("Položka přesunuta", () => M.moveItem(b, id, targetChapterId, position));
         },
 
+        // ---------------------------------------------------------------- vlastní sloupce
+        async addColumn(b, data) {
+            this._mutate("Přidán sloupec „" + data.name + "“", () => M.addColumn(b, data));
+        },
+        async updateColumn(b, id, data) {
+            this._mutate("Upraven sloupec „" + data.name + "“", () => M.updateColumn(b, id, data));
+        },
+        async deleteColumn(b, id) {
+            this._mutate("Smazán sloupec", () => M.deleteColumn(b, id));
+        },
+        async shiftColumn(b, id, delta) {
+            this._mutate("Sloupec posunut", () => M.shiftColumn(b, id, delta));
+        },
+
         // ---------------------------------------------------------------- záloha
         async exportState() { return this.state; },
         async importState(next) {

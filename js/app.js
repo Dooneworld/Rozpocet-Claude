@@ -179,6 +179,7 @@
             }
         } else {
             renderSummary(b);
+            renderColumnHeads(b);
             renderTree(b, "expense", $("expenseTree"));
             renderTree(b, "income", $("incomeTree"));
         }
@@ -227,20 +228,20 @@
                 ${ratioBar(s.received, s.income)}
             </div>
             <div class="card stat">
-                <div class="stat-label">Přiděleno na výdaje</div>
-                <div class="stat-value">${money(s.allocated)}</div>
-                <div class="stat-sub${neg(s.unassigned)}">k rozdělení ${money(s.unassigned)}</div>
+                <div class="stat-label">K rozdělení</div>
+                <div class="stat-value${neg(s.unassigned)}">${money(s.unassigned)}</div>
+                <div class="stat-sub">naplánováno na výdaje ${money(s.allocated)}</div>
             </div>
             <div class="card stat">
                 <div class="stat-label">Vyčerpáno</div>
                 <div class="stat-value">${money(s.spent)}</div>
-                <div class="stat-sub">${s.allocated ? Math.round(s.spent / s.allocated * 100) + " % přiděleného" : "&nbsp;"}</div>
+                <div class="stat-sub">${s.allocated ? Math.round(s.spent / s.allocated * 100) + " % naplánovaného" : "&nbsp;"}</div>
                 ${ratioBar(s.spent, s.allocated)}
             </div>
             <div class="card stat">
                 <div class="stat-label">Zbývá dočerpat</div>
                 <div class="stat-value${neg(s.remaining)}">${money(s.remaining)}</div>
-                <div class="stat-sub">${esc(b.name)} · ${esc(ui.year)}${canEdit() ? "" : " · jen čtení"}</div>
+                <div class="stat-sub">příjmy − vyčerpáno · ${esc(b.name)} ${esc(ui.year)}${canEdit() ? "" : " · jen čtení"}</div>
             </div>`;
     }
 
@@ -257,7 +258,7 @@
     }
 
     function itemMatches(it) {
-        return matchesSearch(it.name) || matchesSearch(it.note) || matchesSearch(it.field1) || matchesSearch(it.field2);
+        return matchesSearch(it.name) || matchesSearch(it.note) || Object.keys(it.extra || {}).some(k => matchesSearch(it.extra[k]));
     }
 
     function renderTree(b, kind, container) {
@@ -272,31 +273,61 @@
         container.innerHTML = html || `<p class="muted pad">Nic neodpovídá hledání.</p>`;
     }
 
+    const fmtNum = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 4 });
+
+    /** Záhlaví sloupců (pevné + vlastní sloupce rozpočtu); šířky mřížky přes proměnnou --xcols. */
+    function renderColumnHeads(b) {
+        const cols = b.columns || [];
+        const main = $("main");
+        if (cols.length) main.style.setProperty("--xcols", `repeat(${cols.length}, minmax(64px, 130px))`);
+        else main.style.removeProperty("--xcols");
+        document.querySelectorAll(".col-head").forEach(el => {
+            const income = el.getAttribute("data-kind") === "income";
+            el.innerHTML = `<span>Číslo</span><span>Název</span>${cols.map(c => `<span class="${c.type === "number" ? "num" : ""}" title="${esc(c.name)}">${esc(c.name)}</span>`).join("")}`
+                + `<span class="num">${income ? "Plánováno" : "Naplánováno"}</span><span class="num">${income ? "Přijato" : "Vyčerpáno"}</span><span class="num">Zbývá</span><span></span>`;
+        });
+    }
+
+    /** Buňky vlastních sloupců pro položku (item) nebo kapitolu (součet číselných sloupců). */
+    function extraCells(b, item, chapter) {
+        return (b.columns || []).map(c => {
+            let v = "";
+            if (item) {
+                v = item.extra[c.id] || "";
+                if (c.type === "number" && v !== "" && M.isValidNumber(v)) v = fmtNum.format(M.toNumber(v));
+            } else if (c.type === "number") {
+                const sum = M.chapterColumnSum(chapter, c.id);
+                v = sum ? fmtNum.format(sum) : "";
+            }
+            return `<span class="c-x${c.type === "number" ? " num" : ""}${v === "" ? " x-empty" : ""}" data-label="${esc(c.name)}">${esc(v)}</span>`;
+        }).join("");
+    }
+
     function renderChapter(ch, infos) {
         const info = infos[ch.id];
         const t = M.chapterTotals(ch);
         const collapsed = !ui.search && ui.collapsed[ch.id];
-        const fieldLabels = [ch.field1Label, ch.field2Label].filter(Boolean);
+        const b = currentBudget();
         const items = ch.items.map((it, i) => ({ it, i })).filter(x => !ui.search || itemMatches(x.it) || matchesSearch(ch.name));
         const children = ch.children.filter(chapterMatches);
         const edit = canEdit();
         return `
-        <article class="chapter depth-${Math.min(info.depth, 4)}" data-chapter="${esc(ch.id)}">
+        <article class="chapter depth-${Math.min(info.depth, 4)}" style="--lvl:${info.depth - 1}" data-chapter="${esc(ch.id)}">
             <div class="row chapter-row${collapsed ? " collapsed" : ""}">
                 <button type="button" class="toggle" data-action="toggle" data-id="${esc(ch.id)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Rozbalit" : "Sbalit"} kapitolu">${collapsed ? "▸" : "▾"}</button>
                 <span class="c-num">${esc(info.number)}</span>
                 <span class="c-name">
                     <span class="name">${esc(ch.name) || '<em class="muted">(bez názvu)</em>'}</span>
-                    ${fieldLabels.length ? `<span class="chips">${fieldLabels.map(l => `<span class="chip">${esc(l)}</span>`).join("")}</span>` : ""}
                 </span>
-                <span class="c-amt num" data-label="${info.kind === "income" ? "Plánováno" : "Přiděleno"}">${money(t.allocated)}</span>
+                ${extraCells(b, null, ch)}
+                <span class="c-amt num" data-label="${info.kind === "income" ? "Plánováno" : "Naplánováno"}">${money(t.allocated)}</span>
                 <span class="c-amt num" data-label="${info.kind === "income" ? "Přijato" : "Vyčerpáno"}">${money(t.spent)}${ratioBar(t.spent, t.allocated, true)}</span>
                 <span class="c-amt num${t.remaining < 0 ? " neg" : ""}" data-label="Zbývá">${money(t.remaining)}</span>
                 ${edit ? `<button type="button" class="icon-btn more" data-action="chapter-menu" data-id="${esc(ch.id)}" aria-label="Akce kapitoly ${esc(info.number)}">⋯</button>` : `<span></span>`}
             </div>
             ${collapsed ? "" : `
             <div class="chapter-body">
-                ${items.map(({ it, i }) => renderItem(it, M.itemNumber(info, ch, i), ch, info, edit)).join("")}
+                ${items.map(({ it, i }) => renderItem(b, it, M.itemNumber(info, ch, i), info, edit)).join("")}
                 ${children.map(c => renderChapter(c, infos)).join("")}
                 ${edit ? `<div class="row add-row">
                     <button type="button" class="btn btn-ghost btn-sm" data-action="add-item" data-id="${esc(ch.id)}">+ Položka</button>
@@ -306,21 +337,18 @@
         </article>`;
     }
 
-    function renderItem(it, number, ch, info, edit) {
+    function renderItem(b, it, number, info, edit) {
         const rem = it.allocated - it.spent;
-        const extra = [];
-        if (ch.field1Label && it.field1) extra.push(`<span class="chip"><b>${esc(ch.field1Label)}:</b> ${esc(it.field1)}</span>`);
-        if (ch.field2Label && it.field2) extra.push(`<span class="chip"><b>${esc(ch.field2Label)}:</b> ${esc(it.field2)}</span>`);
         const name = esc(it.name) || '<em class="muted">(bez názvu)</em>';
         return `
-            <div class="row item-row${it.spent > it.allocated ? " is-over" : ""}" data-item="${esc(it.id)}">
+            <div class="row item-row${info.kind === "expense" && it.spent > it.allocated ? " is-over" : ""}" data-item="${esc(it.id)}">
                 <span class="c-num">${esc(number)}</span>
                 <span class="c-name">
                     ${edit ? `<button type="button" class="link name" data-action="edit-item" data-id="${esc(it.id)}">${name}</button>` : `<span class="name">${name}</span>`}
                     ${it.note ? `<span class="note">${esc(it.note)}</span>` : ""}
-                    ${extra.length ? `<span class="chips">${extra.join("")}</span>` : ""}
                 </span>
-                <span class="c-amt num" data-label="${info.kind === "income" ? "Plánováno" : "Přiděleno"}">${money(it.allocated)}</span>
+                ${extraCells(b, it, null)}
+                <span class="c-amt num" data-label="${info.kind === "income" ? "Plánováno" : "Naplánováno"}">${money(it.allocated)}</span>
                 <span class="c-amt num" data-label="${info.kind === "income" ? "Přijato" : "Vyčerpáno"}">${money(it.spent)}${ratioBar(it.spent, it.allocated, true)}</span>
                 <span class="c-amt num${rem < 0 ? " neg" : ""}" data-label="Zbývá">${money(rem)}</span>
                 ${edit ? `<button type="button" class="icon-btn more" data-action="item-menu" data-id="${esc(it.id)}" aria-label="Akce položky ${esc(number)}">⋯</button>` : `<span></span>`}
@@ -743,8 +771,29 @@
         });
     }
 
-    const ITEM_FIELDS = [["name", "Název"], ["allocated", "Přiděleno"], ["spent", "Vyčerpáno"], ["note", "Poznámka"], ["field1", "Údaj 1"], ["field2", "Údaj 2"]];
-    const CHAPTER_FIELDS = [["name", "Název"], ["field1Label", "Údaj 1 – název"], ["field2Label", "Údaj 2 – název"]];
+    const ITEM_FIELDS = [["name", "Název"], ["allocated", "Naplánováno"], ["spent", "Vyčerpáno"], ["note", "Poznámka"]];
+    const CHAPTER_FIELDS = [["name", "Název"]];
+
+    /** Pole položky včetně vlastních sloupců rozpočtu (hodnota sloupce = pole „x_<id>“). */
+    function itemFields(b) {
+        return ITEM_FIELDS.concat((b.columns || []).map(c => ["x_" + c.id, c.name]));
+    }
+
+    function flatItem(it) {
+        const o = { name: it.name, allocated: it.allocated, spent: it.spent, note: it.note, version: it.version, updatedAt: it.updatedAt };
+        Object.keys(it.extra || {}).forEach(k => { o["x_" + k] = it.extra[k]; });
+        return o;
+    }
+
+    /** Z hodnot formuláře (nebo sloučených polí) udělá data položky s extra = { idSloupce: text }. */
+    function toItemData(flat, b) {
+        const extra = {};
+        (b.columns || []).forEach(c => {
+            const v = flat["x_" + c.id];
+            if (v !== undefined && v !== null && String(v).trim() !== "") extra[c.id] = String(v).trim();
+        });
+        return { name: flat.name, allocated: flat.allocated, spent: flat.spent, note: flat.note, extra };
+    }
     const isAmount = k => k === "allocated" || k === "spent";
     const norm = (k, v) => isAmount(k) ? M.toNumber(v) : String(v === null || v === undefined ? "" : v);
     const show = (k, v) => isAmount(k) ? money(M.toNumber(v)) : String(v || "");
@@ -776,8 +825,10 @@
     }
 
     function handleItemConflict(err, itemId, values, original) {
-        return resolveConflict("Položku", ITEM_FIELDS, err, original, values,
-            (data, version) => store.updateItem(currentBudget(), itemId, data, version));
+        const b = currentBudget();
+        const flatErr = { current: err.current ? flatItem(err.current) : null };
+        return resolveConflict("Položku", itemFields(b), flatErr, original, values,
+            (data, version) => store.updateItem(currentBudget(), itemId, toItemData(data, currentBudget()), version));
     }
 
     function handleChapterConflict(err, chapterId, values, original) {
@@ -795,22 +846,28 @@
 
     // ------------------------------------------------------------ akce: položky
 
-    function itemForm(item, chapter, kind) {
-        const a = kind === "income" ? ["Plánováno (Kč)", "Přijato (Kč)"] : ["Přiděleno (Kč)", "Vyčerpáno (Kč)"];
+    function itemForm(item, b, kind) {
+        const a = kind === "income" ? ["Plánováno (Kč)", "Přijato (Kč)"] : ["Naplánováno (Kč)", "Vyčerpáno (Kč)"];
+        const cols = b.columns || [];
         const amt = n => n ? String(n).replace(".", ",") : "";
         return field("name", "Název položky", item ? item.name : "", { required: true, maxlength: 300 })
             + `<div class="field-pair">${field("allocated", a[0], item ? amt(item.allocated) : "", { number: true, placeholder: "0" })}
                ${field("spent", a[1], item ? amt(item.spent) : "", { number: true, placeholder: "0" })}</div>`
+            + (kind === "expense" ? `<p class="hint">Vyčerpáno nesmí být vyšší než naplánováno.</p>` : "")
             + field("note", "Poznámka", item ? item.note : "", { textarea: true })
-            + (chapter.field1Label || chapter.field2Label ? `<div class="field-pair">
-                ${chapter.field1Label ? field("field1", chapter.field1Label, item ? item.field1 : "", { maxlength: 200 }) : ""}
-                ${chapter.field2Label ? field("field2", chapter.field2Label, item ? item.field2 : "", { maxlength: 200 }) : ""}</div>` : "")
+            + (cols.length ? `<div class="field-grid">${cols.map(c => field("x_" + c.id, c.name + (c.type === "number" ? " (číslo)" : ""),
+                item ? item.extra[c.id] || "" : "", { maxlength: 200, number: c.type === "number" })).join("")}</div>` : "")
             + (item && item.updatedAt && store.mode === "remote" ? `<p class="muted small">Naposledy změněno ${esc(fmtTime(item.updatedAt))}</p>` : "");
     }
 
-    function validateItemValues(v) {
+    function validateItemValues(v, b, kind) {
         if (!v.name) throw new Error("Vyplňte název položky.");
         if (!M.isValidNumber(v.allocated) || !M.isValidNumber(v.spent)) throw new Error("Částka musí být číslo (např. 12 500 nebo 1250,50).");
+        M.checkSpent(kind, M.toNumber(v.allocated), M.toNumber(v.spent));
+        (b.columns || []).forEach(c => {
+            const x = v["x_" + c.id];
+            if (c.type === "number" && x && !M.isValidNumber(x)) throw new Error("Sloupec „" + c.name + "“ musí obsahovat číslo.");
+        });
     }
 
     function addItemDialog(chapterId, position) {
@@ -819,12 +876,12 @@
         if (!f) return;
         openDialog({
             title: "Nová položka v kapitole " + f.number,
-            body: itemForm(null, f.chapter, f.kind),
+            body: itemForm(null, b, f.kind),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Přidat", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
-                validateItemValues(v);
-                await run("Přidána položka „" + v.name + "“", () => store.addItem(currentBudget(), chapterId, v, position));
+                validateItemValues(v, currentBudget(), f.kind);
+                await run("Přidána položka „" + v.name + "“", () => store.addItem(currentBudget(), chapterId, toItemData(v, currentBudget()), position));
             }
         });
     }
@@ -834,16 +891,17 @@
         const f = M.findItem(b, itemId);
         if (!f) return;
         const version = f.item.version;
-        const original = Object.assign({}, f.item);
+        const original = flatItem(f.item);
+        const kind = f.chapterInfo.kind;
         openDialog({
             title: "Položka " + M.itemNumber(f.chapterInfo, f.chapter, f.index),
-            body: itemForm(f.item, f.chapter, f.chapterInfo.kind),
+            body: itemForm(f.item, b, kind),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
-                validateItemValues(v);
+                validateItemValues(v, currentBudget(), kind);
                 try {
-                    await run("Upravena položka „" + v.name + "“", () => store.updateItem(currentBudget(), itemId, v, version));
+                    await run("Upravena položka „" + v.name + "“", () => store.updateItem(currentBudget(), itemId, toItemData(v, currentBudget()), version));
                 } catch (e) {
                     if (isConflict(e)) throw deferConflict(e, () => handleItemConflict(e, itemId, v, original));
                     throw e;
@@ -879,7 +937,7 @@
                     await run("Smazána položka „" + (f.item.name || num) + "“", () => store.deleteItem(currentBudget(), itemId, version));
                 } catch (e) {
                     if (isConflict(e) && e.current) {
-                        if (await confirmDialog("Položka byla mezitím změněna", `Položku mezitím upravil jiný uživatel (nyní: ${esc(e.current.name)}, přiděleno ${esc(money(e.current.allocated))}, vyčerpáno ${esc(money(e.current.spent))}). Přesto ji smazat?`, "Přesto smazat", true)) {
+                        if (await confirmDialog("Položka byla mezitím změněna", `Položku mezitím upravil jiný uživatel (nyní: ${esc(e.current.name)}, naplánováno ${esc(money(e.current.allocated))}, vyčerpáno ${esc(money(e.current.spent))}). Přesto ji smazat?`, "Přesto smazat", true)) {
                             await runSafe("Smazána položka", () => store.deleteItem(currentBudget(), itemId, e.current.version));
                         }
                     } else {
@@ -914,9 +972,7 @@
 
     function chapterForm(ch) {
         return field("name", "Název kapitoly", ch ? ch.name : "", { required: true, maxlength: 300 })
-            + `<p class="hint">Volitelné údaje: když vyplníte název, u každé položky kapitoly se objeví pole pro tento údaj (např. „Termín“, „Místo“).</p>`
-            + `<div class="field-pair">${field("field1Label", "Údaj 1 – název", ch ? ch.field1Label : "", { maxlength: 60 })}
-               ${field("field2Label", "Údaj 2 – název", ch ? ch.field2Label : "", { maxlength: 60 })}</div>`;
+            + `<p class="hint">Další sloupce (např. „Termín“, „Místo“) přidáte pro celý rozpočet tlačítkem <b>Sloupce</b> nad tabulkou.</p>`;
     }
 
     function addChapterDialog(kind, parentId) {
@@ -957,6 +1013,65 @@
             }
         });
         editing = { kind: "chapter", id: chapterId, version };
+    }
+
+    // ------------------------------------------------------------ akce: vlastní sloupce rozpočtu
+
+    const COLUMN_TYPE_LABEL = { text: "text", number: "číslo" };
+
+    async function columnsDialog() {
+        const b = currentBudget();
+        if (!b || !canEdit()) return;
+        const cols = b.columns || [];
+        const entries = cols.map((c, i) => ({ label: (i + 1) + ". " + c.name + " (" + COLUMN_TYPE_LABEL[c.type] + ")", value: "col:" + c.id }));
+        if (cols.length) entries.push({ sep: true });
+        entries.push({ label: "+ Přidat sloupec…", value: "add" });
+        const choice = await actionSheet("Sloupce rozpočtu " + b.code, entries.length ? entries : [{ label: "+ Přidat sloupec…", value: "add" }]);
+        if (choice === "add") columnFormDialog(null);
+        else if (choice && choice.indexOf("col:") === 0) columnMenu(choice.slice(4));
+    }
+
+    async function columnMenu(columnId) {
+        const b = currentBudget();
+        const i = (b.columns || []).findIndex(c => c.id === columnId);
+        if (i < 0) return;
+        const c = b.columns[i];
+        const choice = await actionSheet("Sloupec „" + c.name + "“", [
+            { label: "Upravit název a typ", value: "edit" },
+            { label: "Posunout doleva", value: "left", disabled: i === 0 },
+            { label: "Posunout doprava", value: "right", disabled: i === b.columns.length - 1 },
+            { sep: true },
+            { label: "Smazat sloupec", value: "delete", danger: true }
+        ]);
+        if (choice === "edit") columnFormDialog(c);
+        else if (choice === "left" || choice === "right") {
+            await runSafe("Sloupec posunut", () => store.shiftColumn(currentBudget(), columnId, choice === "left" ? -1 : 1));
+            columnsDialog();
+        } else if (choice === "delete") {
+            let filled = 0;
+            M.walkChapters(b, ch => ch.items.forEach(it => { if (it.extra[columnId]) filled++; }));
+            if (await confirmDialog("Smazat sloupec?", `Sloupec <b>${esc(c.name)}</b> bude odstraněn${filled ? ` i s hodnotami u ${filled} položek` : ""}.`, "Smazat", true)) {
+                await runSafe("Smazán sloupec „" + c.name + "“", () => store.deleteColumn(currentBudget(), columnId));
+            }
+        } else if (choice === "cancel") columnsDialog();
+    }
+
+    function columnFormDialog(col) {
+        openDialog({
+            title: col ? "Upravit sloupec" : "Nový sloupec rozpočtu",
+            body: field("name", "Název sloupce", col ? col.name : "", { required: true, maxlength: 40, placeholder: "např. Termín, Místo, Číslo smlouvy" })
+                + `<label class="field"><span>Typ hodnot</span><select name="type">
+                    <option value="text"${col && col.type === "text" ? " selected" : ""}>Text</option>
+                    <option value="number"${col && col.type === "number" ? " selected" : ""}>Číslo (sčítá se v kapitolách)</option></select></label>`
+                + `<p class="hint">Sloupec se zobrazí u všech kapitol a položek tohoto rozpočtu. Pevné sloupce (název, naplánováno, vyčerpáno, zbývá, poznámka) zůstávají vždy.</p>`,
+            actions: [{ label: "Zrušit", value: "cancel" }, { label: col ? "Uložit" : "Přidat", value: "ok", cls: "btn-primary" }],
+            onSubmit: async (_, form) => {
+                const v = formValues(form);
+                if (!v.name) throw new Error("Zadejte název sloupce.");
+                if (col) await run("Upraven sloupec „" + v.name + "“", () => store.updateColumn(currentBudget(), col.id, v));
+                else await run("Přidán sloupec „" + v.name + "“", () => store.addColumn(currentBudget(), v));
+            }
+        });
     }
 
     async function chapterMenu(chapterId) {
@@ -1034,7 +1149,7 @@
             body: field("year", "Rok", String(suggestion), { number: true, required: true })
                 + `<label class="field"><span>Obsah</span><select name="copy"><option value="">Prázdný rok (bez rozpočtů)</option>${copyOpts}</select></label>
                    <label class="field"><span>Částky při kopírování</span><select name="amounts">
-                     <option value="keepAllocated">Zachovat přidělené částky, vynulovat čerpání</option>
+                     <option value="keepAllocated">Zachovat naplánované částky, vynulovat čerpání</option>
                      <option value="reset">Vynulovat všechny částky</option></select></label>`
                 + (store.mode === "remote" ? `<p class="muted small">Při kopírování se přenesou i přístupy uživatelů k rozpočtům.</p>` : ""),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Založit", value: "ok", cls: "btn-primary" }],
@@ -1281,6 +1396,7 @@
         $("menuBtn").addEventListener("click", manageDialog);
         $("undoBtn").addEventListener("click", undo);
         $("expandAllBtn").addEventListener("click", () => setAllCollapsed(false));
+        $("columnsBtn").addEventListener("click", columnsDialog);
         $("collapseAllBtn").addEventListener("click", () => setAllCollapsed(true));
         let searchTimer = null;
         $("searchInput").addEventListener("input", e => {

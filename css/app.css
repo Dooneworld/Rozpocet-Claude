@@ -11,6 +11,10 @@
     --ok: #2e8b57;
     --ok-bg: #e3f4e8;
     --ok-text: #1d6b34;
+    --head-1: #d6e0ec;
+    --head-2: #e4ebf3;
+    --head-3: #eef2f7;
+    --head-4: #f5f8fb;
     --danger: #c0392b;
     --danger-bg: #fdecea;
     --warn-bg: #fff4d6;
@@ -36,6 +40,10 @@
         --ok: #4cbb7f;
         --ok-bg: #173a27;
         --ok-text: #8fe0b2;
+        --head-1: #2b3846;
+        --head-2: #25303c;
+        --head-3: #202a34;
+        --head-4: #1b232c;
         --danger: #ff6b5e;
         --danger-bg: #3a1d1a;
         --warn-bg: #3a3014;
@@ -59,6 +67,10 @@
     --ok: #4cbb7f;
     --ok-bg: #173a27;
     --ok-text: #8fe0b2;
+    --head-1: #2b3846;
+    --head-2: #25303c;
+    --head-3: #202a34;
+    --head-4: #1b232c;
     --danger: #ff6b5e;
     --danger-bg: #3a1d1a;
     --warn-bg: #3a3014;
@@ -180,26 +192,40 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .kind-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; }
 .kind-head h2 { font-size: 18px; margin: 0; }
 
-/* Řádky: číslo | název | přiděleno | vyčerpáno | zbývá | akce */
+/* Řádky: číslo | název | [vlastní sloupce] | naplánováno | vyčerpáno | zbývá | akce
+   Odsazení: podkapitola je na stejné úrovni jako položky nadřazené kapitoly (3.2 a 3.3),
+   odsazují se až její položky (3.3.1). --lvl = hloubka kapitoly − 1, --ind = krok odsazení. */
+#main { --ind: 22px; --amt: 130px; }
 .col-head, .row {
     display: grid;
-    grid-template-columns: 64px minmax(0, 1fr) 130px 130px 130px var(--tap);
+    grid-template-columns: 64px minmax(0, 1fr) var(--xcols,) var(--amt) var(--amt) var(--amt) var(--tap);
     gap: 8px; align-items: center;
 }
-.col-head { padding: 0 12px 4px 40px; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
-.col-head span:first-child { margin-left: -28px; }
+.col-head { padding: 0 12px 4px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
+.col-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .tree { display: flex; flex-direction: column; gap: 10px; }
 
 .chapter { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
 .chapter .chapter { border: 0; border-radius: 0; box-shadow: none; border-top: 1px solid var(--border); }
-.chapter-body .chapter { margin-left: 16px; border-left: 3px solid var(--surface-2); }
-
 .row { padding: 6px 12px; min-height: 48px; }
-.chapter-row { background: var(--surface-2); font-weight: 650; grid-template-columns: 28px 36px minmax(0, 1fr) 130px 130px 130px var(--tap); }
-.item-row { border-top: 1px solid var(--border); padding-left: 40px; }
+.chapter-row {
+    background: var(--head-4); font-weight: 650;
+    grid-template-columns: 28px 36px minmax(0, 1fr) var(--xcols,) var(--amt) var(--amt) var(--amt) var(--tap);
+    padding-left: calc(12px + max(0, var(--lvl, 0) - 1) * var(--ind));
+}
+/* záhlaví podkapitoly je vždy světlejší než úroveň nad ní */
+.depth-1 > .chapter-row { background: var(--head-1); }
+.depth-2 > .chapter-row { background: var(--head-2); font-weight: 600; }
+.depth-3 > .chapter-row { background: var(--head-3); font-weight: 600; }
+.depth-4 > .chapter-row { background: var(--head-4); font-weight: 600; }
+.item-row { border-top: 1px solid var(--border); padding-left: calc(40px + var(--lvl, 0) * var(--ind)); }
+.c-x { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+.chapter-row .c-x { color: var(--muted); }
+.field-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 12px; }
+body.read-only .edit-only { display: none; }
 .item-row.is-over { background: var(--danger-bg); }
-.add-row { display: flex; gap: 8px; border-top: 1px solid var(--border); padding-left: 40px; min-height: 52px; }
+.add-row { display: flex; gap: 8px; border-top: 1px solid var(--border); padding-left: calc(40px + var(--lvl, 0) * var(--ind)); min-height: 52px; }
 
 .toggle { width: 28px; height: 36px; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; padding: 0; }
 .c-num { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -346,8 +372,9 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 
 @media (max-width: 900px) {
     .summary { grid-template-columns: repeat(2, 1fr); }
-    .col-head, .row { grid-template-columns: 52px minmax(0, 1fr) 110px 110px 110px var(--tap); }
-    .chapter-row { grid-template-columns: 28px 28px minmax(0, 1fr) 110px 110px 110px var(--tap); }
+    #main { --amt: 110px; --ind: 16px; }
+    .col-head, .row { grid-template-columns: 52px minmax(0, 1fr) var(--xcols,) var(--amt) var(--amt) var(--amt) var(--tap); }
+    .chapter-row { grid-template-columns: 28px 24px minmax(0, 1fr) var(--xcols,) var(--amt) var(--amt) var(--amt) var(--tap); }
 }
 
 /* ---------------------------------------------------------------- telefon: karty místo tabulky */
@@ -362,8 +389,13 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .toolbar .btn-ghost { flex: 1; }
 
     /* 6 stejných sloupců: 1. řádek číslo | název | akce, 2. řádek tři částky po dvou sloupcích */
+    #main { --ind: 10px; }
     .row, .chapter-row { grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: 2px; column-gap: 6px; }
-    .item-row { padding-left: 12px; }
+    .item-row { padding-left: calc(12px + var(--lvl, 0) * var(--ind)); }
+    .chapter-row { padding-left: calc(12px + max(0, var(--lvl, 0) - 1) * var(--ind)); }
+    .row > .c-x { grid-row: 3; grid-column: span 3; font-size: 13px; }
+    .row > .c-x.x-empty { display: none; }
+    .row > .c-x::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .3px; }
     .row > .c-num { grid-column: 1; grid-row: 1; }
     .row > .c-name { grid-column: 2 / span 4; grid-row: 1; }
     .row > .more { grid-column: 6; grid-row: 1; justify-self: end; }
@@ -372,12 +404,11 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .chapter-row > .c-name { grid-column: 2 / span 4; }
     .row > .c-amt { grid-row: 2; grid-column: span 2; text-align: left; font-size: 14px; }
     .row > .c-amt::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .3px; }
-    .add-row { padding-left: 12px; }
+    .add-row { padding-left: calc(12px + var(--lvl, 0) * var(--ind)); }
     .tab-settings-label, .tab-settings .tab-name, .tab-admin .tab-name { display: none; }
     .role-row .role-name { flex-basis: 100%; }
     .role-row .icon-btn { margin-left: auto; }
     .tab-settings, .tab-admin { justify-content: center; align-items: center; font-size: 20px; }
-    .chapter-body .chapter { margin-left: 8px; }
 }
 
 /* ---------------------------------------------------------------- tisk */

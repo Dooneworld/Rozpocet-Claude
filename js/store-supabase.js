@@ -21,12 +21,12 @@
 
     const toItem = r => ({
         id: r.id, name: r.name, allocated: Number(r.allocated) || 0, spent: Number(r.spent) || 0,
-        note: r.note || "", field1: r.field1 || "", field2: r.field2 || "",
+        note: r.note || "", extra: Object.assign({}, r.extra || {}),
         version: r.version, updatedAt: r.updated_at, updatedBy: r.updated_by
     });
 
     const toChapter = r => ({
-        id: r.id, name: r.name, field1Label: r.field1_label || "", field2Label: r.field2_label || "",
+        id: r.id, name: r.name,
         items: [], children: [], version: r.version, updatedAt: r.updated_at, updatedBy: r.updated_by
     });
 
@@ -152,19 +152,23 @@
             year = Number(year);
             const budgets = await this._q(this.client.from("budgets").select("id, year, code, name, created_at").eq("year", year).order("created_at"));
             const ids = budgets.map(b => b.id);
-            let chapters = [], items = [], access = [];
+            let chapters = [], items = [], access = [], columns = [];
             if (ids.length) {
-                [chapters, items, access] = await Promise.all([
+                [chapters, items, access, columns] = await Promise.all([
                     this._q(this.client.from("chapters").select("*").in("budget_id", ids).order("position")),
                     this._q(this.client.from("items").select("*").in("budget_id", ids).order("position")),
-                    this._q(this.client.rpc("my_budget_access", { p_year: year }))
+                    this._q(this.client.rpc("my_budget_access", { p_year: year })),
+                    this._q(this.client.from("budget_columns").select("id, budget_id, name, type, position").in("budget_id", ids).order("position"))
                 ]);
             }
             this.access = {};
             (access || []).forEach(a => { this.access[a.budget_id] = a.access; });
 
             const byId = new Map();
-            const built = budgets.map(b => ({ id: b.id, code: b.code, name: b.name, expense: [], income: [] }));
+            const built = budgets.map(b => ({
+                id: b.id, code: b.code, name: b.name, expense: [], income: [],
+                columns: columns.filter(c => c.budget_id === b.id).map(c => ({ id: c.id, name: c.name, type: c.type }))
+            }));
             const budgetById = new Map(built.map(b => [b.id, b]));
             chapters.forEach(r => byId.set(r.id, Object.assign(toChapter(r), { _row: r })));
             chapters.forEach(r => {
@@ -206,7 +210,7 @@
                 }, 400);
             };
             this.channel = this.client.channel("rozpocet-zmeny");
-            ["items", "chapters", "budgets", "years", "roles", "role_permissions", "user_roles"].forEach(table => {
+            ["items", "chapters", "budgets", "budget_columns", "years", "roles", "role_permissions", "user_roles"].forEach(table => {
                 this.channel.on("postgres_changes", { event: "*", schema: "public", table }, onChange);
             });
             this.channel.subscribe();
@@ -291,14 +295,12 @@
         // ---------------------------------------------------------------- kapitoly
         async addChapter(b, kind, parentId, data) {
             await this._rpc("add_chapter", {
-                p_budget: b.id, p_kind: kind || null, p_parent: parentId || null, p_name: data.name,
-                p_field1_label: data.field1Label || "", p_field2_label: data.field2Label || ""
+                p_budget: b.id, p_kind: kind || null, p_parent: parentId || null, p_name: data.name
             });
         },
         async updateChapter(b, id, data, version) {
             await this._withConflict("chapter", id, () => this._rpc("update_chapter", {
-                p_chapter: id, p_version: version, p_name: data.name,
-                p_field1_label: data.field1Label || "", p_field2_label: data.field2Label || ""
+                p_chapter: id, p_version: version, p_name: data.name
             }));
         },
         async deleteChapter(b, id, version) {
@@ -320,18 +322,22 @@
 
         // ---------------------------------------------------------------- položky
         async addItem(b, chapterId, data, position) {
+            const f = M.findChapter(b, chapterId);
+            M.checkSpent(f && f.kind, M.toNumber(data.allocated), M.toNumber(data.spent), data.name);
             await this._rpc("add_item", {
                 p_chapter: chapterId, p_index: typeof position === "number" ? position : null, p_name: data.name,
                 p_allocated: M.toNumber(data.allocated), p_spent: M.toNumber(data.spent), p_note: data.note || "",
-                p_field1: data.field1 || "", p_field2: data.field2 || ""
+                p_extra: data.extra || {}
             });
         },
         async updateItem(b, id, data, version) {
             const allocated = M.toNumber(data.allocated), spent = M.toNumber(data.spent);
             if (isNaN(allocated) || isNaN(spent)) throw new Error("Neplatná částka.");
+            const f = M.findItem(b, id);
+            if (f) M.checkSpent(f.chapterInfo.kind, allocated, spent, data.name);
             await this._withConflict("item", id, () => this._rpc("update_item", {
                 p_item: id, p_version: version, p_name: data.name, p_allocated: allocated, p_spent: spent,
-                p_note: data.note || "", p_field1: data.field1 || "", p_field2: data.field2 || ""
+                p_note: data.note || "", p_extra: data.extra || {}
             }));
         },
         async deleteItem(b, id, version) {
@@ -347,6 +353,27 @@
             await this._rpc("move_item", {
                 p_item: id, p_version: null, p_target: targetChapterId, p_index: typeof position === "number" ? position : null
             });
+        },
+
+        // ---------------------------------------------------------------- vlastní sloupce rozpočtu
+        async addColumn(b, data) {
+            const name = String(data.name || "").trim();
+            if (!name) throw new Error("Zadejte název sloupce.");
+            await this._rpc("add_column", { p_budget: b.id, p_name: name, p_type: data.type || "text" });
+        },
+        async updateColumn(b, id, data) {
+            const name = String(data.name || "").trim();
+            if (!name) throw new Error("Zadejte název sloupce.");
+            await this._rpc("update_column", { p_column: id, p_name: name, p_type: data.type || "text" });
+        },
+        async deleteColumn(b, id) {
+            await this._rpc("delete_column", { p_column: id });
+        },
+        async shiftColumn(b, id, delta) {
+            const i = b.columns.findIndex(c => c.id === id);
+            const target = i + delta;
+            if (i < 0 || target < 0 || target >= b.columns.length) return;
+            await this._rpc("move_column", { p_column: id, p_index: target });
         },
 
         // ---------------------------------------------------------------- administrace: role a práva

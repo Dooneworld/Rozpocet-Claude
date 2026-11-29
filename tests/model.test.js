@@ -12,7 +12,7 @@ function fixture() {
     const i1 = M.addChapter(b, "income", null, { name: "Dotace" });
     const a = M.addItem(b, c1.id, { name: "Mzdy", allocated: 1000, spent: 400 });
     const bb = M.addItem(b, c1.id, { name: "Odvody", allocated: 300, spent: 100 });
-    const c = M.addItem(b, c2.id, { name: "Nájem", allocated: 500, spent: 600 });
+    const c = M.addItem(b, c2.id, { name: "Nájem", allocated: 500, spent: 450 });
     const d = M.addItem(b, i1.id, { name: "Stát", allocated: 2000, spent: 1000 });
     return { s, b, c1, c2, i1, a, bb, c, d };
 }
@@ -61,7 +61,7 @@ test("podkapitoly: položky i podkapitoly sdílejí pořadí, všechno je čísl
 test("souhrn rozpočtu (dashboard)", () => {
     const { b } = fixture();
     const sum = M.budgetSummary(b);
-    assert.deepEqual(sum, { income: 2000, received: 1000, allocated: 1800, spent: 1100, remaining: 700, unassigned: 200 });
+    assert.deepEqual(sum, { income: 2000, received: 1000, allocated: 1800, spent: 950, remaining: 1050, unassigned: 200 }); // zbývá = příjmy − vyčerpáno
 });
 
 test("smazání kapitoly maže podstrom; poslední kořenovou nelze smazat", () => {
@@ -127,14 +127,73 @@ test("normalizeState odmítne nesmysly a zachová data", () => {
 
 test("CSV export: hlavička, desetinná čárka, ochrana vzorců", () => {
     const { b, a } = fixture();
-    M.updateItem(b, a.id, { name: "=HYPERLINK(1)", allocated: "10,5" });
+    M.updateItem(b, a.id, { name: "=HYPERLINK(1)", allocated: "1000,5" });
     const csv = M.budgetToCsv(b).split("\r\n");
     assert.match(csv[0], /^Typ;Číslo;Název/);
-    assert.ok(csv.some(l => l.startsWith("Položka;1.1;'=HYPERLINK(1);10,5;")));
+    assert.ok(csv.some(l => l.startsWith("Položka;1.1;'=HYPERLINK(1);1000,5;")));
     assert.equal(csv[1].split(";")[0], "Kapitola");
 });
 
 test("ukázková data mají tři rozpočty", () => {
     const s = M.sampleState(2026);
     assert.deepEqual(M.getYear(s, 2026).budgets.map(b => b.code), ["REPRE", "MLADEZ", "SVAZ"]);
+});
+
+test("u výdajů nesmí vyčerpáno přesáhnout naplánováno", () => {
+    const { b, c1, c2, i1, a, d } = fixture();
+    assert.throws(() => M.updateItem(b, a.id, { spent: 1001 }), /nesmí být vyšší/);
+    assert.equal(a.spent, 400, "nic se nezměnilo");
+    assert.throws(() => M.updateItem(b, a.id, { allocated: 399 }), /nesmí být vyšší/);
+    assert.throws(() => M.addItem(b, c1.id, { name: "X", allocated: 1, spent: 2 }), /nesmí být vyšší/);
+    M.updateItem(b, a.id, { spent: 1000 }); // rovno je v pořádku
+    // příjmy: přijato nad plán se připouští
+    M.updateItem(b, d.id, { spent: 5000 });
+    const over = M.addItem(b, i1.id, { name: "Dar", allocated: 0, spent: 100 });
+    assert.throws(() => M.moveItem(b, over.id, c2.id), /nesmí být vyšší/);
+    const inc2 = M.addChapter(b, "income", null, { name: "Ostatní" });
+    M.addItem(b, inc2.id, { name: "Navíc", allocated: 0, spent: 10 });
+    assert.throws(() => M.moveChapter(b, inc2.id, { parentId: c1.id }), /nesmí být vyšší/);
+    assert.equal(M.findChapter(b, inc2.id).kind, "income", "přesun se neprovedl");
+});
+
+test("vlastní sloupce: přidání, hodnoty, součet, smazání", () => {
+    const { b, c1, a, bb } = fixture();
+    const t = M.addColumn(b, { name: "Smlouva" });
+    const n = M.addColumn(b, { name: "Počet osob", type: "number" });
+    assert.throws(() => M.addColumn(b, { name: "smlouva" }), /už existuje/);
+    assert.throws(() => M.addColumn(b, { name: " " }), /název/);
+    M.updateItem(b, a.id, { extra: { [t.id]: "S-1", [n.id]: "3" } });
+    M.updateItem(b, bb.id, { extra: { [n.id]: "2,5", [t.id]: "" } });
+    assert.deepEqual(bb.extra, { [n.id]: "2,5" }, "prázdné se neukládá");
+    assert.equal(M.chapterColumnSum(c1, n.id), 5.5);
+    const csv = M.budgetToCsv(b).split("\r\n");
+    assert.match(csv[0], /Poznámka;Smlouva;Počet osob$/);
+    assert.ok(csv[1].endsWith(";;5,5"), csv[1]);
+    M.shiftColumn(b, n.id, -1);
+    assert.deepEqual(b.columns.map(c => c.name), ["Počet osob", "Smlouva"]);
+    M.updateColumn(b, t.id, { name: "Číslo smlouvy" });
+    M.deleteColumn(b, n.id);
+    assert.deepEqual(a.extra, { [t.id]: "S-1" });
+    // kopie roku zachová sloupce i hodnoty
+    const s2 = M.createState(); s2.years.push({ year: 2026, budgets: [b] });
+    M.addYear(s2, 2027, 2026);
+    assert.equal(M.getBudget(s2, 2027, "SVAZ").columns[0].name, "Číslo smlouvy");
+});
+
+test("převod starých dat: Údaj 1/2 se stanou sloupci", () => {
+    const old = { version: 1, years: [{ year: 2026, budgets: [{ code: "SVAZ", name: "Svaz", expense: [
+        { id: "k1", name: "Akce", field1Label: "Termín", field2Label: "", items: [{ id: "p1", name: "A", allocated: 10, spent: 0, field1: "červen", field2: "bez názvu" }], children: [
+            { id: "k2", name: "Pod", field1Label: "termín", items: [{ id: "p2", name: "B", field1: "září" }], children: [] }] },
+        { id: "k3", name: "Jiné", field1Label: "Místo", items: [{ id: "p3", name: "C", field1: "Praha" }], children: [] }
+    ], income: [] }] }] };
+    const s = M.normalizeState(old);
+    const b = M.getBudget(s, 2026, "SVAZ");
+    assert.deepEqual(b.columns.map(c => c.name), ["Termín", "Údaj 2", "Místo"]);
+    const [term, u2, place] = b.columns.map(c => c.id);
+    const it = id => M.findItem(b, id).item;
+    assert.deepEqual(it("p1").extra, { [term]: "červen", [u2]: "bez názvu" });
+    assert.deepEqual(it("p2").extra, { [term]: "září" });
+    assert.deepEqual(it("p3").extra, { [place]: "Praha" });
+    assert.equal(b.expense[0].field1Label, undefined);
+    assert.equal(it("p1").field1, undefined);
 });

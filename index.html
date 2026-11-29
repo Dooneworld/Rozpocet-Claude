@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Rozpočet ČSMP</title>
-    <meta name="description" content="Správa rozpočtů po letech: kapitoly, podkapitoly a položky. Data zůstávají ve vašem prohlížeči.">
+    <meta name="description" content="Správa rozpočtů po letech: kapitoly, podkapitoly a položky. Sdílená data, role a oprávnění.">
     <meta name="theme-color" content="#1f4e79">
     <link rel="manifest" href="manifest.webmanifest">
     <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -48,6 +48,7 @@
 
     <div class="toolbar">
         <input type="search" id="searchInput" placeholder="Hledat položku nebo poznámku…" aria-label="Hledat">
+        <button type="button" class="btn btn-ghost edit-only" id="columnsBtn" title="Vlastní sloupce rozpočtu">Sloupce…</button>
         <button type="button" class="btn btn-ghost" id="expandAllBtn">Rozbalit vše</button>
         <button type="button" class="btn btn-ghost" id="collapseAllBtn">Sbalit vše</button>
     </div>
@@ -57,9 +58,7 @@
             <h2 id="expHead">Výdaje</h2>
             <button type="button" class="btn btn-primary" data-action="add-root" data-kind="expense">+ Kapitola</button>
         </div>
-        <div class="col-head" aria-hidden="true">
-            <span>Číslo</span><span>Název</span><span class="num">Přiděleno</span><span class="num">Vyčerpáno</span><span class="num">Zbývá</span><span></span>
-        </div>
+        <div class="col-head" data-kind="expense" aria-hidden="true"></div>
         <div id="expenseTree" class="tree"></div>
     </section>
 
@@ -68,9 +67,7 @@
             <h2 id="incHead">Příjmy</h2>
             <button type="button" class="btn btn-primary" data-action="add-root" data-kind="income">+ Kapitola</button>
         </div>
-        <div class="col-head" aria-hidden="true">
-            <span>Číslo</span><span>Název</span><span class="num">Plánováno</span><span class="num">Přijato</span><span class="num">Zbývá</span><span></span>
-        </div>
+        <div class="col-head" data-kind="income" aria-hidden="true"></div>
         <div id="incomeTree" class="tree"></div>
     </section>
 

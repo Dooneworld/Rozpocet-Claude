@@ -100,11 +100,11 @@ begin
 
     -- úprava s verzí
     v := (select version from items where id = i1);
-    perform update_item(i1, v, 'Mzdy hrubé', 1200, 500, 'pozn', '', '');
+    perform update_item(i1, v, 'Mzdy hrubé', 1200, 500, 'pozn', '{}');
     assert (select version from items where id = i1) = v + 1, 'verze se zvýší';
     assert (select updated_by from items where id = i1) = '00000000-0000-0000-0000-00000000000b', 'autor změny';
     -- druhý uživatel se starou verzí → konflikt
-    perform expect_error(format('select update_item(%L, %s, %L, 1, 1, %L, %L, %L)', i1, v, 'Přepis', '', '', ''), 'RB409');
+    perform expect_error(format('select update_item(%L, %s, %L, 1, 1, %L, %L)', i1, v, 'Přepis', '', '{}'), 'RB409');
     perform expect_error(format('select delete_item(%L, %s)', i1, v), 'RB409');
     assert (select name from items where id = i1) = 'Mzdy hrubé', 'konflikt nic nezměnil';
 
@@ -144,8 +144,45 @@ begin
     assert (select count(*) from items) = v2 - 1, 'položka v podstromu smazána';
     -- úprava kapitoly s konfliktem
     v := (select version from chapters where id = c1);
-    perform update_chapter(c1, v, 'Zaměstnanci', 'Termín', '');
-    perform expect_error(format('select update_chapter(%L, %s, %L, %L, %L)', c1, v, 'x', '', ''), 'RB409');
+    perform update_chapter(c1, v, 'Lidé');
+    perform expect_error(format('select update_chapter(%L, %s, %L)', c1, v, 'x'), 'RB409');
+end $$;
+
+-- ---------------------------------------------------------------- vyčerpáno ≤ naplánováno a vlastní sloupce
+do $$
+declare
+    b uuid := (select id from budgets where code = 'SVAZ');
+    c1 uuid := (select id from chapters where name = 'Lidé');
+    inc uuid := (select id from chapters where name = 'Dotace');
+    it uuid; ii uuid; k1 uuid; k2 uuid; k3 uuid; v int; e jsonb;
+begin
+    perform expect_error(format('select add_item(%L, null, %L, 100, 101)', c1, 'Přečerpáno'), 'RB400');
+    it := (add_item(c1, null, 'Hrana', 100, 100)).id; -- rovno je v pořádku
+    v := (select version from items where id = it);
+    perform expect_error(format('select update_item(%L, %s, %L, 50, 100, %L, %L)', it, v, 'Hrana', '', '{}'), 'RB400');
+    -- příjmy: přijato nad plán smí
+    ii := (add_item(inc, null, 'Dar', 0, 500)).id;
+    perform expect_error(format('select move_item(%L, null, %L, null)', ii, c1), 'RB400');
+    assert (select chapter_id from items where id = ii) = inc, 'přesun se neprovedl';
+    -- přímý zápis obejitím funkcí taky neprojde
+    perform expect_error(format('update items set spent = 101 where id = %L', it), 'RB400');
+
+    k1 := (add_column(b, 'Smlouva')).id;
+    k2 := (add_column(b, 'Počet osob', 'number')).id;
+    k3 := (add_column(b, 'Smazat')).id;
+    perform expect_error(format('select add_column(%L, %L)', b, ' smlouva '), '23505');
+    perform expect_error(format('select add_column(%L, %L, %L)', b, 'X', 'date'), '23514');
+    v := (select version from items where id = it);
+    perform update_item(it, v, 'Hrana', 100, 100, '',
+        jsonb_build_object(k1::text, 'S-1', k2::text, 3, k3::text, 'x', gen_random_uuid()::text, 'cizí', 'neni-sloupec', 'y'));
+    e := (select extra from items where id = it);
+    assert e = jsonb_build_object(k1::text, 'S-1', k2::text, '3', k3::text, 'x'), 'jen existující sloupce, jako text: ' || e::text;
+    perform move_column(k3, 0);
+    assert (select array_agg(name order by position) from budget_columns where budget_id = b) = array['Smazat', 'Smlouva', 'Počet osob'];
+    perform delete_column(k3);
+    assert (select extra from items where id = it) = jsonb_build_object(k1::text, 'S-1', k2::text, '3'), 'hodnoty smazaného sloupce odstraněny';
+    assert (select array_agg(position order by position) from budget_columns where budget_id = b) = array[0, 1];
+    perform update_column(k1, 'Číslo smlouvy', 'text');
 end $$;
 
 -- ---------------------------------------------------------------- čtenář SVAZ
@@ -155,7 +192,9 @@ declare c uuid := (select id from chapters limit 1);
 begin
     assert (select count(*) from items) > 0, 'čtenář vidí položky';
     perform expect_error(format('select add_item(%L, null, %L)', c, 'x'), '42501');
-    perform expect_error(format('select update_item(%L, 1, %L, 0, 0, %L, %L, %L)', (select id from items limit 1), 'x', '', '', ''), '42501');
+    perform expect_error(format('select update_item(%L, 1, %L, 0, 0, %L, %L)', (select id from items limit 1), 'x', '', '{}'), '42501');
+    perform expect_error(format('select add_column(%L, %L)', (select budget_id from chapters limit 1), 'x'), '42501');
+    assert (select count(*) from budget_columns) = 2, 'čtenář vidí sloupce';
     perform expect_error(format('select add_chapter(%L, %L, null, %L)', (select budget_id from chapters limit 1), 'expense', 'x'), '42501');
     perform expect_error('select create_year(2030)', '42501');
 end $$;
@@ -226,6 +265,10 @@ begin
         'rodiče ukazují do nového roku';
     assert (select sum(spent) from items where budget_id = b27) = 0, 'čerpání vynulováno';
     assert (select sum(allocated) from items where budget_id = b27) = (select sum(allocated) from items where budget_id = b26);
+    assert (select array_agg(name order by position) from budget_columns where budget_id = b27) = array['Číslo smlouvy', 'Počet osob'], 'sloupce zkopírovány';
+    assert (select extra from items where budget_id = b27 and name = 'Hrana')
+         = jsonb_build_object((select id from budget_columns where budget_id = b27 and name = 'Číslo smlouvy')::text, 'S-1',
+                              (select id from budget_columns where budget_id = b27 and name = 'Počet osob')::text, '3'), 'hodnoty na nové sloupce';
 end $$;
 select expect_error('select create_year(2027)', 'RB400');
 -- práva podle kódu platí i v novém roce

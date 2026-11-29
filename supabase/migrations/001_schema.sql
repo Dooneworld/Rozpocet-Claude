@@ -6,6 +6,8 @@
 -- existujících tabulkách (nic nesmaže).
 --
 -- Model: rok → rozpočet → kapitola (stromová, parent_id) → položka.
+-- Rozpočet může mít vlastní sloupce (budget_columns); hodnoty jsou v items.extra
+-- jako {"<id sloupce>": "text"}. U výdajů nesmí vyčerpáno přesáhnout naplánováno.
 -- Oprávnění: uživatel má jednu nebo více rolí (user_roles). Role s příznakem
 -- is_admin (Administrátor) smí vše. Ostatním rolím administrátor nastaví práva
 -- k rozpočtům podle kódu (role_permissions; '*' = všechny rozpočty):
@@ -82,8 +84,6 @@ create table public.chapters (
     kind         text not null check (kind in ('expense', 'income')),
     position     int not null default 0,
     name         text not null default '' check (length(name) <= 300),
-    field1_label text not null default '' check (length(field1_label) <= 60),
-    field2_label text not null default '' check (length(field2_label) <= 60),
     version      int not null default 1,
     updated_at   timestamptz not null default now(),
     updated_by   uuid,
@@ -101,13 +101,23 @@ create table public.items (
     allocated  numeric(14, 2) not null default 0,
     spent      numeric(14, 2) not null default 0,
     note       text not null default '' check (length(note) <= 2000),
-    field1     text not null default '' check (length(field1) <= 200),
-    field2     text not null default '' check (length(field2) <= 200),
+    extra      jsonb not null default '{}' check (jsonb_typeof(extra) = 'object'),
     version    int not null default 1,
     updated_at timestamptz not null default now(),
     updated_by uuid,
     foreign key (chapter_id, budget_id) references public.chapters (id, budget_id) on delete cascade
 );
+
+-- vlastní sloupce rozpočtu (kromě pevných: název, naplánováno, vyčerpáno, zbývá, poznámka)
+create table public.budget_columns (
+    id         uuid primary key default gen_random_uuid(),
+    budget_id  uuid not null references public.budgets (id) on delete cascade,
+    name       text not null check (length(btrim(name)) between 1 and 40),
+    type       text not null default 'text' check (type in ('text', 'number')),
+    position   int not null default 0,
+    created_at timestamptz not null default now()
+);
+create unique index budget_columns_name_key on public.budget_columns (budget_id, lower(btrim(name)));
 
 create index chapters_budget_idx on public.chapters (budget_id);
 create index chapters_parent_idx on public.chapters (parent_id);
@@ -146,6 +156,21 @@ create trigger chapters_version before insert or update on public.chapters
     for each row execute function public.tg_version();
 create trigger items_version before insert or update on public.items
     for each row execute function public.tg_version();
+
+-- U výdajů nesmí vyčerpáno přesáhnout naplánováno (u příjmů se přijato nad plán připouští).
+create function public.tg_item_spent() returns trigger
+language plpgsql as $$
+begin
+    if new.spent > new.allocated
+       and (select kind from public.chapters where id = new.chapter_id) = 'expense' then
+        raise exception 'Vyčerpáno (% Kč) nesmí být vyšší než naplánováno (% Kč).', new.spent, new.allocated
+            using errcode = 'RB400';
+    end if;
+    return new;
+end $$;
+
+create trigger items_spent before insert or update of allocated, spent, chapter_id on public.items
+    for each row execute function public.tg_item_spent();
 
 -- ----------------------------------------------------------------- uživatelé
 
@@ -232,6 +257,7 @@ $$;
 alter table public.app_users enable row level security;
 alter table public.years enable row level security;
 alter table public.budgets enable row level security;
+alter table public.budget_columns enable row level security;
 alter table public.roles enable row level security;
 alter table public.role_permissions enable row level security;
 alter table public.user_roles enable row level security;
@@ -266,6 +292,11 @@ create policy user_roles_select on public.user_roles for select to authenticated
     using (user_id = auth.uid() or public.is_admin());
 create policy user_roles_write on public.user_roles for all to authenticated
     using (public.is_admin()) with check (public.is_admin());
+
+create policy budget_columns_select on public.budget_columns for select to authenticated
+    using (public.can_read_budget(budget_id));
+create policy budget_columns_write on public.budget_columns for all to authenticated
+    using (public.can_edit_budget(budget_id)) with check (public.can_edit_budget(budget_id));
 
 create policy chapters_select on public.chapters for select to authenticated
     using (public.can_read_budget(budget_id));
@@ -318,12 +349,22 @@ language sql as $$
     where c.id = r.id and c.position <> r.rn
 $$;
 
+-- Ponechá jen hodnoty existujících sloupců rozpočtu, jako neprázdný text do 200 znaků.
+create function public._clean_extra(p_budget uuid, p_extra jsonb) returns jsonb
+language sql stable as $$
+    select coalesce(jsonb_object_agg(e.key, to_jsonb(left(e.value #>> '{}', 200))), '{}'::jsonb)
+    from jsonb_each(case when jsonb_typeof(p_extra) = 'object' then p_extra else '{}'::jsonb end) e
+    where e.key in (select id::text from public.budget_columns where budget_id = p_budget)
+      and jsonb_typeof(e.value) in ('string', 'number')
+      and coalesce(e.value #>> '{}', '') <> ''
+$$;
+
 -- ----------------------------------------------------------------- operace s položkami
 
 create function public.add_item(
     p_chapter uuid, p_index int, p_name text,
     p_allocated numeric default 0, p_spent numeric default 0, p_note text default '',
-    p_field1 text default '', p_field2 text default ''
+    p_extra jsonb default '{}'
 ) returns public.items
 language plpgsql set search_path = public as $$
 declare
@@ -337,16 +378,16 @@ begin
     select count(*) into v_count from items where chapter_id = p_chapter;
     if p_index is null or p_index < 0 or p_index > v_count then p_index := v_count; end if;
     update items set position = position + 1 where chapter_id = p_chapter and position >= p_index;
-    insert into items (budget_id, chapter_id, position, name, allocated, spent, note, field1, field2)
+    insert into items (budget_id, chapter_id, position, name, allocated, spent, note, extra)
     values (v_budget, p_chapter, p_index, coalesce(p_name, ''), coalesce(p_allocated, 0), coalesce(p_spent, 0),
-            coalesce(p_note, ''), coalesce(p_field1, ''), coalesce(p_field2, ''))
+            coalesce(p_note, ''), _clean_extra(v_budget, p_extra))
     returning * into v_row;
     return v_row;
 end $$;
 
 create function public.update_item(
     p_item uuid, p_version int, p_name text, p_allocated numeric, p_spent numeric,
-    p_note text, p_field1 text, p_field2 text
+    p_note text, p_extra jsonb
 ) returns public.items
 language plpgsql set search_path = public as $$
 declare
@@ -356,7 +397,7 @@ begin
     if not found then perform _conflict('Položku'); end if;
     perform _require_edit(v_row.budget_id);
     update items set name = coalesce(p_name, ''), allocated = coalesce(p_allocated, 0), spent = coalesce(p_spent, 0),
-                     note = coalesce(p_note, ''), field1 = coalesce(p_field1, ''), field2 = coalesce(p_field2, '')
+                     note = coalesce(p_note, ''), extra = _clean_extra(v_row.budget_id, p_extra)
     where id = p_item and version = p_version
     returning * into v_row;
     if not found then perform _conflict('Položku'); end if;
@@ -411,8 +452,7 @@ end $$;
 -- ----------------------------------------------------------------- operace s kapitolami
 
 create function public.add_chapter(
-    p_budget uuid, p_kind text, p_parent uuid, p_name text,
-    p_field1_label text default '', p_field2_label text default ''
+    p_budget uuid, p_kind text, p_parent uuid, p_name text
 ) returns public.chapters
 language plpgsql set search_path = public as $$
 declare
@@ -430,14 +470,14 @@ begin
     end if;
     select coalesce(max(position) + 1, 0) into v_pos from chapters
     where budget_id = p_budget and parent_id is not distinct from p_parent and (p_parent is not null or kind = v_kind);
-    insert into chapters (budget_id, parent_id, kind, position, name, field1_label, field2_label)
-    values (p_budget, p_parent, v_kind, v_pos, coalesce(p_name, ''), coalesce(p_field1_label, ''), coalesce(p_field2_label, ''))
+    insert into chapters (budget_id, parent_id, kind, position, name)
+    values (p_budget, p_parent, v_kind, v_pos, coalesce(p_name, ''))
     returning * into v_row;
     return v_row;
 end $$;
 
 create function public.update_chapter(
-    p_chapter uuid, p_version int, p_name text, p_field1_label text, p_field2_label text
+    p_chapter uuid, p_version int, p_name text
 ) returns public.chapters
 language plpgsql set search_path = public as $$
 declare
@@ -446,8 +486,7 @@ begin
     select * into v_row from chapters where id = p_chapter;
     if not found then perform _conflict('Kapitolu'); end if;
     perform _require_edit(v_row.budget_id);
-    update chapters set name = coalesce(p_name, ''), field1_label = coalesce(p_field1_label, ''),
-                        field2_label = coalesce(p_field2_label, '')
+    update chapters set name = coalesce(p_name, '')
     where id = p_chapter and version = p_version
     returning * into v_row;
     if not found then perform _conflict('Kapitolu'); end if;
@@ -533,6 +572,80 @@ begin
         select c.id from chapters c join sub on c.parent_id = sub.id
     )
     update chapters set kind = v_kind where id in (select id from sub) and kind <> v_kind;
+    -- ve výdajích nesmí žádná položka přesunutého podstromu mít vyčerpáno nad naplánováno
+    if v_kind = 'expense' and exists (
+        with recursive sub as (
+            select id from chapters where id = p_chapter
+            union all
+            select c.id from chapters c join sub on c.parent_id = sub.id
+        ) select 1 from items where chapter_id in (select id from sub) and spent > allocated
+    ) then
+        raise exception 'Kapitolu nelze přesunout do výdajů: některá položka má přijato víc, než je naplánováno.' using errcode = 'RB400';
+    end if;
+end $$;
+
+-- ----------------------------------------------------------------- vlastní sloupce rozpočtu
+
+create function public.add_column(p_budget uuid, p_name text, p_type text default 'text') returns public.budget_columns
+language plpgsql set search_path = public as $$
+declare
+    v_row public.budget_columns;
+begin
+    perform _require_edit(p_budget);
+    perform _lock_budget(p_budget);
+    insert into budget_columns (budget_id, name, type, position)
+    values (p_budget, btrim(coalesce(p_name, '')), coalesce(p_type, 'text'),
+            (select coalesce(max(position) + 1, 0) from budget_columns where budget_id = p_budget))
+    returning * into v_row;
+    return v_row;
+end $$;
+
+create function public.update_column(p_column uuid, p_name text, p_type text) returns public.budget_columns
+language plpgsql set search_path = public as $$
+declare
+    v_row public.budget_columns;
+begin
+    select * into v_row from budget_columns where id = p_column;
+    if not found then raise exception 'Sloupec mezitím smazal jiný uživatel.' using errcode = 'RB409'; end if;
+    perform _require_edit(v_row.budget_id);
+    update budget_columns set name = btrim(coalesce(p_name, '')), type = coalesce(p_type, type)
+    where id = p_column returning * into v_row;
+    return v_row;
+end $$;
+
+-- Smaže sloupec i jeho hodnoty u položek.
+create function public.delete_column(p_column uuid) returns void
+language plpgsql set search_path = public as $$
+declare
+    v_row public.budget_columns;
+begin
+    select * into v_row from budget_columns where id = p_column;
+    if not found then return; end if;
+    perform _require_edit(v_row.budget_id);
+    perform _lock_budget(v_row.budget_id);
+    update items set extra = extra - p_column::text where budget_id = v_row.budget_id and extra ? p_column::text;
+    delete from budget_columns where id = p_column;
+    update budget_columns c set position = r.rn
+    from (select id, row_number() over (order by position, created_at) - 1 as rn from budget_columns where budget_id = v_row.budget_id) r
+    where c.id = r.id and c.position <> r.rn;
+end $$;
+
+create function public.move_column(p_column uuid, p_index int) returns void
+language plpgsql set search_path = public as $$
+declare
+    v_row public.budget_columns;
+    v_ids uuid[];
+begin
+    select * into v_row from budget_columns where id = p_column;
+    if not found then raise exception 'Sloupec mezitím smazal jiný uživatel.' using errcode = 'RB409'; end if;
+    perform _require_edit(v_row.budget_id);
+    perform _lock_budget(v_row.budget_id);
+    select array_agg(id order by position, created_at) into v_ids from budget_columns where budget_id = v_row.budget_id and id <> p_column;
+    v_ids := coalesce(v_ids, '{}');
+    p_index := greatest(0, least(coalesce(p_index, cardinality(v_ids)), cardinality(v_ids)));
+    v_ids := v_ids[1:p_index] || p_column || v_ids[p_index + 1:];
+    update budget_columns c set position = x.ord - 1
+    from unnest(v_ids) with ordinality x(id, ord) where c.id = x.id;
 end $$;
 
 -- ----------------------------------------------------------------- roky (jen administrátor)
@@ -560,22 +673,30 @@ begin
     end if;
 
     create temporary table if not exists _chapter_map (old_id uuid primary key, new_id uuid not null) on commit drop;
+    create temporary table if not exists _column_map (old_id uuid primary key, new_id uuid not null) on commit drop;
     delete from _chapter_map;
+    delete from _column_map;
 
     for b in select * from budgets where year = p_source loop
         insert into budgets (year, code, name) values (p_year, b.code, b.name) returning id into v_new_budget;
         insert into _chapter_map (old_id, new_id) select id, gen_random_uuid() from chapters where budget_id = b.id;
-        insert into chapters (id, budget_id, parent_id, kind, position, name, field1_label, field2_label)
-            select m.new_id, v_new_budget, null, c.kind, c.position, c.name, c.field1_label, c.field2_label
+        insert into _column_map (old_id, new_id) select id, gen_random_uuid() from budget_columns where budget_id = b.id;
+        insert into budget_columns (id, budget_id, name, type, position)
+            select m.new_id, v_new_budget, c.name, c.type, c.position
+            from budget_columns c join _column_map m on m.old_id = c.id where c.budget_id = b.id;
+        insert into chapters (id, budget_id, parent_id, kind, position, name)
+            select m.new_id, v_new_budget, null, c.kind, c.position, c.name
             from chapters c join _chapter_map m on m.old_id = c.id where c.budget_id = b.id;
         update chapters n set parent_id = mp.new_id
             from chapters c
             join _chapter_map m on m.old_id = c.id
             join _chapter_map mp on mp.old_id = c.parent_id
             where c.budget_id = b.id and n.id = m.new_id;
-        insert into items (budget_id, chapter_id, position, name, allocated, spent, note, field1, field2)
+        insert into items (budget_id, chapter_id, position, name, allocated, spent, note, extra)
             select v_new_budget, m.new_id, i.position, i.name,
-                   case when p_reset_allocated then 0 else i.allocated end, 0, i.note, i.field1, i.field2
+                   case when p_reset_allocated then 0 else i.allocated end, 0, i.note,
+                   (select coalesce(jsonb_object_agg(cm.new_id::text, e.value), '{}'::jsonb)
+                    from jsonb_each(i.extra) e join _column_map cm on cm.old_id::text = e.key)
             from items i join _chapter_map m on m.old_id = i.chapter_id where i.budget_id = b.id;
     end loop;
 end $$;
@@ -602,12 +723,14 @@ revoke execute on all functions in schema public from public, anon;
 grant execute on function
     public.is_admin(), public.budget_access(uuid), public.can_read_budget(uuid), public.can_edit_budget(uuid),
     public.my_budget_access(int), public.set_user_roles(uuid, uuid[]),
-    public.add_item(uuid, int, text, numeric, numeric, text, text, text),
-    public.update_item(uuid, int, text, numeric, numeric, text, text, text),
+    public.add_item(uuid, int, text, numeric, numeric, text, jsonb),
+    public.update_item(uuid, int, text, numeric, numeric, text, jsonb),
     public.delete_item(uuid, int),
     public.move_item(uuid, int, uuid, int),
-    public.add_chapter(uuid, text, uuid, text, text, text),
-    public.update_chapter(uuid, int, text, text, text),
+    public.add_chapter(uuid, text, uuid, text),
+    public.update_chapter(uuid, int, text),
+    public.add_column(uuid, text, text), public.update_column(uuid, text, text),
+    public.delete_column(uuid), public.move_column(uuid, int),
     public.delete_chapter(uuid, int),
     public.move_chapter(uuid, int, uuid, text, int),
     public.create_year(int, int, boolean)
@@ -615,11 +738,11 @@ to authenticated;
 -- interní funkce volají jen funkce výše (běží s právy volajícího)
 grant execute on function
     public._require_edit(uuid), public._lock_budget(uuid), public._conflict(text),
-    public._renumber_items(uuid), public._renumber_chapters(uuid, uuid, text)
+    public._renumber_items(uuid), public._renumber_chapters(uuid, uuid, text), public._clean_extra(uuid, jsonb)
 to authenticated;
 
 -- ----------------------------------------------------------------- realtime
 
 -- Změny se okamžitě propíší ostatním přihlášeným (každý dostane jen to, co smí číst).
-alter publication supabase_realtime add table public.chapters, public.items, public.budgets, public.years,
+alter publication supabase_realtime add table public.chapters, public.items, public.budgets, public.years, public.budget_columns,
     public.roles, public.role_permissions, public.user_roles;
