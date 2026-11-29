@@ -157,11 +157,12 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
 
 .summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
-.stat { padding: 12px 14px; min-width: 0; }
+.stat { padding: 12px 14px; min-width: 0; display: flex; flex-direction: column; }
 .stat-label { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
 .stat-value { font-size: 22px; font-weight: 650; font-variant-numeric: tabular-nums; margin: 2px 0; overflow-wrap: anywhere; }
 .stat-sub { font-size: 13px; color: var(--muted); }
-.stat .bar { margin-top: 8px; }
+.stat > .bar { margin-top: auto; flex: none; } /* ukazatele ve všech kartách na stejné výšce */
+.stat > :nth-last-child(2) { margin-bottom: 8px; }
 
 .bar { height: 6px; border-radius: 3px; background: var(--bar-bg); overflow: hidden; }
 .bar span { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
@@ -206,7 +207,8 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 }
 .col-head { padding: 0 12px 4px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
 .col-head > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.chapter > .col-head { padding-top: 10px; }
+.chapter > .col-head { padding-top: 10px; align-items: center; }
+.col-head .h-name { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-right: 8px; overflow: visible; }
 .chapter + .chapter > .col-head { padding-top: 14px; }
 .col-head .h-col { font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 6px; text-align: left; }
 .col-head .h-col.num { text-align: right; }
@@ -215,7 +217,7 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .col-head .h-col.dragging { opacity: .4; }
 .col-head .drop-before { box-shadow: inset 3px 0 0 var(--accent); }
 .col-head .drop-after { box-shadow: inset -3px 0 0 var(--accent); }
-.col-add { margin-left: 6px; width: 22px; height: 22px; line-height: 20px; padding: 0; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); color: var(--accent); font-size: 16px; font-weight: 600; cursor: pointer; vertical-align: middle; }
+.col-add { flex: none; width: 22px; height: 22px; line-height: 20px; padding: 0; border-radius: 4px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); font-size: 16px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .col-add:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
 
 .tree { display: flex; flex-direction: column; gap: 10px; }

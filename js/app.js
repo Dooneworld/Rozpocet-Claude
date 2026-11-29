@@ -233,13 +233,13 @@
             <div class="card stat">
                 <div class="stat-label">Příjmy (rozpočet)</div>
                 <div class="stat-value">${money(s.income)}</div>
-                <div class="stat-sub">z toho naplánováno ${money(s.allocated)} · přijato ${money(s.received)}</div>
+                <div class="stat-sub">z toho naplánováno ${money(s.allocated)}</div>
                 ${shareBar(s.allocated, s.income)}
             </div>
             <div class="card stat">
                 <div class="stat-label">K rozdělení</div>
                 <div class="stat-value${neg(s.unassigned)}">${money(s.unassigned)}</div>
-                <div class="stat-sub">${pct(s.unassigned)} zbývá naplánovat</div>
+                <div class="stat-sub">zbývá naplánovat z ${money(s.income)}</div>
                 ${shareBar(s.unassigned, s.income, true)}
             </div>
             <div class="card stat">
@@ -251,7 +251,6 @@
             <div class="card stat">
                 <div class="stat-label">Zbývá dočerpat</div>
                 <div class="stat-value${neg(s.remaining)}">${money(s.remaining)}</div>
-                <div class="stat-sub">příjmy − vyčerpáno · ${esc(b.name)} ${esc(ui.year)}${canEdit() ? "" : " · jen čtení"}</div>
                 ${shareBar(s.remaining, s.income)}
             </div>`;
     }
@@ -311,7 +310,7 @@
             : ` title="${esc(label)}"`;
         return `<div class="col-head${manage ? " can-manage" : ""}" data-root="${rid}">
             <span>Číslo</span>
-            <span class="h-name">Název${manage ? ` <button type="button" class="col-add" data-action="column-add" data-id="${rid}" aria-label="Přidat sloupec do kapitoly ${esc(root.name)}" title="Přidat sloupec">+</button>` : ""}</span>
+            <span class="h-name"><span>Název</span>${manage ? `<button type="button" class="col-add" data-action="column-add" data-id="${rid}" aria-label="Přidat sloupec do kapitoly ${esc(root.name)}" title="Přidat sloupec">+</button>` : ""}</span>
             ${cols.map((c, i) => manage
                 ? `<button type="button" class="h-col h-x${c.type === "number" ? " num" : ""}" data-action="column-menu" data-id="${esc(c.id)}"${drag("x", c.id, i, c.name)}>${esc(c.name)}</button>`
                 : `<span class="h-col${c.type === "number" ? " num" : ""}"${drag("x", c.id, i, c.name)}>${esc(c.name)}</span>`).join("")}
