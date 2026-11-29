@@ -27,11 +27,11 @@ krok za krokem je v **[docs/NASAZENI.md](docs/NASAZENI.md)**.
 | Položka | název, přiděleno, vyčerpáno, zbývá (dopočet), poznámka, volitelné „Údaj 1/2“ (jejich název určuje kapitola) |
 | Souhrn | příjmy (plán / přijato), přiděleno na výdaje, k rozdělení, vyčerpáno, zbývá dočerpat; ukazatele čerpání, překročení červeně |
 | Úpravy | přidat / upravit / smazat položku i kapitolu (smazání kapitoly maže celý podstrom a ukáže počet položek), posun nahoru/dolů, přesun do jiné kapitoly, přesun kapitoly i se změnou úrovně (do vlastního podstromu nelze) |
-| Sdílení (Supabase) | přihlášení e-mailem a heslem; role na rozpočet: *jen čtení* / *úpravy*, administrátor vše; správa přístupů v ⚙ Nastavení; změny ostatních se zobrazí automaticky |
+| Sdílení (Supabase) | přihlášení e-mailem a heslem; vlastní role (Administrátor, Manažer, Člen VV, Repre trenér, …) s právy *nic* / *čtení* / *úpravy* ke každému rozpočtu, uživatel může mít více rolí; správa na záložce 🛡 Administrace (jen administrátor); změny ostatních se zobrazí automaticky |
 | Souběžné úpravy | verze záznamu: změny různých polí se sloučí automaticky, kolize stejného pole se ukáže a uživatel rozhodne, smazaný záznam se nepřepíše |
 | Bezpečí dat | databáze: oprávnění kontroluje server (Row Level Security), denní šifrovaná záloha přes GitHub Actions; v prohlížeči: tlačítko **Zpět** (30 změn) a export JSON |
 | Export | záloha JSON (export/import), CSV pro Excel za vybraný rozpočet, tisk / PDF |
-| Nastavení | záložka ⚙ Nastavení: režim zobrazení světlý / tmavý / podle systému, účet a změna hesla, přístupy (admin) |
+| Nastavení | záložka ⚙ Nastavení: režim zobrazení světlý / tmavý / podle systému, účet a změna hesla |
 | Ostatní | hledání v položkách a poznámkách, sbalení/rozbalení kapitol |
 
 Pravidla převzatá z Budget-CSMP: kapitola sčítá přímé položky + podkapitoly (každá položka právě jednou),

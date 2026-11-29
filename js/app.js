@@ -32,7 +32,7 @@
     let settings = { theme: "system" };
     let meta = { lastExport: null, changesSinceExport: 0 };
     let editing = null; // { kind: "item"|"chapter", id, version } – otevřený formulář úprav
-    let accessCache = null;
+    let adminData = null; // poslední načtená data záložky Administrace
 
     // ------------------------------------------------------------ úložiště nastavení
 
@@ -146,17 +146,20 @@
         $("app").hidden = false;
         renderYears();
         renderTabs();
+        if (ui.view === "admin" && !(store.mode === "remote" && store.isAdmin())) ui.view = "budget";
+        const inAdmin = ui.view === "admin";
         const inSettings = ui.view === "settings";
         $("settingsView").hidden = !inSettings;
-        document.body.classList.toggle("read-only", !inSettings && !canEdit());
+        $("adminView").hidden = !inAdmin;
+        document.body.classList.toggle("read-only", !inSettings && !inAdmin && !canEdit());
         $("undoBtn").hidden = store.mode !== "local";
         $("undoBtn").disabled = !store.canUndo;
         $("undoBtn").title = store.canUndo ? "Zpět: " + store.undoLabel : "Zpět";
         renderFooter();
-        if (inSettings) {
+        if (inSettings || inAdmin) {
             document.querySelectorAll(".kind-section, .summary, .toolbar").forEach(el => { el.hidden = true; });
             $("emptyState").hidden = true;
-            renderSettings();
+            if (inSettings) renderSettings(); else renderAdmin();
             return;
         }
         const b = currentBudget();
@@ -191,11 +194,16 @@
     function renderTabs() {
         const y = currentYear();
         const inSettings = ui.view === "settings";
+        const inAdmin = ui.view === "admin";
+        const onBudget = !inSettings && !inAdmin;
+        const showAdmin = store.mode === "remote" && store.isAdmin();
         const tabs = y ? y.budgets.map(b =>
-            `<button type="button" role="tab" class="tab${!inSettings && b.code === ui.budget ? " active" : ""}" aria-selected="${!inSettings && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}">
+            `<button type="button" role="tab" class="tab${onBudget && b.code === ui.budget ? " active" : ""}" aria-selected="${onBudget && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}">
                 <span class="tab-code">${esc(b.code)}</span><span class="tab-name">${esc(b.name)}</span></button>`).join("") : "";
         $("budgetTabs").innerHTML = tabs
             + (y && store.isAdmin() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
+            + (showAdmin ? `<button type="button" role="tab" class="tab tab-admin${inAdmin ? " active" : ""}" aria-selected="${inAdmin}" data-action="open-admin" aria-label="Administrace" title="Administrace">
+                <span class="tab-code">🛡<span class="tab-settings-label"> Administrace</span></span><span class="tab-name">role a práva</span></button>` : "")
             + `<button type="button" role="tab" class="tab tab-settings${inSettings ? " active" : ""}" aria-selected="${inSettings}" data-action="open-settings" aria-label="Nastavení" title="Nastavení">
                 <span class="tab-code">⚙<span class="tab-settings-label"> Nastavení</span></span><span class="tab-name">${store.mode === "remote" ? "účet a vzhled" : "vzhled"}</span></button>`;
     }
@@ -327,7 +335,7 @@
             <div class="card settings-card">
                 <div class="settings-group">
                     <div class="legend">Účet</div>
-                    <p class="settings-line"><b>${esc(store.user.email)}</b><br><span class="muted">${store.isAdmin() ? "Administrátor – vidí a upravuje vše" : "Přístup podle rozpočtů (viz níže)"}</span></p>
+                    <p class="settings-line"><b>${esc(store.user.email)}</b><br><span class="muted">Role: ${store.user.roleNames.length ? esc(store.user.roleNames.join(", ")) : "zatím žádná (požádejte administrátora)"}${store.isAdmin() ? " · vidí a upravuje vše" : ""}</span></p>
                     ${!store.isAdmin() && currentYear() ? `<ul class="role-list">${currentYear().budgets.map(b => `<li><b>${esc(b.code)}</b> ${esc(b.name)}: ${esc(store.roleLabel(b))}</li>`).join("")}</ul>` : ""}
                     <div class="settings-actions">
                         <button type="button" class="btn btn-ghost" data-action="change-password">Změnit heslo</button>
@@ -354,48 +362,185 @@
                     </label>`).join("")}
                 </fieldset>
                 <p class="muted small">Vzhled se ukládá jen v tomto prohlížeči.</p>
-            </div>
-            ${remoteMode && store.isAdmin() ? `<div class="card settings-card" id="accessCard"><div class="settings-group"><div class="legend">Přístupy k rozpočtům roku ${esc(ui.year || "")}</div><p class="muted">Načítám…</p></div></div>` : ""}`;
-        if (remoteMode && store.isAdmin()) renderAccess();
+            </div>`;
     }
 
-    const ROLE_OPTIONS = [["", "bez přístupu"], ["viewer", "jen čtení"], ["manager", "úpravy"]];
+    // ------------------------------------------------------------ administrace (jen administrátor)
 
-    async function renderAccess() {
-        const card = $("accessCard");
-        const y = currentYear();
-        if (!card) return;
-        if (!y || !y.budgets.length) {
-            card.querySelector(".settings-group").innerHTML = `<div class="legend">Přístupy k rozpočtům</div><p class="muted">V tomto roce zatím nejsou rozpočty.</p>`;
-            return;
-        }
+    const ACCESS_OPTIONS = [["", "nic"], ["read", "čtení"], ["edit", "úpravy"]];
+    const ACCESS_RANK = { read: 1, edit: 2 };
+    let adminSeq = 0;
+
+    /** Načte role, práva a uživatele a vykreslí záložku Administrace. */
+    async function renderAdmin() {
+        const view = $("adminView");
+        if (!adminData) view.innerHTML = `<h2>Administrace</h2><p class="muted">Načítám…</p>`;
+        const seq = ++adminSeq;
         try {
-            const [users, members] = await Promise.all([store.listUsers(), store.listMembers(y.budgets.map(b => b.id))]);
-            accessCache = { users, members };
-            const role = (b, u) => (members.find(m => m.budget_id === b.id && m.user_id === u.user_id) || {}).role || "";
-            const el = $("accessCard");
-            if (!el) return;
-            el.querySelector(".settings-group").innerHTML = `
-                <div class="legend">Přístupy k rozpočtům roku ${esc(y.year)}</div>
-                <p class="muted small">Nové uživatele zakládáte v Supabase (Authentication → Users → Add user). Tady jim přidělíte rozpočty. Při založení nového roku kopií se přístupy přenesou.</p>
-                <div class="access-list">
-                ${users.map(u => `
-                    <div class="access-user">
-                        <div class="access-email"><b>${esc(u.email)}</b>${u.is_admin ? ` <span class="chip">administrátor</span>` : ""}</div>
-                        ${u.is_admin ? `<div class="muted small">Administrátor má přístup ke všemu.</div>` : `<div class="access-roles">
-                        ${y.budgets.map(b => `
-                            <label class="access-role"><span>${esc(b.code)}</span>
-                                <select data-access-budget="${esc(b.id)}" data-access-user="${esc(u.user_id)}">
-                                    ${ROLE_OPTIONS.map(([v, l]) => `<option value="${v}"${role(b, u) === v ? " selected" : ""}>${l}</option>`).join("")}
-                                </select></label>`).join("")}
-                        </div>`}
-                    </div>`).join("")}
-                </div>`;
+            const data = await store.loadAdmin();
+            if (seq !== adminSeq || ui.view !== "admin") return;
+            adminData = data;
+            drawAdmin();
         } catch (e) {
-            card.querySelector(".settings-group").innerHTML = `<div class="legend">Přístupy</div><p class="form-error">${esc(e.message)}</p>`;
+            if (seq !== adminSeq) return;
+            view.innerHTML = `<h2>Administrace</h2><p class="form-error">${esc(e.message)}</p>`;
         }
     }
 
+    function permOf(roleId, code) {
+        const p = adminData.permissions.find(x => x.role_id === roleId && x.budget_code === code);
+        return p ? p.access : "";
+    }
+
+    function rolesOfUser(userId) {
+        const ids = adminData.userRoles.filter(x => x.user_id === userId).map(x => x.role_id);
+        return adminData.roles.filter(r => ids.includes(r.id));
+    }
+
+    /** Výsledný přístup uživatele: "admin" nebo { kód: "read" | "edit" } (platí nejvyšší právo z rolí). */
+    function effectiveAccess(userId) {
+        const roles = rolesOfUser(userId);
+        if (roles.some(r => r.is_admin)) return "admin";
+        const out = {};
+        adminData.budgetCodes.forEach(b => {
+            let best = "";
+            roles.forEach(r => [permOf(r.id, b.code), permOf(r.id, "*")].forEach(a => {
+                if (a && (!best || ACCESS_RANK[a] > ACCESS_RANK[best])) best = a;
+            }));
+            if (best) out[b.code] = best;
+        });
+        return out;
+    }
+
+    function accessSelect(roleId, code, label) {
+        const v = permOf(roleId, code);
+        return `<select class="acc acc-${v || "none"}" data-perm-role="${esc(roleId)}" data-perm-code="${esc(code)}" aria-label="${esc(label)}">
+            ${ACCESS_OPTIONS.map(([val, l]) => `<option value="${val}"${v === val ? " selected" : ""}>${l}</option>`).join("")}</select>`;
+    }
+
+    function drawAdmin() {
+        const d = adminData;
+        const codes = d.budgetCodes;
+        const userCount = id => d.userRoles.filter(x => x.role_id === id).length;
+        const plural = n => n === 1 ? "1 uživatel" : n >= 2 && n <= 4 ? n + " uživatelé" : n + " uživatelů";
+        const effText = u => {
+            const e = effectiveAccess(u.user_id);
+            if (e === "admin") return `<span class="chip chip-admin">vše (administrátor)</span>`;
+            const keys = Object.keys(e);
+            if (!keys.length) return `<span class="muted">nic</span>`;
+            return keys.map(k => `<span class="chip acc-${e[k]}"><b>${esc(k)}</b> ${e[k] === "edit" ? "úpravy" : "čtení"}</span>`).join(" ");
+        };
+        $("adminView").innerHTML = `
+            <h2>Administrace</h2>
+            <p class="muted small admin-intro">Tuto záložku vidí jen administrátor. Uživatel může mít více rolí, platí nejvyšší z jejich práv. Změny se ukládají hned.</p>
+
+            <div class="card admin-card">
+                <h3>Role</h3>
+                <ul class="role-rows">
+                ${d.roles.map(r => `
+                    <li class="role-row">
+                        <input type="text" class="role-name" value="${esc(r.name)}" maxlength="60" data-role-name="${esc(r.id)}" aria-label="Název role ${esc(r.name)}">
+                        <label class="check" title="Administrátor vidí a upravuje vše, včetně této záložky"><input type="checkbox" data-role-admin="${esc(r.id)}"${r.is_admin ? " checked" : ""}> administrátor</label>
+                        <span class="muted small role-count">${plural(userCount(r.id))}</span>
+                        <button type="button" class="icon-btn" data-action="delete-role" data-id="${esc(r.id)}" aria-label="Smazat roli ${esc(r.name)}" title="Smazat roli">✕</button>
+                    </li>`).join("")}
+                </ul>
+                <form class="role-add" id="roleAddForm">
+                    <input type="text" id="newRoleName" maxlength="60" placeholder="Nová role, např. Pokladník" aria-label="Název nové role" required>
+                    <button type="submit" class="btn btn-primary">+ Přidat roli</button>
+                </form>
+            </div>
+
+            <div class="card admin-card">
+                <h3>Práva rolí k rozpočtům</h3>
+                <p class="muted small"><b>nic</b> = rozpočet nevidí · <b>čtení</b> = vidí, nic nemění · <b>úpravy</b> = přidává, upravuje, přesouvá a maže kapitoly a položky.
+                Práva platí pro rozpočet daného kódu ve všech letech; sloupec <b>Všechny</b> i pro rozpočty založené později.</p>
+                <div class="table-scroll">
+                <table class="matrix">
+                    <thead><tr><th scope="col">Role</th><th scope="col" title="Všechny rozpočty">Všechny</th>${codes.map(b => `<th scope="col" title="${esc(b.name)}">${esc(b.code)}</th>`).join("")}</tr></thead>
+                    <tbody>
+                    ${d.roles.map(r => `<tr><th scope="row">${esc(r.name)}</th>${r.is_admin
+                        ? `<td colspan="${codes.length + 1}" class="muted">plný přístup ke všemu</td>`
+                        : accessCell(r, "*", "všechny rozpočty") + codes.map(b => accessCell(r, b.code, b.code)).join("")}</tr>`).join("")}
+                    </tbody>
+                </table>
+                </div>
+                ${codes.length ? "" : `<p class="muted small">Zatím nejsou založené žádné rozpočty; nastavit lze sloupec Všechny.</p>`}
+            </div>
+
+            <div class="card admin-card">
+                <h3>Uživatelé a jejich role</h3>
+                <p class="muted small">Nové uživatele zakládáte v Supabase (Authentication → Users → Add user, s Auto Confirm User). Pak se tu objeví a zaškrtnete jim role.</p>
+                <div class="table-scroll">
+                <table class="matrix users">
+                    <thead><tr><th scope="col">Uživatel</th>${d.roles.map(r => `<th scope="col">${esc(r.name)}</th>`).join("")}<th scope="col">Výsledný přístup</th></tr></thead>
+                    <tbody>
+                    ${d.users.map(u => {
+                        const mine = rolesOfUser(u.user_id).map(r => r.id);
+                        return `<tr><th scope="row" class="user-cell">${esc(u.email)}${u.user_id === store.user.id ? ` <span class="muted">(vy)</span>` : ""}</th>
+                        ${d.roles.map(r => `<td class="center"><input type="checkbox" class="big-check" data-user-role="${esc(u.user_id)}" value="${esc(r.id)}"${mine.includes(r.id) ? " checked" : ""} aria-label="${esc(u.email)}: ${esc(r.name)}"></td>`).join("")}
+                        <td class="eff">${effText(u)}</td></tr>`;
+                    }).join("")}
+                    </tbody>
+                </table>
+                </div>
+            </div>`;
+
+        function accessCell(r, code, label) {
+            return `<td>${accessSelect(r.id, code, r.name + ": " + label)}</td>`;
+        }
+    }
+
+    /** Provede změnu v administraci; při chybě ukáže hlášku a vykreslí skutečný stav. */
+    async function adminChange(label, fn) {
+        setBusy(true);
+        try {
+            await fn();
+            toast(label);
+        } catch (e) {
+            toast(e.message);
+        } finally {
+            setBusy(false);
+        }
+        ensureSelection();
+        render();
+    }
+
+    function onAdminChange(e) {
+        const t = e.target;
+        if (t.hasAttribute("data-perm-role")) {
+            t.className = "acc acc-" + (t.value || "none");
+            adminChange("Práva uložena", () => store.setRolePermission(t.getAttribute("data-perm-role"), t.getAttribute("data-perm-code"), t.value));
+        } else if (t.hasAttribute("data-user-role")) {
+            const userId = t.getAttribute("data-user-role");
+            const ids = [...$("adminView").querySelectorAll("input[data-user-role]")]
+                .filter(x => x.getAttribute("data-user-role") === userId && x.checked).map(x => x.value);
+            adminChange("Role uživatele uloženy", () => store.setUserRoles(userId, ids));
+        } else if (t.hasAttribute("data-role-admin")) {
+            adminChange(t.checked ? "Role má plný přístup" : "Role už není administrátorská", () => store.setRoleAdmin(t.getAttribute("data-role-admin"), t.checked));
+        } else if (t.hasAttribute("data-role-name")) {
+            const role = adminData && adminData.roles.find(r => r.id === t.getAttribute("data-role-name"));
+            if (role && t.value.trim() === role.name) return;
+            adminChange("Role přejmenována", () => store.renameRole(t.getAttribute("data-role-name"), t.value));
+        }
+    }
+
+    function onAdminSubmit(e) {
+        if (e.target.id !== "roleAddForm") return;
+        e.preventDefault();
+        const name = $("newRoleName").value;
+        const pos = adminData ? Math.max(0, ...adminData.roles.map(r => r.position)) + 1 : 0;
+        adminChange("Role přidána", () => store.addRole(name, pos));
+    }
+
+    async function deleteRole(id) {
+        const role = adminData && adminData.roles.find(r => r.id === id);
+        if (!role) return;
+        const n = adminData.userRoles.filter(x => x.role_id === id).length;
+        if (await confirmDialog("Smazat roli?", `Role <b>${esc(role.name)}</b> bude smazána i s nastavenými právy.${n ? ` ${n === 1 ? "Jeden uživatel" : n + " uživatelů"} o ni přijde.` : ""}`, "Smazat", true)) {
+            adminChange("Role smazána", () => store.deleteRole(id));
+        }
+    }
     function applyTheme() {
         const root = document.documentElement;
         if (settings.theme === "light" || settings.theme === "dark") root.setAttribute("data-theme", settings.theme);
@@ -1086,6 +1231,8 @@
         switch (action) {
             case "select-budget": ui.budget = el.getAttribute("data-code"); ui.view = "budget"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "open-settings": ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
+            case "open-admin": ui.view = "admin"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
+            case "delete-role": deleteRole(id); break;
             case "add-budget": addBudgetDialog(); break;
             case "add-year": addYearDialog(); break;
             case "add-root": addChapterDialog(el.getAttribute("data-kind"), null); break;
@@ -1100,6 +1247,7 @@
             case "undo": $("toast").hidden = true; undo(); break;
             case "change-password": changePasswordDialog(); break;
             case "sign-out":
+                adminData = null;
                 store.signOut().then(() => showLogin(""));
                 break;
         }
@@ -1150,16 +1298,9 @@
                 writeJson(SETTINGS_KEY, settings);
                 applyTheme();
             }
-            const budgetId = e.target.getAttribute("data-access-budget");
-            if (budgetId) {
-                const sel = e.target;
-                sel.disabled = true;
-                store.setMember(budgetId, sel.getAttribute("data-access-user"), sel.value)
-                    .then(() => toast("Přístup uložen"))
-                    .catch(err => { toast(err.message); renderAccess(); })
-                    .finally(() => { sel.disabled = false; });
-            }
         });
+        $("adminView").addEventListener("change", onAdminChange);
+        $("adminView").addEventListener("submit", onAdminSubmit);
         document.addEventListener("keydown", e => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey && !$("dialog").open
                 && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {

@@ -38,7 +38,7 @@
         if (code === "RB409") return new ConflictError(msg, null);
         if (code === "RB400") return new Error(msg);
         if (code === "42501") return new Error(/oprávnění|administrátor/.test(msg) ? msg : "Nemáte oprávnění k této operaci.");
-        if (code === "23505") return new Error("Záznam se stejným kódem už existuje.");
+        if (code === "23505") return new Error("Záznam se stejným názvem nebo kódem už existuje.");
         if (code === "23514") return new Error("Neplatná hodnota (zkontrolujte kód, délku textu nebo rok).");
         if (code === "PGRST301" || /JWT/i.test(msg)) return new Error("Přihlášení vypršelo. Obnovte stránku a přihlaste se znovu.");
         if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return new Error("Nelze se spojit se serverem. Zkontrolujte připojení k internetu.");
@@ -52,8 +52,8 @@
             auth: { persistSession: true, autoRefreshToken: true }
         });
         this.state = M.createState();
-        this.user = null;          // { id, email, isAdmin }
-        this.roles = {};           // budgetId → 'manager' | 'viewer'
+        this.user = null;          // { id, email, isAdmin, roleNames }
+        this.access = {};          // budgetId → 'admin' | 'edit' | 'read'
         this.loadedYear = null;
         this.listeners = [];
         this.channel = null;
@@ -103,23 +103,34 @@
         },
 
         async _afterSignIn(authUser) {
-            const { data: me, error } = await this.client.from("app_users").select("user_id, email, is_admin").eq("user_id", authUser.id).maybeSingle();
-            if (error) throw friendlyError(error);
-            this.user = { id: authUser.id, email: authUser.email, isAdmin: !!(me && me.is_admin) };
+            this.user = { id: authUser.id, email: authUser.email, isAdmin: false, roleNames: [] };
+            await this._loadMe();
             await this._loadYears();
             this._subscribe();
+        },
+
+        /** Načte role přihlášeného uživatele (administrátor je může kdykoli změnit). */
+        async _loadMe() {
+            const [admin, mine, roles] = await Promise.all([
+                this._q(this.client.rpc("is_admin")),
+                this._q(this.client.from("user_roles").select("role_id").eq("user_id", this.user.id)),
+                this._q(this.client.from("roles").select("id, name, position").order("position"))
+            ]);
+            const ids = new Set(mine.map(r => r.role_id));
+            this.user.isAdmin = admin === true;
+            this.user.roleNames = roles.filter(r => ids.has(r.id)).map(r => r.name);
         },
 
         // ---------------------------------------------------------------- oprávnění
         isAdmin() { return !!(this.user && this.user.isAdmin); },
         canEdit(budget) {
             if (!budget) return false;
-            return this.isAdmin() || this.roles[budget.id] === "manager";
+            return this.isAdmin() || this.access[budget.id] === "edit";
         },
         roleLabel(budget) {
             if (this.isAdmin()) return "administrátor";
-            const r = budget && this.roles[budget.id];
-            return r === "manager" ? "úpravy" : r === "viewer" ? "jen čtení" : "bez přístupu";
+            const r = budget && this.access[budget.id];
+            return r === "edit" ? "úpravy" : r === "read" ? "jen čtení" : "bez přístupu";
         },
 
         // ---------------------------------------------------------------- načítání
@@ -141,15 +152,16 @@
             year = Number(year);
             const budgets = await this._q(this.client.from("budgets").select("id, year, code, name, created_at").eq("year", year).order("created_at"));
             const ids = budgets.map(b => b.id);
-            let chapters = [], items = [], members = [];
+            let chapters = [], items = [], access = [];
             if (ids.length) {
-                [chapters, items, members] = await Promise.all([
+                [chapters, items, access] = await Promise.all([
                     this._q(this.client.from("chapters").select("*").in("budget_id", ids).order("position")),
                     this._q(this.client.from("items").select("*").in("budget_id", ids).order("position")),
-                    this._q(this.client.from("budget_members").select("budget_id, role").eq("user_id", this.user.id).in("budget_id", ids))
+                    this._q(this.client.rpc("my_budget_access", { p_year: year }))
                 ]);
             }
-            members.forEach(m => { this.roles[m.budget_id] = m.role; });
+            this.access = {};
+            (access || []).forEach(a => { this.access[a.budget_id] = a.access; });
 
             const byId = new Map();
             const built = budgets.map(b => ({ id: b.id, code: b.code, name: b.name, expense: [], income: [] }));
@@ -175,6 +187,7 @@
         },
 
         async refresh() {
+            await this._loadMe();
             await this._loadYears();
             if (this.loadedYear !== null) await this.loadYear(this.loadedYear);
         },
@@ -193,7 +206,7 @@
                 }, 400);
             };
             this.channel = this.client.channel("rozpocet-zmeny");
-            ["items", "chapters", "budgets", "years", "budget_members"].forEach(table => {
+            ["items", "chapters", "budgets", "years", "roles", "role_permissions", "user_roles"].forEach(table => {
                 this.channel.on("postgres_changes", { event: "*", schema: "public", table }, onChange);
             });
             this.channel.subscribe();
@@ -336,21 +349,56 @@
             });
         },
 
-        // ---------------------------------------------------------------- správa přístupů (administrátor)
-        async listUsers() {
-            return this._q(this.client.from("app_users").select("user_id, email, display_name, is_admin").order("email"));
+        // ---------------------------------------------------------------- administrace: role a práva
+        /** Vše pro záložku Administrace jedním voláním. */
+        async loadAdmin() {
+            const [users, roles, permissions, userRoles, budgets] = await Promise.all([
+                this._q(this.client.from("app_users").select("user_id, email, display_name").order("email")),
+                this._q(this.client.from("roles").select("id, name, is_admin, position").order("position")),
+                this._q(this.client.from("role_permissions").select("role_id, budget_code, access")),
+                this._q(this.client.from("user_roles").select("user_id, role_id")),
+                this._q(this.client.from("budgets").select("code, name, year").order("year"))
+            ]);
+            // kódy rozpočtů ze všech let (název z posledního roku) + kódy, které už mají práva
+            const codes = new Map();
+            budgets.forEach(b => codes.set(b.code, b.name));
+            permissions.forEach(p => { if (p.budget_code !== "*" && !codes.has(p.budget_code)) codes.set(p.budget_code, ""); });
+            const budgetCodes = [...codes.entries()].map(([code, name]) => ({ code, name })).sort((a, b) => a.code.localeCompare(b.code));
+            return { users, roles, permissions, userRoles, budgetCodes };
         },
-        async listMembers(budgetIds) {
-            if (!budgetIds.length) return [];
-            return this._q(this.client.from("budget_members").select("budget_id, user_id, role").in("budget_id", budgetIds));
-        },
-        async setMember(budgetId, userId, role) {
+        async _adminWrite(promise) {
             this.lastOwnWrite = Date.now();
-            if (!role) {
-                await this._q(this.client.from("budget_members").delete().eq("budget_id", budgetId).eq("user_id", userId));
+            const data = await this._q(promise);
+            await this.refresh(); // změna se může týkat i vlastních práv
+            this.lastOwnWrite = Date.now();
+            return data;
+        },
+        async addRole(name, position) {
+            name = String(name || "").trim();
+            if (!name) throw new Error("Zadejte název role.");
+            await this._adminWrite(this.client.from("roles").insert({ name, position: Number(position) || 0 }));
+        },
+        async renameRole(id, name) {
+            name = String(name || "").trim();
+            if (!name) throw new Error("Název role nesmí být prázdný.");
+            await this._adminWrite(this.client.from("roles").update({ name }).eq("id", id));
+        },
+        async setRoleAdmin(id, isAdmin) {
+            await this._adminWrite(this.client.from("roles").update({ is_admin: !!isAdmin }).eq("id", id));
+        },
+        async deleteRole(id) {
+            await this._adminWrite(this.client.from("roles").delete().eq("id", id));
+        },
+        /** access: "read" | "edit" | "" (bez přístupu); budgetCode "*" = všechny rozpočty. */
+        async setRolePermission(roleId, budgetCode, access) {
+            if (!access) {
+                await this._adminWrite(this.client.from("role_permissions").delete().eq("role_id", roleId).eq("budget_code", budgetCode));
             } else {
-                await this._q(this.client.from("budget_members").upsert({ budget_id: budgetId, user_id: userId, role }));
+                await this._adminWrite(this.client.from("role_permissions").upsert({ role_id: roleId, budget_code: budgetCode, access }));
             }
+        },
+        async setUserRoles(userId, roleIds) {
+            await this._adminWrite(this.client.rpc("set_user_roles", { p_user: userId, p_roles: roleIds }));
         },
 
         // ---------------------------------------------------------------- záloha

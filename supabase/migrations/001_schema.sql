@@ -6,10 +6,13 @@
 -- existujících tabulkách (nic nesmaže).
 --
 -- Model: rok → rozpočet → kapitola (stromová, parent_id) → položka.
--- Oprávnění: administrátor (app_users.is_admin) smí vše; ostatní uživatelé mají
--- roli pro konkrétní rozpočet v konkrétním roce (budget_members):
---   manager = čte a upravuje kapitoly a položky, viewer = jen čte.
--- Bez role uživatel rozpočet nevidí (fail-closed, žádná automatická role).
+-- Oprávnění: uživatel má jednu nebo více rolí (user_roles). Role s příznakem
+-- is_admin (Administrátor) smí vše. Ostatním rolím administrátor nastaví práva
+-- k rozpočtům podle kódu (role_permissions; '*' = všechny rozpočty):
+--   edit = čte a upravuje kapitoly a položky, read = jen čte, bez řádku = nic.
+-- Práva se vážou na kód rozpočtu (např. REPRE), takže platí ve všech letech.
+-- Více rolí se sčítá (platí nejvyšší právo). Bez práva uživatel rozpočet
+-- nevidí (fail-closed, žádná automatická role).
 --
 -- Souběžné úpravy: každá kapitola a položka má sloupec version. Úprava i
 -- smazání posílají verzi, kterou uživatel viděl; pokud ji mezitím změnil někdo
@@ -23,10 +26,40 @@
 create table public.app_users (
     user_id      uuid primary key references auth.users (id) on delete cascade,
     email        text not null,
-    display_name text not null default '',
-    is_admin     boolean not null default false,
+    display_name text not null default '' check (length(display_name) <= 100),
     created_at   timestamptz not null default now()
 );
+
+create table public.roles (
+    id         uuid primary key default gen_random_uuid(),
+    name       text not null check (length(btrim(name)) between 1 and 60),
+    is_admin   boolean not null default false,
+    position   int not null default 0,
+    created_at timestamptz not null default now()
+);
+create unique index roles_name_key on public.roles (lower(btrim(name)));
+
+-- práva role k rozpočtům podle kódu; '*' = všechny rozpočty
+create table public.role_permissions (
+    role_id     uuid not null references public.roles (id) on delete cascade,
+    budget_code text not null check (budget_code = '*' or budget_code ~ '^[A-Z0-9_]{1,20}$'),
+    access      text not null check (access in ('read', 'edit')),
+    primary key (role_id, budget_code)
+);
+
+create table public.user_roles (
+    user_id uuid not null references public.app_users (user_id) on delete cascade,
+    role_id uuid not null references public.roles (id) on delete cascade,
+    primary key (user_id, role_id)
+);
+
+-- výchozí role (administrátor je může přejmenovat, upravit nebo smazat)
+insert into public.roles (name, is_admin, position) values
+    ('Administrátor', true, 0), ('Manažer', false, 1), ('Člen VV', false, 2), ('Repre trenér', false, 3);
+insert into public.role_permissions (role_id, budget_code, access)
+    select id, '*', 'edit' from public.roles where name = 'Manažer'
+    union all select id, '*', 'read' from public.roles where name = 'Člen VV'
+    union all select id, 'REPRE', 'edit' from public.roles where name = 'Repre trenér';
 
 create table public.years (
     year       int primary key check (year between 1900 and 2999),
@@ -40,13 +73,6 @@ create table public.budgets (
     name       text not null check (length(name) between 1 and 100),
     created_at timestamptz not null default now(),
     unique (year, code)
-);
-
-create table public.budget_members (
-    budget_id uuid not null references public.budgets (id) on delete cascade,
-    user_id   uuid not null references public.app_users (user_id) on delete cascade,
-    role      text not null check (role in ('manager', 'viewer')),
-    primary key (budget_id, user_id)
 );
 
 create table public.chapters (
@@ -87,7 +113,8 @@ create index chapters_budget_idx on public.chapters (budget_id);
 create index chapters_parent_idx on public.chapters (parent_id);
 create index items_budget_idx on public.items (budget_id);
 create index items_chapter_idx on public.items (chapter_id);
-create index budget_members_user_idx on public.budget_members (user_id);
+create index user_roles_role_idx on public.user_roles (role_id);
+create index role_permissions_code_idx on public.role_permissions (budget_code);
 
 -- ----------------------------------------------------------------- verze a autor změny
 
@@ -139,35 +166,75 @@ insert into public.app_users (user_id, email)
 select id, coalesce(email, '') from auth.users
 on conflict (user_id) do nothing;
 
+-- Pojistka: po odebrání role, smazání role nebo zrušení příznaku administrátora
+-- musí zůstat aspoň jeden administrátor (kontrola na konci transakce).
+create function public.tg_keep_admin() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+    if tg_table_name = 'user_roles' then
+        if exists (select 1 from roles where id = old.role_id and not is_admin) then
+            return null; -- odebrána role bez administrátorských práv
+        end if;
+    end if;
+    if not exists (select 1 from user_roles ur join roles r on r.id = ur.role_id where r.is_admin) then
+        raise exception 'Musí zůstat alespoň jeden administrátor.' using errcode = 'RB400';
+    end if;
+    return null;
+end $$;
+
+create constraint trigger user_roles_keep_admin after delete or update on public.user_roles
+    deferrable initially deferred for each row execute function public.tg_keep_admin();
+create constraint trigger roles_keep_admin after delete or update of is_admin on public.roles
+    deferrable initially deferred for each row when (old.is_admin) execute function public.tg_keep_admin();
+
 -- ----------------------------------------------------------------- pomocné funkce oprávnění
 
 create function public.is_admin() returns boolean
 language sql stable security definer set search_path = public as $$
-    select coalesce((select is_admin from public.app_users where user_id = auth.uid()), false)
+    select exists (
+        select 1 from public.user_roles ur join public.roles r on r.id = ur.role_id
+        where ur.user_id = auth.uid() and r.is_admin
+    )
 $$;
 
--- 'admin' | 'manager' | 'viewer' | null (bez přístupu)
-create function public.budget_role(p_budget uuid) returns text
+-- 'admin' | 'edit' | 'read' | null (bez přístupu); více rolí = nejvyšší právo
+create function public.budget_access(p_budget uuid) returns text
 language sql stable security definer set search_path = public as $$
     select case
         when auth.uid() is null then null
         when public.is_admin() then 'admin'
-        else (select role from public.budget_members where budget_id = p_budget and user_id = auth.uid())
+        else (
+            select case max(case rp.access when 'edit' then 2 when 'read' then 1 end) when 2 then 'edit' when 1 then 'read' end
+            from public.budgets b
+            join public.role_permissions rp on rp.budget_code in (b.code, '*')
+            join public.user_roles ur on ur.role_id = rp.role_id and ur.user_id = auth.uid()
+            where b.id = p_budget
+        )
     end
 $$;
 
 create function public.can_read_budget(p_budget uuid) returns boolean
-language sql stable as $$ select public.budget_role(p_budget) is not null $$;
+language sql stable as $$ select public.budget_access(p_budget) is not null $$;
 
 create function public.can_edit_budget(p_budget uuid) returns boolean
-language sql stable as $$ select coalesce(public.budget_role(p_budget) in ('admin', 'manager'), false) $$;
+language sql stable as $$ select coalesce(public.budget_access(p_budget) in ('admin', 'edit'), false) $$;
+
+-- práva přihlášeného uživatele k rozpočtům roku (pro zobrazení v aplikaci)
+create function public.my_budget_access(p_year int)
+returns table (budget_id uuid, access text)
+language sql stable set search_path = public as $$
+    select b.id, public.budget_access(b.id) from budgets b
+    where b.year = p_year and public.budget_access(b.id) is not null
+$$;
 
 -- ----------------------------------------------------------------- RLS
 
 alter table public.app_users enable row level security;
 alter table public.years enable row level security;
 alter table public.budgets enable row level security;
-alter table public.budget_members enable row level security;
+alter table public.roles enable row level security;
+alter table public.role_permissions enable row level security;
+alter table public.user_roles enable row level security;
 alter table public.chapters enable row level security;
 alter table public.items enable row level security;
 
@@ -185,9 +252,19 @@ create policy budgets_select on public.budgets for select to authenticated
 create policy budgets_write on public.budgets for all to authenticated
     using (public.is_admin()) with check (public.is_admin());
 
-create policy members_select on public.budget_members for select to authenticated
+-- názvy rolí vidí každý přihlášený (zobrazují se u účtu); měnit je smí jen administrátor
+create policy roles_select on public.roles for select to authenticated using (true);
+create policy roles_write on public.roles for all to authenticated
+    using (public.is_admin()) with check (public.is_admin());
+
+create policy role_permissions_select on public.role_permissions for select to authenticated
+    using (public.is_admin() or role_id in (select role_id from public.user_roles where user_id = auth.uid()));
+create policy role_permissions_write on public.role_permissions for all to authenticated
+    using (public.is_admin()) with check (public.is_admin());
+
+create policy user_roles_select on public.user_roles for select to authenticated
     using (user_id = auth.uid() or public.is_admin());
-create policy members_write on public.budget_members for all to authenticated
+create policy user_roles_write on public.user_roles for all to authenticated
     using (public.is_admin()) with check (public.is_admin());
 
 create policy chapters_select on public.chapters for select to authenticated
@@ -460,7 +537,8 @@ end $$;
 
 -- ----------------------------------------------------------------- roky (jen administrátor)
 
--- Založí rok; volitelně zkopíruje strukturu, částky a přístupy z roku p_source.
+-- Založí rok; volitelně zkopíruje strukturu a částky z roku p_source.
+-- Práva rolí se vážou na kódy rozpočtů, takže platí i pro nový rok.
 -- Čerpání se vždy vynuluje; p_reset_allocated vynuluje i přidělené částky.
 create function public.create_year(p_year int, p_source int default null, p_reset_allocated boolean default false)
 returns void
@@ -486,8 +564,6 @@ begin
 
     for b in select * from budgets where year = p_source loop
         insert into budgets (year, code, name) values (p_year, b.code, b.name) returning id into v_new_budget;
-        insert into budget_members (budget_id, user_id, role)
-            select v_new_budget, user_id, role from budget_members where budget_id = b.id;
         insert into _chapter_map (old_id, new_id) select id, gen_random_uuid() from chapters where budget_id = b.id;
         insert into chapters (id, budget_id, parent_id, kind, position, name, field1_label, field2_label)
             select m.new_id, v_new_budget, null, c.kind, c.position, c.name, c.field1_label, c.field2_label
@@ -504,11 +580,28 @@ begin
     end loop;
 end $$;
 
+-- ----------------------------------------------------------------- správa rolí (jen administrátor)
+
+-- Nastaví uživateli přesně zadaný seznam rolí (jednou transakcí).
+create function public.set_user_roles(p_user uuid, p_roles uuid[]) returns void
+language plpgsql set search_path = public as $$
+begin
+    if not public.is_admin() then
+        raise exception 'Role přiděluje jen administrátor.' using errcode = '42501';
+    end if;
+    p_roles := coalesce(p_roles, '{}');
+    delete from user_roles where user_id = p_user and not (role_id = any (p_roles));
+    insert into user_roles (user_id, role_id)
+        select p_user, r from unnest(p_roles) r
+        on conflict do nothing;
+end $$;
+
 -- ----------------------------------------------------------------- práva k funkcím
 
 revoke execute on all functions in schema public from public, anon;
 grant execute on function
-    public.is_admin(), public.budget_role(uuid), public.can_read_budget(uuid), public.can_edit_budget(uuid),
+    public.is_admin(), public.budget_access(uuid), public.can_read_budget(uuid), public.can_edit_budget(uuid),
+    public.my_budget_access(int), public.set_user_roles(uuid, uuid[]),
     public.add_item(uuid, int, text, numeric, numeric, text, text, text),
     public.update_item(uuid, int, text, numeric, numeric, text, text, text),
     public.delete_item(uuid, int),
@@ -528,4 +621,5 @@ to authenticated;
 -- ----------------------------------------------------------------- realtime
 
 -- Změny se okamžitě propíší ostatním přihlášeným (každý dostane jen to, co smí číst).
-alter publication supabase_realtime add table public.chapters, public.items, public.budgets, public.years, public.budget_members;
+alter publication supabase_realtime add table public.chapters, public.items, public.budgets, public.years,
+    public.roles, public.role_permissions, public.user_roles;

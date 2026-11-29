@@ -6,26 +6,83 @@ insert into auth.users (id, email) values
     ('00000000-0000-0000-0000-00000000000a', 'admin@example.org'),
     ('00000000-0000-0000-0000-00000000000b', 'spravce@example.org'),
     ('00000000-0000-0000-0000-00000000000c', 'ctenar@example.org'),
-    ('00000000-0000-0000-0000-00000000000d', 'cizi@example.org');
-do $$ begin assert (select count(*) from app_users) = 4, 'trigger má založit app_users'; end $$;
-do $$ begin assert not exists (select 1 from app_users where is_admin), 'nikdo nesmí být admin automaticky'; end $$;
-update app_users set is_admin = true where email = 'admin@example.org';
+    ('00000000-0000-0000-0000-00000000000d', 'cizi@example.org'),
+    ('00000000-0000-0000-0000-00000000000e', 'trener@example.org');
+do $$ begin assert (select count(*) from app_users) = 5, 'trigger má založit app_users'; end $$;
+do $$ begin assert not exists (select 1 from user_roles), 'nikdo nesmí mít roli automaticky'; end $$;
+do $$ begin assert (select count(*) from roles) = 4 and (select count(*) from roles where is_admin) = 1, 'výchozí role'; end $$;
+-- první administrátor (návod: SQL Editor)
+insert into user_roles (user_id, role_id)
+    select u.user_id, r.id from app_users u, roles r where u.email = 'admin@example.org' and r.name = 'Administrátor';
 
 -- ---------------------------------------------------------------- admin
 set role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 select create_year(2026);
-insert into budgets (year, code, name) values (2026, 'SVAZ', 'Svaz'), (2026, 'REPRE', 'Reprezentace');
-insert into budget_members (budget_id, user_id, role)
-    select id, '00000000-0000-0000-0000-00000000000b'::uuid, 'manager' from budgets where code = 'SVAZ'
-    union all
-    select id, '00000000-0000-0000-0000-00000000000c'::uuid, 'viewer' from budgets where code = 'SVAZ';
+do $$ begin assert is_admin(), 'admin podle role'; end $$;
+insert into budgets (year, code, name) values (2026, 'SVAZ', 'Svaz'), (2026, 'REPRE', 'Reprezentace'), (2026, 'MLADEZ', 'Mládež');
 select expect_error($q$ insert into budgets (year, code, name) values (2026, 'bad code', 'x') $q$, '23514');
+-- vlastní role a práva
+insert into roles (name, position) values ('Správce svazu', 4), ('Čtenář svazu', 5);
+select expect_error($q$ insert into roles (name) values (' správce SVAZU ') $q$, '23505'); -- název bez ohledu na velikost
+insert into role_permissions (role_id, budget_code, access)
+    select id, 'SVAZ', 'edit' from roles where name = 'Správce svazu'
+    union all select id, 'SVAZ', 'read' from roles where name = 'Čtenář svazu';
+select expect_error($q$ insert into role_permissions (role_id, budget_code, access) select id, 'svaz', 'read' from roles limit 1 $q$, '23514');
+select expect_error($q$ insert into role_permissions (role_id, budget_code, access) select id, 'X', 'write' from roles limit 1 $q$, '23514');
+select set_user_roles('00000000-0000-0000-0000-00000000000b', array(select id from roles where name = 'Správce svazu'));
+select set_user_roles('00000000-0000-0000-0000-00000000000c', array(select id from roles where name = 'Čtenář svazu'));
+-- trenér: Repre trenér (REPRE úpravy) + Čtenář svazu (SVAZ čtení)
+select set_user_roles('00000000-0000-0000-0000-00000000000e', array(select id from roles where name in ('Repre trenér', 'Čtenář svazu')));
+do $$ begin assert (select count(*) from user_roles where user_id = '00000000-0000-0000-0000-00000000000e') = 2; end $$;
+-- set_user_roles nastaví přesný seznam (odebere chybějící)
+select set_user_roles('00000000-0000-0000-0000-00000000000d', array(select id from roles where name = 'Člen VV'));
+select set_user_roles('00000000-0000-0000-0000-00000000000d', '{}');
+do $$ begin assert not exists (select 1 from user_roles where user_id = '00000000-0000-0000-0000-00000000000d'); end $$;
+-- poslední administrátor nesmí přijít o roli (kontrola na konci transakce)
+do $$ begin
+    set constraints all immediate;
+    perform expect_error($q$ select set_user_roles('00000000-0000-0000-0000-00000000000a', '{}') $q$, 'RB400');
+    perform expect_error($q$ update roles set is_admin = false where is_admin $q$, 'RB400');
+    perform expect_error($q$ delete from roles where is_admin $q$, 'RB400');
+end $$;
+reset role;
+do $$ begin
+    set constraints all immediate;
+    perform expect_error($q$ delete from auth.users where email = 'admin@example.org' $q$, 'RB400'); -- smazání účtu v Supabase
+end $$;
+set role authenticated;
+do $$ begin assert is_admin(), 'admin zůstal'; end $$;
+-- druhý administrátor: pak lze prvnímu roli odebrat
+select set_user_roles('00000000-0000-0000-0000-00000000000d', array(select id from roles where is_admin));
+reset role;
+delete from user_roles where user_id = '00000000-0000-0000-0000-00000000000a';
+do $$ begin assert (select count(*) from user_roles ur join roles r on r.id = ur.role_id where r.is_admin) = 1; end $$;
+insert into user_roles (user_id, role_id) select '00000000-0000-0000-0000-00000000000a', id from roles where is_admin;
+select set_user_roles('00000000-0000-0000-0000-00000000000d', '{}');
+set role authenticated;
+-- odebrání role bez admin práv kontrolu nespouští
+delete from roles where name = 'Manažer';
+do $$ begin assert not exists (select 1 from roles where name = 'Manažer'); end $$;
 
 -- ---------------------------------------------------------------- správce SVAZ
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
 do $$ begin assert (select count(*) from budgets) = 1, 'správce vidí jen svůj rozpočet'; end $$;
+do $$ begin assert not is_admin(); end $$;
+do $$ begin assert (select array_agg(access) from my_budget_access(2026)) = array['edit'], 'my_budget_access'; end $$;
 select expect_error($q$ insert into budgets (year, code, name) values (2026, 'X', 'x') $q$, '42501');
+-- správce nesmí měnit role ani práva
+select expect_error($q$ insert into roles (name) values ('Hacker') $q$, '42501');
+select expect_error($q$ insert into role_permissions (role_id, budget_code, access) select id, '*', 'edit' from roles where name = 'Správce svazu' $q$, '42501');
+select expect_error($q$ insert into user_roles (user_id, role_id) select '00000000-0000-0000-0000-00000000000b', id from roles where is_admin $q$, '42501');
+select expect_error($q$ select set_user_roles('00000000-0000-0000-0000-00000000000b', array(select id from roles)) $q$, '42501');
+update role_permissions set access = 'edit';
+update roles set is_admin = true;
+do $$ begin
+    assert not exists (select 1 from roles where is_admin and name <> 'Administrátor'), 'RLS brání změně rolí';
+    assert (select count(*) from role_permissions) = 1, 'vidí jen práva své role';
+    assert (select count(*) from user_roles) = 1, 'vidí jen své role';
+end $$;
 do $$
 declare
     b uuid := (select id from budgets where code = 'SVAZ');
@@ -113,8 +170,35 @@ do $$ begin
     assert (select count(*) from budgets) = 0, 'cizí nevidí rozpočty';
     assert (select count(*) from items) = 0, 'cizí nevidí položky';
     assert (select count(*) from app_users) = 1, 'vidí jen sebe';
-    assert (select count(*) from budget_members) = 0;
+    assert (select count(*) from user_roles) = 0;
+    assert (select count(*) from role_permissions) = 0;
+    assert not exists (select 1 from my_budget_access(2026));
 end $$;
+
+-- ---------------------------------------------------------------- více rolí: platí nejvyšší právo
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
+do $$
+declare s uuid := (select id from budgets where code = 'SVAZ'); r uuid := (select id from budgets where code = 'REPRE');
+begin
+    assert (select count(*) from budgets) = 2, 'trenér vidí REPRE a SVAZ, ne MLADEZ';
+    assert budget_access(r) = 'edit' and budget_access(s) = 'read';
+    perform add_chapter(r, 'expense', null, 'Soustředění');
+    perform expect_error(format('select add_chapter(%L, %L, null, %L)', s, 'expense', 'x'), '42501');
+end $$;
+-- admin přidá Čtenáři svazu úpravy všech rozpočtů ('*') → trenér upravuje i SVAZ a vidí MLADEZ
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+insert into role_permissions (role_id, budget_code, access) select id, '*', 'edit' from roles where name = 'Čtenář svazu';
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
+do $$ begin
+    assert (select count(*) from budgets) = 3;
+    assert budget_access((select id from budgets where code = 'SVAZ')) = 'edit', 'max(read, edit) = edit';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+delete from role_permissions where budget_code = '*' and role_id = (select id from roles where name = 'Čtenář svazu');
+-- smazání role odebere práva jejím uživatelům
+delete from roles where name = 'Repre trenér';
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
+do $$ begin assert (select array_agg(code) from budgets) = array['SVAZ'], 'po smazání role zůstane jen SVAZ'; end $$;
 
 -- ---------------------------------------------------------------- nepřihlášený
 reset role;
@@ -142,9 +226,12 @@ begin
         'rodiče ukazují do nového roku';
     assert (select sum(spent) from items where budget_id = b27) = 0, 'čerpání vynulováno';
     assert (select sum(allocated) from items where budget_id = b27) = (select sum(allocated) from items where budget_id = b26);
-    assert (select count(*) from budget_members where budget_id = b27) = 2, 'přístupy zkopírovány';
 end $$;
 select expect_error('select create_year(2027)', 'RB400');
+-- práva podle kódu platí i v novém roce
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+do $$ begin assert (select array_agg(year order by year) from budgets) = array[2026, 2027], 'správce vidí SVAZ v obou letech'; end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 select create_year(2028, 2026, true);
 do $$ begin assert (select sum(allocated) from items i join budgets b on b.id = i.budget_id where b.year = 2028) = 0; end $$;
 -- smazání roku smaže vše pod ním

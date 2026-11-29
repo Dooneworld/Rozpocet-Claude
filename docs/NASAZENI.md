@@ -42,9 +42,11 @@ Odhadovaný čas: 30–45 minut.
    - zaškrtněte **Auto Confirm User**.
 3. Udělejte ze sebe administrátora: **SQL Editor** → nový dotaz:
    ```sql
-   update public.app_users set is_admin = true where email = 'vas@email.cz';
+   insert into public.user_roles (user_id, role_id)
+   select u.user_id, r.id from public.app_users u, public.roles r
+   where u.email = 'vas@email.cz' and r.name = 'Administrátor';
    ```
-   (Nikdo jiný se administrátorem nestane automaticky.)
+   (Nikdo jiný se administrátorem nestane automaticky. Další administrátory už nastavíte v aplikaci.)
 
 > **Proč hesla zakládá administrátor a ne e-mailové pozvánky?** Vestavěné e-maily Supabase na
 > bezplatném plánu chodí **jen na adresy členů týmu projektu** a nejvýš **2 zprávy za hodinu**.
@@ -95,12 +97,22 @@ Supabase).
 2. **☰ → Přidat rok** a **☰ → Přidat rozpočet** (např. REPRE, MLADEZ, SVAZ).
 3. Další lidi založte v Supabase (*Authentication → Users → Add user*, s **Auto Confirm User**)
    a pošlete jim adresu aplikace a dočasné heslo.
-4. V aplikaci **⚙ Nastavení → Přístupy k rozpočtům** jim u každého rozpočtu nastavte:
-   - **jen čtení**: vidí rozpočet, nic nemění,
-   - **úpravy**: přidává, upravuje, přesouvá a maže kapitoly a položky,
-   - **bez přístupu**: rozpočet vůbec nevidí.
+4. V aplikaci na záložce **🛡 Administrace** (vidí ji jen administrátor):
+   - **Role**: výchozí jsou *Administrátor*, *Manažer*, *Člen VV* a *Repre trenér*. Role můžete
+     přidávat, přejmenovávat a mazat; zaškrtnutím *administrátor* dostane role plný přístup ke všemu.
+   - **Práva rolí k rozpočtům**: u každé role a každého rozpočtu zvolte
+     - **nic**: rozpočet vůbec nevidí,
+     - **čtení**: vidí rozpočet, nic nemění,
+     - **úpravy**: přidává, upravuje, přesouvá a maže kapitoly a položky.
 
-   Roky a rozpočty zakládá a maže jen administrátor. Při založení nového roku kopií se přístupy přenesou.
+     Sloupec **Všechny** platí pro všechny rozpočty, i ty založené později. Práva se vážou na kód
+     rozpočtu (např. REPRE), takže platí ve všech letech a po založení nového roku se nic nenastavuje.
+     Výchozí nastavení: Manažer = úpravy všeho, Člen VV = čtení všeho, Repre trenér = úpravy REPRE.
+   - **Uživatelé a jejich role**: zaškrtněte každému jednu nebo více rolí. Při více rolích platí
+     nejvyšší právo; sloupec *Výsledný přístup* ukazuje, co uživatel skutečně uvidí.
+
+   Roky a rozpočty zakládá a maže jen administrátor. Databáze nedovolí odebrat posledního
+   administrátora (ani smazáním jeho účtu v Supabase), aby se do aplikace dalo vždy dostat.
 
 ## 6. Zálohy zdarma (GitHub Actions)
 
