@@ -6,6 +6,6 @@ cd "$(dirname "$0")"
 DB=rozpocet_test
 psql -q -v ON_ERROR_STOP=1 -d postgres -c "drop database if exists $DB" -c "create database $DB"
 psql -q -v ON_ERROR_STOP=1 -d $DB -f 00_supabase_stub.sql
-psql -q -v ON_ERROR_STOP=1 -d $DB -f ../migrations/001_schema.sql
+for m in ../migrations/*.sql; do psql -q -v ON_ERROR_STOP=1 -d $DB -f "$m"; done
 psql -q -v ON_ERROR_STOP=1 -d $DB -o /dev/null -f 10_tests.sql
 echo "SQL testy: OK"

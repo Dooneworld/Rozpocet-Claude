@@ -109,6 +109,8 @@
     function currentYear() { return M.getYear(state(), ui.year); }
     function currentBudget() { return M.getBudget(state(), ui.year, ui.budget); }
     function canEdit() { return store.canEdit(currentBudget()); }
+    /** Přidávat, přejmenovat, mazat a přehazovat sloupce smí admin nebo role „úpravy + sloupce“ (lokálně vždy). */
+    function canManageColumns() { const b = currentBudget(); return !!b && store.canManageColumns(b); }
 
     function ensureSelection() {
         const s = state();
@@ -179,7 +181,6 @@
             }
         } else {
             renderSummary(b);
-            renderColumnHeads(b);
             renderTree(b, "expense", $("expenseTree"));
             renderTree(b, "income", $("incomeTree"));
         }
@@ -275,22 +276,54 @@
 
     const fmtNum = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 4 });
 
-    /** Záhlaví sloupců (pevné + vlastní sloupce rozpočtu); šířky mřížky přes proměnnou --xcols. */
-    function renderColumnHeads(b) {
-        const cols = b.columns || [];
-        const main = $("main");
-        if (cols.length) main.style.setProperty("--xcols", `repeat(${cols.length}, minmax(64px, 130px))`);
-        else main.style.removeProperty("--xcols");
-        document.querySelectorAll(".col-head").forEach(el => {
-            const income = el.getAttribute("data-kind") === "income";
-            el.innerHTML = `<span>Číslo</span><span>Název</span>${cols.map(c => `<span class="${c.type === "number" ? "num" : ""}" title="${esc(c.name)}">${esc(c.name)}</span>`).join("")}`
-                + `<span class="num">${income ? "Plánováno" : "Naplánováno"}</span><span class="num">${income ? "Přijato" : "Vyčerpáno"}</span><span class="num">Zbývá</span><span></span>`;
-        });
+    const AMOUNT_LABEL = {
+        expense: { allocated: "Naplánováno", spent: "Vyčerpáno", remaining: "Zbývá" },
+        income: { allocated: "Plánováno", spent: "Přijato", remaining: "Zbývá" }
+    };
+    const amountOrderOf = root => M.isAmountOrder(root.amountOrder) ? root.amountOrder : M.AMOUNT_COLUMNS;
+
+    /** Šířky vlastních sloupců hlavní kapitoly pro mřížku (proměnná --xcols platí pro celý podstrom). */
+    function xcolsStyle(root) {
+        const n = (root.columns || []).length;
+        return n ? `--xcols:repeat(${n}, minmax(64px, 130px));` : "";
+    }
+
+    /**
+     * Záhlaví sloupců hlavní kapitoly: Číslo, Název (+ přidat sloupec), vlastní sloupce (volně přetahovatelné),
+     * tři částky (přetahovatelné jen mezi sebou). Úpravy jen s právem ke sloupcům.
+     */
+    function renderColumnHead(root, kind) {
+        const manage = canManageColumns();
+        const cols = root.columns || [];
+        const rid = esc(root.id);
+        const drag = (group, key, index, label) => manage
+            ? ` draggable="true" data-drag="${group}" data-key="${esc(key)}" data-root="${rid}" data-index="${index}" title="${esc(label)} – přetažením změníte pořadí${group === "x" ? ", kliknutím upravíte" : ""}"`
+            : ` title="${esc(label)}"`;
+        return `<div class="col-head${manage ? " can-manage" : ""}" data-root="${rid}">
+            <span>Číslo</span>
+            <span class="h-name">Název${manage ? ` <button type="button" class="col-add" data-action="column-add" data-id="${rid}" aria-label="Přidat sloupec do kapitoly ${esc(root.name)}" title="Přidat sloupec">+</button>` : ""}</span>
+            ${cols.map((c, i) => manage
+                ? `<button type="button" class="h-col h-x${c.type === "number" ? " num" : ""}" data-action="column-menu" data-id="${esc(c.id)}"${drag("x", c.id, i, c.name)}>${esc(c.name)}</button>`
+                : `<span class="h-col${c.type === "number" ? " num" : ""}"${drag("x", c.id, i, c.name)}>${esc(c.name)}</span>`).join("")}
+            ${amountOrderOf(root).map((k, i) => `<span class="h-col h-amt num"${drag("amt", k, i, AMOUNT_LABEL[kind][k])}>${AMOUNT_LABEL[kind][k]}</span>`).join("")}
+            <span></span>
+        </div>`;
+    }
+
+    /** Tři buňky částek v pořadí hlavní kapitoly. */
+    function amountCells(root, kind, allocated, spent) {
+        const rem = allocated - spent;
+        const cell = {
+            allocated: `<span class="c-amt num" data-label="${AMOUNT_LABEL[kind].allocated}">${money(allocated)}</span>`,
+            spent: `<span class="c-amt num" data-label="${AMOUNT_LABEL[kind].spent}">${money(spent)}${ratioBar(spent, allocated, true)}</span>`,
+            remaining: `<span class="c-amt num${rem < 0 ? " neg" : ""}" data-label="Zbývá">${money(rem)}</span>`
+        };
+        return amountOrderOf(root).map(k => cell[k]).join("");
     }
 
     /** Buňky vlastních sloupců pro položku (item) nebo kapitolu (součet číselných sloupců). */
-    function extraCells(b, item, chapter) {
-        return (b.columns || []).map(c => {
+    function extraCells(cols, item, chapter) {
+        return cols.map(c => {
             let v = "";
             if (item) {
                 v = item.extra[c.id] || "";
@@ -312,17 +345,16 @@
         const children = ch.children.filter(chapterMatches);
         const edit = canEdit();
         return `
-        <article class="chapter depth-${Math.min(info.depth, 4)}" style="--lvl:${info.depth - 1}" data-chapter="${esc(ch.id)}">
+        <article class="chapter depth-${Math.min(info.depth, 4)}" style="--lvl:${info.depth - 1};${info.depth === 1 ? xcolsStyle(ch) : ""}" data-chapter="${esc(ch.id)}">
+            ${info.depth === 1 ? renderColumnHead(ch, info.kind) : ""}
             <div class="row chapter-row${collapsed ? " collapsed" : ""}">
                 <button type="button" class="toggle" data-action="toggle" data-id="${esc(ch.id)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Rozbalit" : "Sbalit"} kapitolu">${collapsed ? "▸" : "▾"}</button>
                 <span class="c-num">${esc(info.number)}</span>
                 <span class="c-name">
                     <span class="name">${esc(ch.name) || '<em class="muted">(bez názvu)</em>'}</span>
                 </span>
-                ${extraCells(b, null, ch)}
-                <span class="c-amt num" data-label="${info.kind === "income" ? "Plánováno" : "Naplánováno"}">${money(t.allocated)}</span>
-                <span class="c-amt num" data-label="${info.kind === "income" ? "Přijato" : "Vyčerpáno"}">${money(t.spent)}${ratioBar(t.spent, t.allocated, true)}</span>
-                <span class="c-amt num${t.remaining < 0 ? " neg" : ""}" data-label="Zbývá">${money(t.remaining)}</span>
+                ${extraCells(info.root.columns || [], null, ch)}
+                ${amountCells(info.root, info.kind, t.allocated, t.spent)}
                 ${edit ? `<button type="button" class="icon-btn more" data-action="chapter-menu" data-id="${esc(ch.id)}" aria-label="Akce kapitoly ${esc(info.number)}">⋯</button>` : `<span></span>`}
             </div>
             ${collapsed ? "" : `
@@ -338,7 +370,6 @@
     }
 
     function renderItem(b, it, number, info, edit) {
-        const rem = it.allocated - it.spent;
         const name = esc(it.name) || '<em class="muted">(bez názvu)</em>';
         return `
             <div class="row item-row${info.kind === "expense" && it.spent > it.allocated ? " is-over" : ""}" data-item="${esc(it.id)}">
@@ -347,10 +378,8 @@
                     ${edit ? `<button type="button" class="link name" data-action="edit-item" data-id="${esc(it.id)}">${name}</button>` : `<span class="name">${name}</span>`}
                     ${it.note ? `<span class="note">${esc(it.note)}</span>` : ""}
                 </span>
-                ${extraCells(b, it, null)}
-                <span class="c-amt num" data-label="${info.kind === "income" ? "Plánováno" : "Naplánováno"}">${money(it.allocated)}</span>
-                <span class="c-amt num" data-label="${info.kind === "income" ? "Přijato" : "Vyčerpáno"}">${money(it.spent)}${ratioBar(it.spent, it.allocated, true)}</span>
-                <span class="c-amt num${rem < 0 ? " neg" : ""}" data-label="Zbývá">${money(rem)}</span>
+                ${extraCells(info.root.columns || [], it, null)}
+                ${amountCells(info.root, info.kind, it.allocated, it.spent)}
                 ${edit ? `<button type="button" class="icon-btn more" data-action="item-menu" data-id="${esc(it.id)}" aria-label="Akce položky ${esc(number)}">⋯</button>` : `<span></span>`}
             </div>`;
     }
@@ -395,8 +424,9 @@
 
     // ------------------------------------------------------------ administrace (jen administrátor)
 
-    const ACCESS_OPTIONS = [["", "nic"], ["read", "čtení"], ["edit", "úpravy"]];
-    const ACCESS_RANK = { read: 1, edit: 2 };
+    const ACCESS_OPTIONS = [["", "nic"], ["read", "čtení"], ["edit", "úpravy"], ["manage", "úpravy + sloupce"]];
+    const ACCESS_RANK = { read: 1, edit: 2, manage: 3 };
+    const ACCESS_LABEL = { read: "čtení", edit: "úpravy", manage: "úpravy + sloupce" };
     let adminSeq = 0;
 
     /** Načte role, práva a uživatele a vykreslí záložku Administrace. */
@@ -425,7 +455,7 @@
         return adminData.roles.filter(r => ids.includes(r.id));
     }
 
-    /** Výsledný přístup uživatele: "admin" nebo { kód: "read" | "edit" } (platí nejvyšší právo z rolí). */
+    /** Výsledný přístup uživatele: "admin" nebo { kód: "read" | "edit" | "manage" } (platí nejvyšší právo z rolí). */
     function effectiveAccess(userId) {
         const roles = rolesOfUser(userId);
         if (roles.some(r => r.is_admin)) return "admin";
@@ -456,7 +486,7 @@
             if (e === "admin") return `<span class="chip chip-admin">vše (administrátor)</span>`;
             const keys = Object.keys(e);
             if (!keys.length) return `<span class="muted">nic</span>`;
-            return keys.map(k => `<span class="chip acc-${e[k]}"><b>${esc(k)}</b> ${e[k] === "edit" ? "úpravy" : "čtení"}</span>`).join(" ");
+            return keys.map(k => `<span class="chip acc-${e[k]}"><b>${esc(k)}</b> ${ACCESS_LABEL[e[k]] || e[k]}</span>`).join(" ");
         };
         $("adminView").innerHTML = `
             <h2>Administrace</h2>
@@ -481,7 +511,7 @@
 
             <div class="card admin-card">
                 <h3>Práva rolí k rozpočtům</h3>
-                <p class="muted small"><b>nic</b> = rozpočet nevidí · <b>čtení</b> = vidí, nic nemění · <b>úpravy</b> = přidává, upravuje, přesouvá a maže kapitoly a položky.
+                <p class="muted small"><b>nic</b> = rozpočet nevidí · <b>čtení</b> = vidí, nic nemění · <b>úpravy</b> = přidává, upravuje, přesouvá a maže kapitoly a položky · <b>úpravy + sloupce</b> = navíc přidává, mění a přehazuje sloupce kapitol.
                 Práva platí pro rozpočet daného kódu ve všech letech; sloupec <b>Všechny</b> i pro rozpočty založené později.</p>
                 <div class="table-scroll">
                 <table class="matrix">
@@ -681,6 +711,18 @@
                 buttons.forEach(b => { b.disabled = false; });
             }
         });
+        // Enter potvrdí formulář hlavním tlačítkem (Uložit / Přidat …). Bez toho by prohlížeč použil
+        // první tlačítko formuláře, tedy Zrušit. V poznámce (textarea) Enter dělá nový řádek, Ctrl+Enter uloží.
+        form.addEventListener("keydown", e => {
+            if (e.key !== "Enter" || e.isComposing || e.shiftKey || e.altKey) return;
+            const t = e.target;
+            // jen z polí formuláře; potvrzovací dialogy (smazání, konflikt) Enterem nic neprovedou
+            if (!/^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName) || t.type === "checkbox" || t.type === "radio") return;
+            if (t.tagName === "TEXTAREA" && !(e.ctrlKey || e.metaKey)) return;
+            const main = [...form.querySelectorAll("#dialogActions button")].filter(b => b.value !== "cancel").pop();
+            e.preventDefault();
+            if (main && !main.disabled) form.requestSubmit(main);
+        });
         $("dialog").addEventListener("cancel", e => { e.preventDefault(); closeDialog(null); });
         $("dialog").addEventListener("click", e => {
             // klik na pozadí zavře jen nabídku akcí (formulář se nezavře omylem)
@@ -774,9 +816,9 @@
     const ITEM_FIELDS = [["name", "Název"], ["allocated", "Naplánováno"], ["spent", "Vyčerpáno"], ["note", "Poznámka"]];
     const CHAPTER_FIELDS = [["name", "Název"]];
 
-    /** Pole položky včetně vlastních sloupců rozpočtu (hodnota sloupce = pole „x_<id>“). */
-    function itemFields(b) {
-        return ITEM_FIELDS.concat((b.columns || []).map(c => ["x_" + c.id, c.name]));
+    /** Pole položky včetně vlastních sloupců její hlavní kapitoly (hodnota sloupce = pole „x_<id>“). */
+    function itemFields(cols) {
+        return ITEM_FIELDS.concat(cols.map(c => ["x_" + c.id, c.name]));
     }
 
     function flatItem(it) {
@@ -786,9 +828,9 @@
     }
 
     /** Z hodnot formuláře (nebo sloučených polí) udělá data položky s extra = { idSloupce: text }. */
-    function toItemData(flat, b) {
+    function toItemData(flat, cols) {
         const extra = {};
-        (b.columns || []).forEach(c => {
+        cols.forEach(c => {
             const v = flat["x_" + c.id];
             if (v !== undefined && v !== null && String(v).trim() !== "") extra[c.id] = String(v).trim();
         });
@@ -825,10 +867,11 @@
     }
 
     function handleItemConflict(err, itemId, values, original) {
-        const b = currentBudget();
+        const f = M.findItem(currentBudget(), itemId);
+        const cols = f ? f.chapterInfo.root.columns || [] : [];
         const flatErr = { current: err.current ? flatItem(err.current) : null };
-        return resolveConflict("Položku", itemFields(b), flatErr, original, values,
-            (data, version) => store.updateItem(currentBudget(), itemId, toItemData(data, currentBudget()), version));
+        return resolveConflict("Položku", itemFields(cols), flatErr, original, values,
+            (data, version) => store.updateItem(currentBudget(), itemId, toItemData(data, cols), version));
     }
 
     function handleChapterConflict(err, chapterId, values, original) {
@@ -846,9 +889,8 @@
 
     // ------------------------------------------------------------ akce: položky
 
-    function itemForm(item, b, kind) {
+    function itemForm(item, cols, kind) {
         const a = kind === "income" ? ["Plánováno (Kč)", "Přijato (Kč)"] : ["Naplánováno (Kč)", "Vyčerpáno (Kč)"];
-        const cols = b.columns || [];
         const amt = n => n ? String(n).replace(".", ",") : "";
         return field("name", "Název položky", item ? item.name : "", { required: true, maxlength: 300 })
             + `<div class="field-pair">${field("allocated", a[0], item ? amt(item.allocated) : "", { number: true, placeholder: "0" })}
@@ -860,11 +902,11 @@
             + (item && item.updatedAt && store.mode === "remote" ? `<p class="muted small">Naposledy změněno ${esc(fmtTime(item.updatedAt))}</p>` : "");
     }
 
-    function validateItemValues(v, b, kind) {
+    function validateItemValues(v, cols, kind) {
         if (!v.name) throw new Error("Vyplňte název položky.");
         if (!M.isValidNumber(v.allocated) || !M.isValidNumber(v.spent)) throw new Error("Částka musí být číslo (např. 12 500 nebo 1250,50).");
         M.checkSpent(kind, M.toNumber(v.allocated), M.toNumber(v.spent));
-        (b.columns || []).forEach(c => {
+        cols.forEach(c => {
             const x = v["x_" + c.id];
             if (c.type === "number" && x && !M.isValidNumber(x)) throw new Error("Sloupec „" + c.name + "“ musí obsahovat číslo.");
         });
@@ -874,14 +916,15 @@
         const b = currentBudget();
         const f = M.findChapter(b, chapterId);
         if (!f) return;
+        const cols = f.root.columns || [];
         openDialog({
             title: "Nová položka v kapitole " + f.number,
-            body: itemForm(null, b, f.kind),
+            body: itemForm(null, cols, f.kind),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Přidat", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
-                validateItemValues(v, currentBudget(), f.kind);
-                await run("Přidána položka „" + v.name + "“", () => store.addItem(currentBudget(), chapterId, toItemData(v, currentBudget()), position));
+                validateItemValues(v, cols, f.kind);
+                await run("Přidána položka „" + v.name + "“", () => store.addItem(currentBudget(), chapterId, toItemData(v, cols), position));
             }
         });
     }
@@ -893,15 +936,16 @@
         const version = f.item.version;
         const original = flatItem(f.item);
         const kind = f.chapterInfo.kind;
+        const cols = f.chapterInfo.root.columns || [];
         openDialog({
             title: "Položka " + M.itemNumber(f.chapterInfo, f.chapter, f.index),
-            body: itemForm(f.item, b, kind),
+            body: itemForm(f.item, cols, kind),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
-                validateItemValues(v, currentBudget(), kind);
+                validateItemValues(v, cols, kind);
                 try {
-                    await run("Upravena položka „" + v.name + "“", () => store.updateItem(currentBudget(), itemId, toItemData(v, currentBudget()), version));
+                    await run("Upravena položka „" + v.name + "“", () => store.updateItem(currentBudget(), itemId, toItemData(v, cols), version));
                 } catch (e) {
                     if (isConflict(e)) throw deferConflict(e, () => handleItemConflict(e, itemId, v, original));
                     throw e;
@@ -1015,63 +1059,153 @@
         editing = { kind: "chapter", id: chapterId, version };
     }
 
-    // ------------------------------------------------------------ akce: vlastní sloupce rozpočtu
+    // ------------------------------------------------------------ akce: vlastní sloupce hlavních kapitol
 
     const COLUMN_TYPE_LABEL = { text: "text", number: "číslo" };
 
-    async function columnsDialog() {
+    /** Přehled sloupců hlavní kapitoly (hlavně pro mobil, kde záhlaví není vidět). */
+    async function columnsDialog(chapterId) {
         const b = currentBudget();
-        if (!b || !canEdit()) return;
-        const cols = b.columns || [];
+        const f = b && M.findChapter(b, chapterId);
+        if (!f || !canManageColumns()) return;
+        const root = f.root;
+        const cols = root.columns || [];
         const entries = cols.map((c, i) => ({ label: (i + 1) + ". " + c.name + " (" + COLUMN_TYPE_LABEL[c.type] + ")", value: "col:" + c.id }));
         if (cols.length) entries.push({ sep: true });
         entries.push({ label: "+ Přidat sloupec…", value: "add" });
-        const choice = await actionSheet("Sloupce rozpočtu " + b.code, entries.length ? entries : [{ label: "+ Přidat sloupec…", value: "add" }]);
-        if (choice === "add") columnFormDialog(null);
-        else if (choice && choice.indexOf("col:") === 0) columnMenu(choice.slice(4));
+        entries.push({ label: "Pořadí částek…", value: "amounts" });
+        const choice = await actionSheet("Sloupce kapitoly „" + (root.name || "") + "“", entries);
+        if (choice === "add") columnFormDialog(null, root.id);
+        else if (choice === "amounts") amountOrderDialog(root.id);
+        else if (choice && choice.indexOf("col:") === 0) columnMenu(choice.slice(4), true);
     }
 
-    async function columnMenu(columnId) {
+    async function columnMenu(columnId, fromList) {
         const b = currentBudget();
-        const i = (b.columns || []).findIndex(c => c.id === columnId);
-        if (i < 0) return;
-        const c = b.columns[i];
+        const fc = M.findColumn(b, columnId);
+        if (!fc || !canManageColumns()) return;
+        const c = fc.column, i = fc.index, n = fc.root.columns.length;
         const choice = await actionSheet("Sloupec „" + c.name + "“", [
             { label: "Upravit název a typ", value: "edit" },
             { label: "Posunout doleva", value: "left", disabled: i === 0 },
-            { label: "Posunout doprava", value: "right", disabled: i === b.columns.length - 1 },
+            { label: "Posunout doprava", value: "right", disabled: i === n - 1 },
+            { label: "Vložit nový sloupec za", value: "insert" },
             { sep: true },
             { label: "Smazat sloupec", value: "delete", danger: true }
         ]);
-        if (choice === "edit") columnFormDialog(c);
+        if (choice === "edit") columnFormDialog(c, fc.root.id);
+        else if (choice === "insert") columnFormDialog(null, fc.root.id, i + 1);
         else if (choice === "left" || choice === "right") {
             await runSafe("Sloupec posunut", () => store.shiftColumn(currentBudget(), columnId, choice === "left" ? -1 : 1));
-            columnsDialog();
+            if (fromList) columnsDialog(fc.root.id);
         } else if (choice === "delete") {
             let filled = 0;
-            M.walkChapters(b, ch => ch.items.forEach(it => { if (it.extra[columnId]) filled++; }));
-            if (await confirmDialog("Smazat sloupec?", `Sloupec <b>${esc(c.name)}</b> bude odstraněn${filled ? ` i s hodnotami u ${filled} položek` : ""}.`, "Smazat", true)) {
+            M.walkChapters(b, (ch, info) => { if (info.root === fc.root) ch.items.forEach(it => { if (it.extra[columnId]) filled++; }); });
+            if (await confirmDialog("Smazat sloupec?", `Sloupec <b>${esc(c.name)}</b> bude odstraněn z kapitoly <b>${esc(fc.root.name)}</b>${filled ? ` i s hodnotami u ${filled} položek` : ""}.`, "Smazat", true)) {
                 await runSafe("Smazán sloupec „" + c.name + "“", () => store.deleteColumn(currentBudget(), columnId));
             }
-        } else if (choice === "cancel") columnsDialog();
+        } else if (choice === "cancel" && fromList) columnsDialog(fc.root.id);
     }
 
-    function columnFormDialog(col) {
+    function columnFormDialog(col, rootId, index) {
+        const root = M.findChapter(currentBudget(), rootId);
         openDialog({
-            title: col ? "Upravit sloupec" : "Nový sloupec rozpočtu",
+            title: col ? "Upravit sloupec" : "Nový sloupec",
             body: field("name", "Název sloupce", col ? col.name : "", { required: true, maxlength: 40, placeholder: "např. Termín, Místo, Číslo smlouvy" })
                 + `<label class="field"><span>Typ hodnot</span><select name="type">
                     <option value="text"${col && col.type === "text" ? " selected" : ""}>Text</option>
                     <option value="number"${col && col.type === "number" ? " selected" : ""}>Číslo (sčítá se v kapitolách)</option></select></label>`
-                + `<p class="hint">Sloupec se zobrazí u všech kapitol a položek tohoto rozpočtu. Pevné sloupce (název, naplánováno, vyčerpáno, zbývá, poznámka) zůstávají vždy.</p>`,
+                + `<p class="hint">Sloupec platí pro kapitolu <b>${esc(root ? root.chapter.name : "")}</b> a všechny její podkapitoly. Jiné hlavní kapitoly mají vlastní sloupce. Pořadí změníte přetažením záhlaví.</p>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: col ? "Uložit" : "Přidat", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
                 if (!v.name) throw new Error("Zadejte název sloupce.");
                 if (col) await run("Upraven sloupec „" + v.name + "“", () => store.updateColumn(currentBudget(), col.id, v));
-                else await run("Přidán sloupec „" + v.name + "“", () => store.addColumn(currentBudget(), v));
+                else await run("Přidán sloupec „" + v.name + "“", () => store.addColumn(currentBudget(), rootId, v, index));
             }
         });
+    }
+
+    /** Pořadí tří pevných sloupců částek (náhrada přetahování na mobilu). */
+    async function amountOrderDialog(rootId) {
+        const f = M.findChapter(currentBudget(), rootId);
+        if (!f || !canManageColumns()) return;
+        const order = amountOrderOf(f.root).slice();
+        const L = AMOUNT_LABEL[f.kind];
+        const entries = [];
+        order.forEach((k, i) => {
+            if (i > 0) entries.push({ label: (i + 1) + ". " + L[k] + " – posunout doleva", value: "l:" + i });
+            else entries.push({ label: "1. " + L[k], value: "noop", disabled: true });
+        });
+        entries.push({ sep: true }, { label: "Výchozí pořadí", value: "reset" });
+        const choice = await actionSheet("Pořadí částek", entries);
+        let next = null;
+        if (choice === "reset") next = M.AMOUNT_COLUMNS.slice();
+        else if (choice && choice.indexOf("l:") === 0) {
+            const i = Number(choice.slice(2));
+            next = order.slice();
+            next.splice(i - 1, 2, order[i], order[i - 1]);
+        }
+        if (next) {
+            await runSafe("Změněno pořadí sloupců", () => store.setAmountOrder(currentBudget(), rootId, next));
+            amountOrderDialog(rootId);
+        }
+    }
+
+    // přetahování záhlaví: vlastní sloupce mezi sebou, částky mezi sebou, vždy v rámci jedné hlavní kapitoly
+    let dragCol = null;
+
+    function dropTarget(e) {
+        const el = e.target.closest && e.target.closest("[data-drag]");
+        if (!el || !dragCol) return null;
+        if (el.getAttribute("data-drag") !== dragCol.group || el.getAttribute("data-root") !== dragCol.root) return null;
+        const r = el.getBoundingClientRect();
+        return { el, index: Number(el.getAttribute("data-index")), after: e.clientX > r.left + r.width / 2 };
+    }
+
+    function clearDropMarks() {
+        document.querySelectorAll(".drop-before, .drop-after, .dragging").forEach(el => el.classList.remove("drop-before", "drop-after", "dragging"));
+    }
+
+    function setupColumnDrag() {
+        document.addEventListener("dragstart", e => {
+            const el = e.target.closest && e.target.closest("[data-drag]");
+            if (!el) return;
+            dragCol = { group: el.getAttribute("data-drag"), key: el.getAttribute("data-key"), root: el.getAttribute("data-root"), index: Number(el.getAttribute("data-index")) };
+            el.classList.add("dragging");
+            e.dataTransfer.effectAllowed = "move";
+            try { e.dataTransfer.setData("text/plain", dragCol.key); } catch (_) { /* starší prohlížeče */ }
+        });
+        document.addEventListener("dragover", e => {
+            const t = dropTarget(e);
+            if (!t) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            document.querySelectorAll(".drop-before, .drop-after").forEach(x => { if (x !== t.el) x.classList.remove("drop-before", "drop-after"); });
+            t.el.classList.toggle("drop-before", !t.after);
+            t.el.classList.toggle("drop-after", t.after);
+        });
+        document.addEventListener("drop", e => {
+            const t = dropTarget(e);
+            if (!t) return;
+            e.preventDefault();
+            const d = dragCol;
+            dragCol = null;
+            clearDropMarks();
+            let to = t.index + (t.after ? 1 : 0);
+            if (d.index < to) to--; // prvek se nejdřív vyjme
+            if (to === d.index) return;
+            if (d.group === "x") {
+                runSafe("Sloupec přesunut", () => store.moveColumn(currentBudget(), d.key, to));
+            } else {
+                const f = M.findChapter(currentBudget(), d.root);
+                if (!f) return;
+                const order = amountOrderOf(f.root).filter(k => k !== d.key);
+                order.splice(to, 0, d.key);
+                runSafe("Změněno pořadí sloupců", () => store.setAmountOrder(currentBudget(), d.root, order));
+            }
+        });
+        document.addEventListener("dragend", () => { dragCol = null; clearDropMarks(); });
     }
 
     async function chapterMenu(chapterId) {
@@ -1085,16 +1219,18 @@
             { label: "Přidat podkapitolu", value: "add-sub" },
             { label: "Posunout nahoru", value: "up", disabled: f.index === 0 },
             { label: "Posunout dolů", value: "down", disabled: f.index === f.siblings.length - 1 },
-            { label: "Přesunout jinam…", value: "move" },
+            { label: "Přesunout jinam…", value: "move" }
+        ].concat(canManageColumns() ? [{ label: "Sloupce kapitoly…", value: "columns" }] : [], [
             { sep: true },
             { label: "Smazat kapitolu", value: "delete", danger: true }
-        ]);
+        ]));
         if (choice === "edit") editChapterDialog(chapterId);
         else if (choice === "add-item") addItemDialog(chapterId);
         else if (choice === "add-sub") addChapterDialog(f.kind, chapterId);
         else if (choice === "up") runSafe("Kapitola posunuta nahoru", () => store.shiftChapter(currentBudget(), chapterId, -1));
         else if (choice === "down") runSafe("Kapitola posunuta dolů", () => store.shiftChapter(currentBudget(), chapterId, 1));
         else if (choice === "move") moveChapterDialog(chapterId);
+        else if (choice === "columns") columnsDialog(chapterId);
         else if (choice === "delete") {
             const c = M.countSubtree(f.chapter);
             const detail = c.chapters > 1
@@ -1356,6 +1492,8 @@
             case "edit-item": editItemDialog(id); break;
             case "item-menu": itemMenu(id); break;
             case "chapter-menu": chapterMenu(id); break;
+            case "column-add": if (canManageColumns()) columnFormDialog(null, id); break;
+            case "column-menu": columnMenu(id); break;
             case "toggle":
                 if (ui.collapsed[id]) delete ui.collapsed[id]; else ui.collapsed[id] = true;
                 saveUi(); render(); break;
@@ -1388,6 +1526,7 @@
 
         document.addEventListener("click", onClick);
         setupDialog();
+        setupColumnDrag();
         $("authForm").addEventListener("submit", onLogin);
         $("yearSelect").addEventListener("change", e => {
             if (e.target.value === "__new") { renderYears(); addYearDialog(); return; }
@@ -1396,7 +1535,6 @@
         $("menuBtn").addEventListener("click", manageDialog);
         $("undoBtn").addEventListener("click", undo);
         $("expandAllBtn").addEventListener("click", () => setAllCollapsed(false));
-        $("columnsBtn").addEventListener("click", columnsDialog);
         $("collapseAllBtn").addEventListener("click", () => setAllCollapsed(true));
         let searchTimer = null;
         $("searchInput").addEventListener("input", e => {

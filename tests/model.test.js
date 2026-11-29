@@ -10,10 +10,10 @@ function fixture() {
     const c1 = M.addChapter(b, "expense", null, { name: "Zaměstnanci" });
     const c2 = M.addChapter(b, "expense", null, { name: "Služby" });
     const i1 = M.addChapter(b, "income", null, { name: "Dotace" });
+    const d = M.addItem(b, i1.id, { name: "Stát", allocated: 2000, spent: 1000 });
     const a = M.addItem(b, c1.id, { name: "Mzdy", allocated: 1000, spent: 400 });
     const bb = M.addItem(b, c1.id, { name: "Odvody", allocated: 300, spent: 100 });
     const c = M.addItem(b, c2.id, { name: "Nájem", allocated: 500, spent: 450 });
-    const d = M.addItem(b, i1.id, { name: "Stát", allocated: 2000, spent: 1000 });
     return { s, b, c1, c2, i1, a, bb, c, d };
 }
 
@@ -156,28 +156,73 @@ test("u výdajů nesmí vyčerpáno přesáhnout naplánováno", () => {
     assert.equal(M.findChapter(b, inc2.id).kind, "income", "přesun se neprovedl");
 });
 
-test("vlastní sloupce: přidání, hodnoty, součet, smazání", () => {
-    const { b, c1, a, bb } = fixture();
-    const t = M.addColumn(b, { name: "Smlouva" });
-    const n = M.addColumn(b, { name: "Počet osob", type: "number" });
-    assert.throws(() => M.addColumn(b, { name: "smlouva" }), /už existuje/);
-    assert.throws(() => M.addColumn(b, { name: " " }), /název/);
+test("volitelné sloupce u hlavní kapitoly: přidání, hodnoty, součet, pořadí, smazání", () => {
+    const { b, c1, c2, a, bb } = fixture();
+    const sub = M.addChapter(b, null, c1.id, { name: "Pod" });
+    const t = M.addColumn(b, c1.id, { name: "Smlouva" });
+    const n = M.addColumn(b, sub.id, { name: "Počet osob", type: "number" }); // podkapitola → hlavní kapitola
+    assert.deepEqual(c1.columns.map(c => c.name), ["Smlouva", "Počet osob"]);
+    assert.deepEqual(sub.columns, []);
+    assert.equal(M.columnsOf(b, sub.id), c1.columns);
+    assert.deepEqual(M.columnsOf(b, c2.id), [], "jiná kapitola má vlastní sloupce");
+    M.addColumn(b, c2.id, { name: "Smlouva" }); // stejný název v jiné kapitole smí
+    assert.throws(() => M.addColumn(b, c1.id, { name: "smlouva" }), /už v kapitole existuje/);
+    assert.throws(() => M.addColumn(b, c1.id, { name: " " }), /název/);
     M.updateItem(b, a.id, { extra: { [t.id]: "S-1", [n.id]: "3" } });
     M.updateItem(b, bb.id, { extra: { [n.id]: "2,5", [t.id]: "" } });
     assert.deepEqual(bb.extra, { [n.id]: "2,5" }, "prázdné se neukládá");
     assert.equal(M.chapterColumnSum(c1, n.id), 5.5);
+    M.moveColumn(b, n.id, 0);
+    assert.deepEqual(c1.columns.map(c => c.name), ["Počet osob", "Smlouva"]);
+    const x = M.addColumn(b, c1.id, { name: "Vložený" }, 1);
+    assert.deepEqual(c1.columns.map(c => c.name), ["Počet osob", "Vložený", "Smlouva"]);
+    M.deleteColumn(b, x.id);
+    M.setAmountOrder(b, sub.id, ["remaining", "allocated", "spent"]);
+    assert.deepEqual(c1.amountOrder, ["remaining", "allocated", "spent"]);
+    assert.throws(() => M.setAmountOrder(b, c1.id, ["allocated", "allocated", "spent"]), /Neplatné/);
     const csv = M.budgetToCsv(b).split("\r\n");
-    assert.match(csv[0], /Poznámka;Smlouva;Počet osob$/);
-    assert.ok(csv[1].endsWith(";;5,5"), csv[1]);
-    M.shiftColumn(b, n.id, -1);
-    assert.deepEqual(b.columns.map(c => c.name), ["Počet osob", "Smlouva"]);
+    assert.match(csv[0], /Poznámka;Počet osob;Smlouva$/);
+    assert.ok(csv[1].endsWith(";5,5;"), csv[1]);
     M.updateColumn(b, t.id, { name: "Číslo smlouvy" });
     M.deleteColumn(b, n.id);
     assert.deepEqual(a.extra, { [t.id]: "S-1" });
-    // kopie roku zachová sloupce i hodnoty
-    const s2 = M.createState(); s2.years.push({ year: 2026, budgets: [b] });
-    M.addYear(s2, 2027, 2026);
-    assert.equal(M.getBudget(s2, 2027, "SVAZ").columns[0].name, "Číslo smlouvy");
+});
+
+test("přesuny mezi kapitolami převedou hodnoty sloupců podle názvu", () => {
+    const { b, c1, c2, a } = fixture();
+    const t1 = M.addColumn(b, c1.id, { name: "Termín" });
+    const p1 = M.addColumn(b, c1.id, { name: "Místo" });
+    const t2 = M.addColumn(b, c2.id, { name: "termín" });
+    M.updateItem(b, a.id, { extra: { [t1.id]: "červen", [p1.id]: "Praha" } });
+    M.moveItem(b, a.id, c2.id);
+    assert.deepEqual(a.extra, { [t2.id]: "červen" }, "Místo v cílové kapitole není");
+    const sub = M.addChapter(b, null, c1.id, { name: "Pod" });
+    const it = M.addItem(b, sub.id, { name: "X", allocated: 1, extra: { [t1.id]: "září" } });
+    M.moveChapter(b, sub.id, { parentId: null, kind: "expense" });
+    assert.deepEqual(sub.columns.map(c => c.name), ["Termín", "Místo"]);
+    assert.notEqual(sub.columns[0].id, t1.id);
+    assert.deepEqual(it.extra, { [sub.columns[0].id]: "září" });
+    M.moveChapter(b, sub.id, { parentId: c2.id });
+    assert.deepEqual(sub.columns, []);
+    assert.deepEqual(it.extra, { [t2.id]: "září" });
+});
+
+test("převod starších dat: sloupce rozpočtu (verze 2) se zkopírují do hlavních kapitol", () => {
+    const old = { version: 2, years: [{ year: 2026, budgets: [{ code: "SVAZ", name: "Svaz", columns: [{ id: "c1", name: "Termín", type: "text" }],
+        expense: [{ id: "k1", name: "A", items: [{ id: "p1", name: "A", extra: { c1: "červen", zz: "x" } }], children: [{ id: "k2", name: "Pod", items: [{ id: "p2", extra: { c1: "září" } }], children: [] }] },
+                  { id: "k3", name: "B", items: [{ id: "p3", extra: { c1: "říjen" } }], children: [] }],
+        income: [{ id: "k4", name: "P", items: [], children: [] }] }] }] };
+    const b = M.getBudget(M.normalizeState(old), 2026, "SVAZ");
+    const k1 = b.expense[0], k3 = b.expense[1];
+    assert.equal(b.columns, undefined);
+    assert.deepEqual(k1.columns.map(c => c.name), ["Termín"]);
+    assert.deepEqual(k3.columns.map(c => c.name), ["Termín"]);
+    assert.notEqual(k1.columns[0].id, k3.columns[0].id, "každá kapitola má vlastní sloupec");
+    assert.deepEqual(M.findItem(b, "p1").item.extra, { [k1.columns[0].id]: "červen" });
+    assert.deepEqual(M.findItem(b, "p2").item.extra, { [k1.columns[0].id]: "září" });
+    assert.deepEqual(M.findItem(b, "p3").item.extra, { [k3.columns[0].id]: "říjen" });
+    assert.deepEqual(k1.amountOrder, ["allocated", "spent", "remaining"]);
+    assert.deepEqual(b.expense[0].children[0].columns, []);
 });
 
 test("převod starých dat: Údaj 1/2 se stanou sloupci", () => {
@@ -188,12 +233,42 @@ test("převod starých dat: Údaj 1/2 se stanou sloupci", () => {
     ], income: [] }] }] };
     const s = M.normalizeState(old);
     const b = M.getBudget(s, 2026, "SVAZ");
-    assert.deepEqual(b.columns.map(c => c.name), ["Termín", "Údaj 2", "Místo"]);
-    const [term, u2, place] = b.columns.map(c => c.id);
+    assert.deepEqual(b.expense[0].columns.map(c => c.name), ["Termín", "Údaj 2", "Místo"]);
+    const [term, u2] = b.expense[0].columns.map(c => c.id);
+    const place = b.expense[1].columns[2].id;
     const it = id => M.findItem(b, id).item;
     assert.deepEqual(it("p1").extra, { [term]: "červen", [u2]: "bez názvu" });
     assert.deepEqual(it("p2").extra, { [term]: "září" });
     assert.deepEqual(it("p3").extra, { [place]: "Praha" });
     assert.equal(b.expense[0].field1Label, undefined);
     assert.equal(it("p1").field1, undefined);
+});
+
+test("naplánované výdaje nesmí přesáhnout příjmy", () => {
+    const { b, c1, c2, i1, a, d } = fixture(); // příjmy 2000, výdaje 1800
+    assert.throws(() => M.addItem(b, c1.id, { name: "X", allocated: 201 }), /vyšší než příjmy/);
+    M.addItem(b, c1.id, { name: "X", allocated: 200 }); // přesně na hraně
+    assert.throws(() => M.updateItem(b, a.id, { allocated: 1001 }), /vyšší než příjmy/);
+    assert.equal(a.allocated, 1000, "nic se nezměnilo");
+    assert.throws(() => M.updateItem(b, d.id, { allocated: 1999 }), /vyšší než příjmy/);
+    assert.throws(() => M.deleteItem(b, d.id), /vyšší než příjmy/);
+    assert.throws(() => M.deleteChapter(b, i1.id), /poslední příjmovou|vyšší než příjmy/);
+    const i2 = M.addChapter(b, "income", null, { name: "Dary" });
+    const dar = M.addItem(b, i2.id, { name: "Dar", allocated: 100 });
+    M.addItem(b, c2.id, { name: "Y", allocated: 100 }); // výdaje 2100 = příjmy 2100
+    assert.throws(() => M.deleteChapter(b, i2.id), /vyšší než příjmy/);
+    assert.throws(() => M.moveItem(b, dar.id, c2.id), /vyšší než příjmy/); // z příjmů do výdajů
+    assert.throws(() => M.moveChapter(b, i2.id, { parentId: c1.id }), /vyšší než příjmy/);
+    M.updateItem(b, d.id, { allocated: 3000 }); // navýšení příjmů jde vždy
+    M.moveItem(b, dar.id, c2.id);
+    M.deleteItem(b, a.id); // snížení výdajů jde vždy
+});
+
+test("rozpočet, který pravidlo porušuje, jde postupně opravit", () => {
+    const { b, a, bb, d } = fixture();
+    a.allocated = 5000; // např. starší data: výdaje 5800 > příjmy 2000
+    M.updateItem(b, a.id, { allocated: 4000 }); // zlepšení projde, i když stále přes
+    M.updateItem(b, d.id, { allocated: 2500 });
+    assert.throws(() => M.updateItem(b, bb.id, { allocated: 301 }), /vyšší než příjmy/);
+    M.updateItem(b, a.id, { name: "Mzdy 2" }); // úprava bez změny částky
 });

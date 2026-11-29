@@ -26,7 +26,8 @@
     });
 
     const toChapter = r => ({
-        id: r.id, name: r.name,
+        id: r.id, name: r.name, columns: [],
+        amountOrder: M.isAmountOrder(r.amount_order) ? r.amount_order.slice() : M.AMOUNT_COLUMNS.slice(),
         items: [], children: [], version: r.version, updatedAt: r.updated_at, updatedBy: r.updated_by
     });
 
@@ -125,12 +126,18 @@
         isAdmin() { return !!(this.user && this.user.isAdmin); },
         canEdit(budget) {
             if (!budget) return false;
-            return this.isAdmin() || this.access[budget.id] === "edit";
+            const a = this.access[budget.id];
+            return this.isAdmin() || a === "edit" || a === "manage";
+        },
+        /** Přidávat, mazat a přehazovat sloupce smí admin nebo role s právem „úpravy + sloupce“. */
+        canManageColumns(budget) {
+            if (!budget) return false;
+            return this.isAdmin() || this.access[budget.id] === "manage";
         },
         roleLabel(budget) {
             if (this.isAdmin()) return "administrátor";
             const r = budget && this.access[budget.id];
-            return r === "edit" ? "úpravy" : r === "read" ? "jen čtení" : "bez přístupu";
+            return r === "manage" ? "úpravy + sloupce" : r === "edit" ? "úpravy" : r === "read" ? "jen čtení" : "bez přístupu";
         },
 
         // ---------------------------------------------------------------- načítání
@@ -158,7 +165,7 @@
                     this._q(this.client.from("chapters").select("*").in("budget_id", ids).order("position")),
                     this._q(this.client.from("items").select("*").in("budget_id", ids).order("position")),
                     this._q(this.client.rpc("my_budget_access", { p_year: year })),
-                    this._q(this.client.from("budget_columns").select("id, budget_id, name, type, position").in("budget_id", ids).order("position"))
+                    this._q(this.client.from("chapter_columns").select("id, chapter_id, budget_id, name, type, position").in("budget_id", ids).order("position"))
                 ]);
             }
             this.access = {};
@@ -166,8 +173,7 @@
 
             const byId = new Map();
             const built = budgets.map(b => ({
-                id: b.id, code: b.code, name: b.name, expense: [], income: [],
-                columns: columns.filter(c => c.budget_id === b.id).map(c => ({ id: c.id, name: c.name, type: c.type }))
+                id: b.id, code: b.code, name: b.name, expense: [], income: []
             }));
             const budgetById = new Map(built.map(b => [b.id, b]));
             chapters.forEach(r => byId.set(r.id, Object.assign(toChapter(r), { _row: r })));
@@ -178,6 +184,7 @@
                 else if (!r.parent_id) budgetById.get(r.budget_id)[r.kind === "income" ? "income" : "expense"].push(ch);
             });
             items.forEach(r => { const ch = byId.get(r.chapter_id); if (ch) ch.items.push(toItem(r)); });
+            (columns || []).forEach(c => { const ch = byId.get(c.chapter_id); if (ch) ch.columns.push({ id: c.id, name: c.name, type: c.type }); });
             byId.forEach(ch => { delete ch._row; });
 
             let y = M.getYear(this.state, year);
@@ -210,7 +217,7 @@
                 }, 400);
             };
             this.channel = this.client.channel("rozpocet-zmeny");
-            ["items", "chapters", "budgets", "budget_columns", "years", "roles", "role_permissions", "user_roles"].forEach(table => {
+            ["items", "chapters", "budgets", "chapter_columns", "years", "roles", "role_permissions", "user_roles"].forEach(table => {
                 this.channel.on("postgres_changes", { event: "*", schema: "public", table }, onChange);
             });
             this.channel.subscribe();
@@ -292,6 +299,14 @@
             await this._write(this.client.from("budgets").delete().eq("id", b.id));
         },
 
+        /**
+         * Ověří operaci nanečisto na kopii načteného rozpočtu (stejná pravidla jako model: čerpání,
+         * naplánováno ≤ příjmy, …), aby uživatel dostal hlášku hned. Rozhoduje ale databáze.
+         */
+        _dry(b, fn) {
+            if (b) fn(M.deepClone(b));
+        },
+
         // ---------------------------------------------------------------- kapitoly
         async addChapter(b, kind, parentId, data) {
             await this._rpc("add_chapter", {
@@ -304,6 +319,7 @@
             }));
         },
         async deleteChapter(b, id, version) {
+            this._dry(b, c => M.deleteChapter(c, id));
             await this._withConflict("chapter", id, () => this._rpc("delete_chapter", { p_chapter: id, p_version: version }));
         },
         async shiftChapter(b, id, delta) {
@@ -315,6 +331,7 @@
             });
         },
         async moveChapter(b, id, target) {
+            this._dry(b, c => M.moveChapter(c, id, target));
             await this._rpc("move_chapter", {
                 p_chapter: id, p_version: null, p_parent: target.parentId || null, p_kind: target.kind || null, p_index: null
             });
@@ -322,8 +339,7 @@
 
         // ---------------------------------------------------------------- položky
         async addItem(b, chapterId, data, position) {
-            const f = M.findChapter(b, chapterId);
-            M.checkSpent(f && f.kind, M.toNumber(data.allocated), M.toNumber(data.spent), data.name);
+            this._dry(b, c => M.addItem(c, chapterId, data));
             await this._rpc("add_item", {
                 p_chapter: chapterId, p_index: typeof position === "number" ? position : null, p_name: data.name,
                 p_allocated: M.toNumber(data.allocated), p_spent: M.toNumber(data.spent), p_note: data.note || "",
@@ -333,14 +349,14 @@
         async updateItem(b, id, data, version) {
             const allocated = M.toNumber(data.allocated), spent = M.toNumber(data.spent);
             if (isNaN(allocated) || isNaN(spent)) throw new Error("Neplatná částka.");
-            const f = M.findItem(b, id);
-            if (f) M.checkSpent(f.chapterInfo.kind, allocated, spent, data.name);
+            this._dry(b, c => { if (M.findItem(c, id)) M.updateItem(c, id, data); });
             await this._withConflict("item", id, () => this._rpc("update_item", {
                 p_item: id, p_version: version, p_name: data.name, p_allocated: allocated, p_spent: spent,
                 p_note: data.note || "", p_extra: data.extra || {}
             }));
         },
         async deleteItem(b, id, version) {
+            this._dry(b, c => { if (M.findItem(c, id)) M.deleteItem(c, id); });
             await this._withConflict("item", id, () => this._rpc("delete_item", { p_item: id, p_version: version }));
         },
         async shiftItem(b, id, delta) {
@@ -350,30 +366,40 @@
             await this._rpc("move_item", { p_item: id, p_version: null, p_target: f.chapter.id, p_index: target });
         },
         async moveItem(b, id, targetChapterId, position) {
+            this._dry(b, c => M.moveItem(c, id, targetChapterId));
             await this._rpc("move_item", {
                 p_item: id, p_version: null, p_target: targetChapterId, p_index: typeof position === "number" ? position : null
             });
         },
 
-        // ---------------------------------------------------------------- vlastní sloupce rozpočtu
-        async addColumn(b, data) {
-            const name = String(data.name || "").trim();
-            if (!name) throw new Error("Zadejte název sloupce.");
-            await this._rpc("add_column", { p_budget: b.id, p_name: name, p_type: data.type || "text" });
+        // ---------------------------------------------------------------- vlastní sloupce hlavních kapitol
+        async addColumn(b, chapterId, data, index) {
+            this._dry(b, c => M.addColumn(c, chapterId, data, index));
+            await this._rpc("add_column", {
+                p_chapter: chapterId, p_name: String(data.name || "").trim(), p_type: data.type || "text",
+                p_index: typeof index === "number" ? index : null
+            });
         },
         async updateColumn(b, id, data) {
-            const name = String(data.name || "").trim();
-            if (!name) throw new Error("Zadejte název sloupce.");
-            await this._rpc("update_column", { p_column: id, p_name: name, p_type: data.type || "text" });
+            this._dry(b, c => { if (M.findColumn(c, id)) M.updateColumn(c, id, data); });
+            await this._rpc("update_column", { p_column: id, p_name: String(data.name || "").trim(), p_type: data.type || "text" });
         },
         async deleteColumn(b, id) {
             await this._rpc("delete_column", { p_column: id });
         },
+        async moveColumn(b, id, index) {
+            await this._rpc("move_column", { p_column: id, p_index: index });
+        },
         async shiftColumn(b, id, delta) {
-            const i = b.columns.findIndex(c => c.id === id);
-            const target = i + delta;
-            if (i < 0 || target < 0 || target >= b.columns.length) return;
-            await this._rpc("move_column", { p_column: id, p_index: target });
+            const f = M.findColumn(b, id);
+            if (!f) return;
+            const target = f.index + delta;
+            if (target < 0 || target >= f.root.columns.length) return;
+            await this.moveColumn(b, id, target);
+        },
+        async setAmountOrder(b, chapterId, order) {
+            this._dry(b, c => M.setAmountOrder(c, chapterId, order));
+            await this._rpc("set_amount_order", { p_chapter: chapterId, p_order: order });
         },
 
         // ---------------------------------------------------------------- administrace: role a práva
@@ -416,7 +442,7 @@
         async deleteRole(id) {
             await this._adminWrite(this.client.from("roles").delete().eq("id", id));
         },
-        /** access: "read" | "edit" | "" (bez přístupu); budgetCode "*" = všechny rozpočty. */
+        /** access: "read" | "edit" | "manage" | "" (bez přístupu); budgetCode "*" = všechny rozpočty. */
         async setRolePermission(roleId, budgetCode, access) {
             if (!access) {
                 await this._adminWrite(this.client.from("role_permissions").delete().eq("role_id", roleId).eq("budget_code", budgetCode));

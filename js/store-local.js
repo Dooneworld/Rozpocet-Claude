@@ -61,6 +61,7 @@
         // ---------------------------------------------------------------- oprávnění (lokálně vše)
         isAdmin() { return true; },
         canEdit() { return true; },
+        canManageColumns() { return true; },
         roleLabel() { return "vše (data v prohlížeči)"; },
 
         get canUndo() { return this.undoStack.length > 0; },
@@ -161,8 +162,8 @@
         },
 
         // ---------------------------------------------------------------- vlastní sloupce
-        async addColumn(b, data) {
-            this._mutate("Přidán sloupec „" + data.name + "“", () => M.addColumn(b, data));
+        async addColumn(b, chapterId, data, index) {
+            this._mutate("Přidán sloupec „" + data.name + "“", () => M.addColumn(b, chapterId, data, index));
         },
         async updateColumn(b, id, data) {
             this._mutate("Upraven sloupec „" + data.name + "“", () => M.updateColumn(b, id, data));
@@ -170,8 +171,14 @@
         async deleteColumn(b, id) {
             this._mutate("Smazán sloupec", () => M.deleteColumn(b, id));
         },
+        async moveColumn(b, id, index) {
+            this._mutate("Sloupec přesunut", () => M.moveColumn(b, id, index));
+        },
         async shiftColumn(b, id, delta) {
             this._mutate("Sloupec posunut", () => M.shiftColumn(b, id, delta));
+        },
+        async setAmountOrder(b, chapterId, order) {
+            this._mutate("Změněno pořadí sloupců", () => M.setAmountOrder(b, chapterId, order));
         },
 
         // ---------------------------------------------------------------- záloha

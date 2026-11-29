@@ -31,6 +31,9 @@ Odhadovaný čas: 30–45 minut.
 4. Vlevo **SQL Editor** → **New query** → vložte **celý** obsah souboru
    [`supabase/migrations/001_schema.sql`](../supabase/migrations/001_schema.sql) → **Run**.
    Má skončit hláškou *Success. No rows returned*.
+5. Stejně spusťte postupně **všechny další soubory** ze složky
+   [`supabase/migrations`](../supabase/migrations) podle čísla (`002_…`, `003_…`). Každý stačí spustit
+   jednou; když přibude nový soubor (po sloučení změny do `main`), spusťte jen ten nový.
 
 ## 2. Supabase: přihlašování
 
@@ -104,6 +107,8 @@ Supabase).
      - **nic**: rozpočet vůbec nevidí,
      - **čtení**: vidí rozpočet, nic nemění,
      - **úpravy**: přidává, upravuje, přesouvá a maže kapitoly a položky.
+     - **úpravy + sloupce**: navíc přidává, přejmenovává, maže a přehazuje sloupce kapitol
+       (administrátor smí vždy).
 
      Sloupec **Všechny** platí pro všechny rozpočty, i ty založené později. Práva se vážou na kód
      rozpočtu (např. REPRE), takže platí ve všech letech a po založení nového roku se nic nenastavuje.
