@@ -9,6 +9,12 @@
     const STORAGE_KEY = "rozpocet-csmp:data:v1";
     const UI_KEY = "rozpocet-csmp:ui:v1";
     const META_KEY = "rozpocet-csmp:meta:v1";
+    const SETTINGS_KEY = "rozpocet-csmp:settings:v1";
+    const THEMES = [
+        { value: "system", label: "Podle systému", hint: "Řídí se nastavením telefonu nebo počítače." },
+        { value: "light", label: "Světlý" },
+        { value: "dark", label: "Tmavý" }
+    ];
     const UNDO_LIMIT = 30;
 
     const $ = id => document.getElementById(id);
@@ -18,7 +24,8 @@
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
     let state;
-    let ui = { year: null, budget: null, collapsed: {}, search: "" };
+    let ui = { year: null, budget: null, view: "budget", collapsed: {}, search: "" };
+    let settings = { theme: "system" };
     let meta = { lastExport: null, changesSinceExport: 0 };
     const undoStack = [];
     let storageOk = true;
@@ -129,6 +136,16 @@
     function render() {
         renderYears();
         renderTabs();
+        const inSettings = ui.view === "settings";
+        $("settingsView").hidden = !inSettings;
+        if (inSettings) {
+            document.querySelectorAll(".kind-section, .summary, .toolbar").forEach(el => { el.hidden = true; });
+            $("emptyState").hidden = true;
+            renderSettings();
+            $("undoBtn").disabled = undoStack.length === 0;
+            renderBackupInfo();
+            return;
+        }
         const b = currentBudget();
         const has = !!b;
         document.querySelectorAll(".kind-section, .summary, .toolbar").forEach(el => { el.hidden = !has; });
@@ -155,10 +172,13 @@
 
     function renderTabs() {
         const y = currentYear();
+        const inSettings = ui.view === "settings";
         const tabs = y ? y.budgets.map(b =>
-            `<button type="button" role="tab" class="tab${b.code === ui.budget ? " active" : ""}" aria-selected="${b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}">
+            `<button type="button" role="tab" class="tab${!inSettings && b.code === ui.budget ? " active" : ""}" aria-selected="${!inSettings && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}">
                 <span class="tab-code">${esc(b.code)}</span><span class="tab-name">${esc(b.name)}</span></button>`).join("") : "";
-        $("budgetTabs").innerHTML = tabs + (y ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "");
+        $("budgetTabs").innerHTML = tabs + (y ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
+            + `<button type="button" role="tab" class="tab tab-settings${inSettings ? " active" : ""}" aria-selected="${inSettings}" data-action="open-settings" aria-label="Nastavení" title="Nastavení">
+                <span class="tab-code">⚙<span class="tab-settings-label"> Nastavení</span></span><span class="tab-name">vzhled</span></button>`;
     }
 
     function ratioBar(spent, allocated, compact) {
@@ -276,6 +296,28 @@
                 <span class="c-amt num${rem < 0 ? " neg" : ""}" data-label="Zbývá">${money(rem)}</span>
                 <button type="button" class="icon-btn more" data-action="item-menu" data-id="${esc(it.id)}" aria-label="Akce položky ${esc(number)}">⋯</button>
             </div>`;
+    }
+
+    function renderSettings() {
+        $("settingsView").innerHTML = `
+            <h2>Nastavení</h2>
+            <div class="card settings-card">
+                <fieldset class="settings-group">
+                    <legend>Režim zobrazení</legend>
+                    ${THEMES.map(t => `
+                    <label class="radio">
+                        <input type="radio" name="theme" value="${t.value}"${settings.theme === t.value ? " checked" : ""}>
+                        <span><b>${esc(t.label)}</b>${t.hint ? `<small>${esc(t.hint)}</small>` : ""}</span>
+                    </label>`).join("")}
+                </fieldset>
+            </div>
+            <p class="muted">Nastavení platí pro tento prohlížeč.</p>`;
+    }
+
+    function applyTheme() {
+        const root = document.documentElement;
+        if (settings.theme === "light" || settings.theme === "dark") root.setAttribute("data-theme", settings.theme);
+        else root.removeAttribute("data-theme");
     }
 
     function renderBackupInfo() {
@@ -433,7 +475,7 @@
         const f = M.findItem(b, itemId);
         if (!f) return;
         const num = M.itemNumber(f.chapterInfo, f.chapter, f.index);
-        const choice = await actionSheet((num === "•" ? "" : num + " ") + (f.item.name || "Položka"), [
+        const choice = await actionSheet((num + " ") + (f.item.name || "Položka"), [
             { label: "Upravit", value: "edit" },
             { label: "Posunout nahoru", value: "up", disabled: f.index === 0 },
             { label: "Posunout dolů", value: "down", disabled: f.index === f.chapter.items.length - 1 },
@@ -760,7 +802,8 @@
         const id = el.getAttribute("data-id");
         try {
             switch (action) {
-                case "select-budget": ui.budget = el.getAttribute("data-code"); saveUi(); render(); window.scrollTo({ top: 0 }); break;
+                case "select-budget": ui.budget = el.getAttribute("data-code"); ui.view = "budget"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
+                case "open-settings": ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
                 case "add-budget": addBudgetDialog(); break;
                 case "add-year": addYearDialog(); break;
                 case "add-root": addChapterDialog(el.getAttribute("data-kind"), null); break;
@@ -792,6 +835,9 @@
         state = loadState();
         const savedUi = readJson(UI_KEY);
         if (savedUi) ui = Object.assign(ui, savedUi, { search: "" });
+        const savedSettings = readJson(SETTINGS_KEY);
+        if (savedSettings && THEMES.some(t => t.value === savedSettings.theme)) settings = Object.assign(settings, savedSettings);
+        applyTheme();
         const savedMeta = readJson(META_KEY);
         if (savedMeta) meta = Object.assign(meta, savedMeta);
         if (storageOk && !readJson(STORAGE_KEY)) persist(); // první spuštění: uložit ukázková data
@@ -802,10 +848,18 @@
         $("yearSelect").addEventListener("change", e => {
             if (e.target.value === "__new") { addYearDialog(); return; }
             ui.year = Number(e.target.value);
+            ui.view = "budget";
             ensureSelection();
             render();
         });
         $("menuBtn").addEventListener("click", manageDialog);
+        $("settingsView").addEventListener("change", e => {
+            if (e.target.name === "theme") {
+                settings.theme = e.target.value;
+                writeJson(SETTINGS_KEY, settings);
+                applyTheme();
+            }
+        });
         $("undoBtn").addEventListener("click", undo);
         $("expandAllBtn").addEventListener("click", () => setAllCollapsed(false));
         $("collapseAllBtn").addEventListener("click", () => setAllCollapsed(true));

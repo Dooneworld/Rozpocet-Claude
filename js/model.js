@@ -2,10 +2,10 @@
  * Rozpočet ČSMP – datový model a čistá logika (bez DOM).
  *
  * Model: Rok → Rozpočet → Kapitola (libovolně vnořená) → Položka.
- * Kořenové kapitoly jsou dvou druhů: výdajové (čísla 1, 2, …) a příjmové (I1, I2, …).
- * Podkapitoly se číslují hierarchicky (1.1, 1.2.3). Položky kořenové kapitoly
- * bez podkapitol mají číslo N.M jako v původní tabulce; v kapitolách s podkapitolami
- * a v podkapitolách se položky značí „•“ (rozhodnutí Q1 z Budget-CSMP).
+ * Kořenové kapitoly jsou dvou druhů: výdajové a příjmové; každý druh se čísluje samostatně od 1.
+ * Uvnitř kapitoly jsou nejdřív přímé položky, pak podkapitoly, a sdílejí jedno pořadí:
+ * kapitola 1 se dvěma položkami a jednou podkapitolou má položky 1.1, 1.2 a podkapitolu 1.3
+ * (její položky 1.3.1, …). Každá položka i kapitola tak má jednoznačné číslo.
  *
  * Soubor funguje v prohlížeči (globální objekt BudgetModel) i v Node (module.exports).
  */
@@ -98,10 +98,10 @@
      */
     function walkChapters(budget, cb) {
         [KIND.EXPENSE, KIND.INCOME].forEach(kind => {
-            const prefix = kind === KIND.INCOME ? "I" : "";
             const visit = (list, parent, depth, parentNumber) => {
+                const offset = parent ? parent.items.length : 0; // podkapitoly následují za přímými položkami
                 list.forEach((ch, index) => {
-                    const number = depth === 1 ? prefix + (index + 1) : parentNumber + "." + (index + 1);
+                    const number = depth === 1 ? String(index + 1) : parentNumber + "." + (offset + index + 1);
                     cb(ch, { kind, depth, parent, siblings: list, index, number });
                     visit(ch.children, ch, depth + 1, number);
                 });
@@ -130,12 +130,9 @@
         return found;
     }
 
-    /** Číslo položky podle pravidel popsaných v hlavičce souboru. */
+    /** Číslo položky: číslo kapitoly + pořadí položky (přímé položky jsou před podkapitolami). */
     function itemNumber(chapterInfo, chapter, index) {
-        if (chapterInfo.depth === 1 && chapter.children.length === 0) {
-            return chapterInfo.number + "." + (index + 1);
-        }
-        return "•";
+        return chapterInfo.number + "." + (index + 1);
     }
 
     function isInSubtree(rootChapter, chapterId) {

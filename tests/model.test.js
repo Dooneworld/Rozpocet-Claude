@@ -36,21 +36,24 @@ test("číslování kapitol a položek odpovídá původní tabulce", () => {
     const { b, c1, i1, a, bb, d } = fixture();
     const f = M.findChapter(b, c1.id);
     assert.equal(f.number, "1");
-    assert.equal(M.findChapter(b, i1.id).number, "I1");
+    assert.equal(M.findChapter(b, i1.id).number, "1"); // příjmy bez předpony „I“, vlastní řada
     const fa = M.findItem(b, a.id), fb = M.findItem(b, bb.id), fd = M.findItem(b, d.id);
     assert.equal(M.itemNumber(fa.chapterInfo, fa.chapter, fa.index), "1.1");
     assert.equal(M.itemNumber(fb.chapterInfo, fb.chapter, fb.index), "1.2");
-    assert.equal(M.itemNumber(fd.chapterInfo, fd.chapter, fd.index), "I1.1");
+    assert.equal(M.itemNumber(fd.chapterInfo, fd.chapter, fd.index), "1.1");
 });
 
-test("podkapitoly: hierarchická čísla, položky se značkou •", () => {
-    const { b, c1, a } = fixture();
+test("podkapitoly: položky i podkapitoly sdílejí pořadí, všechno je číslované", () => {
+    const { b, c1, a, bb } = fixture();
     const sub = M.addChapter(b, null, c1.id, { name: "Mzdy hrubé" });
     const x = M.addItem(b, sub.id, { name: "Trenér", allocated: 50 });
-    assert.equal(M.findChapter(b, sub.id).number, "1.1");
-    const fx = M.findItem(b, x.id), fa = M.findItem(b, a.id);
-    assert.equal(M.itemNumber(fx.chapterInfo, fx.chapter, fx.index), "•");
-    assert.equal(M.itemNumber(fa.chapterInfo, fa.chapter, fa.index), "•");
+    const sub2 = M.addChapter(b, null, sub.id, { name: "Hlubší" });
+    assert.equal(M.findChapter(b, sub.id).number, "1.3"); // za položkami 1.1 a 1.2
+    assert.equal(M.findChapter(b, sub2.id).number, "1.3.2"); // za položkou 1.3.1
+    const num = id => { const f = M.findItem(b, id); return M.itemNumber(f.chapterInfo, f.chapter, f.index); };
+    assert.equal(num(a.id), "1.1");
+    assert.equal(num(bb.id), "1.2");
+    assert.equal(num(x.id), "1.3.1");
     // součet kapitoly = přímé položky + podkapitoly
     assert.equal(M.chapterTotals(c1).allocated, 1350);
 });
@@ -87,7 +90,7 @@ test("přesun kapitoly mění úroveň, do vlastního podstromu zakázán", () =
     assert.throws(() => M.moveChapter(b, c1.id, { parentId: sub.id }), /vlastního podstromu/);
     assert.throws(() => M.moveChapter(b, c1.id, { parentId: c1.id }), /vlastního podstromu/);
     M.moveChapter(b, c2.id, { parentId: c1.id });
-    assert.equal(M.findChapter(b, c2.id).number, "1.2");
+    assert.equal(M.findChapter(b, c2.id).number, "1.4"); // 2 položky + podkapitola „Pod“
     M.moveChapter(b, sub.id, { parentId: null, kind: "expense" });
     assert.equal(M.findChapter(b, sub.id).number, "2");
     const targets = M.chapterMoveTargets(b, c1.id).map(t => t.parentId);
