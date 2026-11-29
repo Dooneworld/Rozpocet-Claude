@@ -1,0 +1,28 @@
+-- Minimální napodobení prostředí Supabase pro lokální test schématu v čistém PostgreSQL.
+-- (Na skutečném Supabase tohle všechno už existuje – tento soubor tam NESPOUŠTĚJTE.)
+do $$ begin
+    if not exists (select 1 from pg_roles where rolname = 'anon') then create role anon nologin; end if;
+    if not exists (select 1 from pg_roles where rolname = 'authenticated') then create role authenticated nologin; end if;
+end $$;
+create schema auth;
+create table auth.users (id uuid primary key default gen_random_uuid(), email text);
+create function auth.uid() returns uuid language sql stable as $$
+    select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
+$$;
+grant usage on schema auth to anon, authenticated;
+grant execute on function auth.uid() to anon, authenticated;
+grant usage on schema public to anon, authenticated;
+alter default privileges in schema public grant all on tables to anon, authenticated;
+create publication supabase_realtime;
+
+-- pomocná funkce testů: očekává chybu s daným SQLSTATE
+create function public.expect_error(p_sql text, p_code text) returns void language plpgsql as $$
+begin
+    execute p_sql;
+    raise exception 'Očekávána chyba % u: %', p_code, p_sql;
+exception when others then
+    if sqlstate <> p_code then
+        raise exception 'Čekal jsem %, přišlo % (%) u: %', p_code, sqlstate, sqlerrm, p_sql;
+    end if;
+end $$;
+grant execute on function public.expect_error(text, text) to anon, authenticated;

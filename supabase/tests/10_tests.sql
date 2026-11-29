@@ -1,0 +1,282 @@
+-- Testy schématu, oprávnění a kontroly souběžných úprav. Spouští run.sh.
+\set QUIET on
+
+-- uživatelé
+insert into auth.users (id, email) values
+    ('00000000-0000-0000-0000-00000000000a', 'admin@example.org'),
+    ('00000000-0000-0000-0000-00000000000b', 'spravce@example.org'),
+    ('00000000-0000-0000-0000-00000000000c', 'ctenar@example.org'),
+    ('00000000-0000-0000-0000-00000000000d', 'cizi@example.org'),
+    ('00000000-0000-0000-0000-00000000000e', 'trener@example.org');
+do $$ begin assert (select count(*) from app_users) = 5, 'trigger má založit app_users'; end $$;
+do $$ begin assert not exists (select 1 from user_roles), 'nikdo nesmí mít roli automaticky'; end $$;
+do $$ begin assert (select count(*) from roles) = 4 and (select count(*) from roles where is_admin) = 1, 'výchozí role'; end $$;
+-- první administrátor (návod: SQL Editor)
+insert into user_roles (user_id, role_id)
+    select u.user_id, r.id from app_users u, roles r where u.email = 'admin@example.org' and r.name = 'Administrátor';
+
+-- ---------------------------------------------------------------- admin
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select create_year(2026);
+do $$ begin assert is_admin(), 'admin podle role'; end $$;
+insert into budgets (year, code, name) values (2026, 'SVAZ', 'Svaz'), (2026, 'REPRE', 'Reprezentace'), (2026, 'MLADEZ', 'Mládež');
+select expect_error($q$ insert into budgets (year, code, name) values (2026, 'bad code', 'x') $q$, '23514');
+-- vlastní role a práva
+insert into roles (name, position) values ('Správce svazu', 4), ('Čtenář svazu', 5);
+select expect_error($q$ insert into roles (name) values (' správce SVAZU ') $q$, '23505'); -- název bez ohledu na velikost
+insert into role_permissions (role_id, budget_code, access)
+    select id, 'SVAZ', 'edit' from roles where name = 'Správce svazu'
+    union all select id, 'SVAZ', 'read' from roles where name = 'Čtenář svazu';
+select expect_error($q$ insert into role_permissions (role_id, budget_code, access) select id, 'svaz', 'read' from roles limit 1 $q$, '23514');
+select expect_error($q$ insert into role_permissions (role_id, budget_code, access) select id, 'X', 'write' from roles limit 1 $q$, '23514');
+select set_user_roles('00000000-0000-0000-0000-00000000000b', array(select id from roles where name = 'Správce svazu'));
+select set_user_roles('00000000-0000-0000-0000-00000000000c', array(select id from roles where name = 'Čtenář svazu'));
+-- trenér: Repre trenér (REPRE úpravy) + Čtenář svazu (SVAZ čtení)
+select set_user_roles('00000000-0000-0000-0000-00000000000e', array(select id from roles where name in ('Repre trenér', 'Čtenář svazu')));
+do $$ begin assert (select count(*) from user_roles where user_id = '00000000-0000-0000-0000-00000000000e') = 2; end $$;
+-- set_user_roles nastaví přesný seznam (odebere chybějící)
+select set_user_roles('00000000-0000-0000-0000-00000000000d', array(select id from roles where name = 'Člen VV'));
+select set_user_roles('00000000-0000-0000-0000-00000000000d', '{}');
+do $$ begin assert not exists (select 1 from user_roles where user_id = '00000000-0000-0000-0000-00000000000d'); end $$;
+-- poslední administrátor nesmí přijít o roli (kontrola na konci transakce)
+do $$ begin
+    set constraints all immediate;
+    perform expect_error($q$ select set_user_roles('00000000-0000-0000-0000-00000000000a', '{}') $q$, 'RB400');
+    perform expect_error($q$ update roles set is_admin = false where is_admin $q$, 'RB400');
+    perform expect_error($q$ delete from roles where is_admin $q$, 'RB400');
+end $$;
+reset role;
+do $$ begin
+    set constraints all immediate;
+    perform expect_error($q$ delete from auth.users where email = 'admin@example.org' $q$, 'RB400'); -- smazání účtu v Supabase
+end $$;
+set role authenticated;
+do $$ begin assert is_admin(), 'admin zůstal'; end $$;
+-- druhý administrátor: pak lze prvnímu roli odebrat
+select set_user_roles('00000000-0000-0000-0000-00000000000d', array(select id from roles where is_admin));
+reset role;
+delete from user_roles where user_id = '00000000-0000-0000-0000-00000000000a';
+do $$ begin assert (select count(*) from user_roles ur join roles r on r.id = ur.role_id where r.is_admin) = 1; end $$;
+insert into user_roles (user_id, role_id) select '00000000-0000-0000-0000-00000000000a', id from roles where is_admin;
+select set_user_roles('00000000-0000-0000-0000-00000000000d', '{}');
+set role authenticated;
+-- odebrání role bez admin práv kontrolu nespouští
+delete from roles where name = 'Manažer';
+do $$ begin assert not exists (select 1 from roles where name = 'Manažer'); end $$;
+
+-- ---------------------------------------------------------------- správce SVAZ
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+do $$ begin assert (select count(*) from budgets) = 1, 'správce vidí jen svůj rozpočet'; end $$;
+do $$ begin assert not is_admin(); end $$;
+do $$ begin assert (select array_agg(access) from my_budget_access(2026)) = array['edit'], 'my_budget_access'; end $$;
+select expect_error($q$ insert into budgets (year, code, name) values (2026, 'X', 'x') $q$, '42501');
+-- správce nesmí měnit role ani práva
+select expect_error($q$ insert into roles (name) values ('Hacker') $q$, '42501');
+select expect_error($q$ insert into role_permissions (role_id, budget_code, access) select id, '*', 'edit' from roles where name = 'Správce svazu' $q$, '42501');
+select expect_error($q$ insert into user_roles (user_id, role_id) select '00000000-0000-0000-0000-00000000000b', id from roles where is_admin $q$, '42501');
+select expect_error($q$ select set_user_roles('00000000-0000-0000-0000-00000000000b', array(select id from roles)) $q$, '42501');
+update role_permissions set access = 'edit';
+update roles set is_admin = true;
+do $$ begin
+    assert not exists (select 1 from roles where is_admin and name <> 'Administrátor'), 'RLS brání změně rolí';
+    assert (select count(*) from role_permissions) = 1, 'vidí jen práva své role';
+    assert (select count(*) from user_roles) = 1, 'vidí jen své role';
+end $$;
+do $$
+declare
+    b uuid := (select id from budgets where code = 'SVAZ');
+    c1 uuid; c2 uuid; sub uuid; inc uuid; i1 uuid; i2 uuid; i3 uuid; v int; v2 int;
+begin
+    c1 := (add_chapter(b, 'expense', null, 'Zaměstnanci')).id;
+    c2 := (add_chapter(b, 'expense', null, 'Služby')).id;
+    inc := (add_chapter(b, 'income', null, 'Dotace')).id;
+    i1 := (add_item(c1, null, 'Mzdy', 1000, 400)).id;
+    i2 := (add_item(c1, null, 'Odvody', 300, 100)).id;
+    i3 := (add_item(c1, 0, 'Nová první', 1, 0)).id;
+    assert (select array_agg(name order by position) from items where chapter_id = c1) = array['Nová první', 'Mzdy', 'Odvody'],
+        'vložení na pozici 0';
+    assert (select position from chapters where id = inc) = 0, 'příjmy mají vlastní pořadí';
+
+    -- úprava s verzí
+    v := (select version from items where id = i1);
+    perform update_item(i1, v, 'Mzdy hrubé', 1200, 500, 'pozn', '{}');
+    assert (select version from items where id = i1) = v + 1, 'verze se zvýší';
+    assert (select updated_by from items where id = i1) = '00000000-0000-0000-0000-00000000000b', 'autor změny';
+    -- druhý uživatel se starou verzí → konflikt
+    perform expect_error(format('select update_item(%L, %s, %L, 1, 1, %L, %L)', i1, v, 'Přepis', '', '{}'), 'RB409');
+    perform expect_error(format('select delete_item(%L, %s)', i1, v), 'RB409');
+    assert (select name from items where id = i1) = 'Mzdy hrubé', 'konflikt nic nezměnil';
+
+    -- přeřazení nemění verzi
+    v := (select version from items where id = i2);
+    perform move_item(i3, null, c1, 2);
+    assert (select array_agg(name order by position) from items where chapter_id = c1) = array['Mzdy hrubé', 'Odvody', 'Nová první'],
+        'posun dolů';
+    assert (select version from items where id = i2) = v, 'přečíslování nemění verzi sousedů';
+    -- přesun do jiné kapitoly (verze se zvýší, mění se chapter_id)
+    v := (select version from items where id = i3);
+    perform move_item(i3, v, c2, 0);
+    assert (select chapter_id from items where id = i3) = c2;
+    assert (select array_agg(position order by position) from items where chapter_id = c1) = array[0, 1], 'zdroj přečíslován';
+    perform expect_error(format('select move_item(%L, %s, %L, 0)', i3, v, c1), 'RB409');
+
+    -- podkapitoly a přesuny kapitol
+    sub := (add_chapter(b, null, c1, 'Mzdy podrobně')).id;
+    assert (select kind from chapters where id = sub) = 'expense', 'podkapitola dědí druh';
+    perform expect_error(format('select move_chapter(%L, null, %L, null, null)', c1, sub), 'RB400');
+    perform expect_error(format('select move_chapter(%L, null, %L, null, null)', c1, c1), 'RB400');
+    perform move_chapter(c2, null, c1, null, null);
+    assert (select parent_id from chapters where id = c2) = c1;
+    -- c1 je teď jediná kořenová výdajová → nelze smazat ani přesunout do příjmů
+    perform expect_error(format('select delete_chapter(%L, %s)', c1, (select version from chapters where id = c1)), 'RB400');
+    perform expect_error(format('select move_chapter(%L, null, null, %L, null)', c1, 'income'), 'RB400');
+    perform expect_error(format('select delete_chapter(%L, %s)', inc, (select version from chapters where id = inc)), 'RB400');
+    -- c2 zpět na hlavní úroveň do příjmů: druh se změní i u podstromu
+    perform add_chapter(b, null, c2, 'Pod službami');
+    perform move_chapter(c2, null, null, 'income', 0);
+    assert (select count(*) from chapters where kind = 'income') = 3, 'druh převzal podstrom';
+    assert (select position from chapters where id = inc) = 1, 'Dotace posunuty za vloženou';
+    -- smazání kapitoly smaže podstrom i položky
+    v2 := (select count(*) from items);
+    perform delete_chapter(c2, (select version from chapters where id = c2));
+    assert (select count(*) from chapters where id = c2 or parent_id = c2) = 0;
+    assert (select count(*) from items) = v2 - 1, 'položka v podstromu smazána';
+    -- úprava kapitoly s konfliktem
+    v := (select version from chapters where id = c1);
+    perform update_chapter(c1, v, 'Lidé');
+    perform expect_error(format('select update_chapter(%L, %s, %L)', c1, v, 'x'), 'RB409');
+end $$;
+
+-- ---------------------------------------------------------------- vyčerpáno ≤ naplánováno a vlastní sloupce
+do $$
+declare
+    b uuid := (select id from budgets where code = 'SVAZ');
+    c1 uuid := (select id from chapters where name = 'Lidé');
+    inc uuid := (select id from chapters where name = 'Dotace');
+    it uuid; ii uuid; k1 uuid; k2 uuid; k3 uuid; v int; e jsonb;
+begin
+    perform expect_error(format('select add_item(%L, null, %L, 100, 101)', c1, 'Přečerpáno'), 'RB400');
+    it := (add_item(c1, null, 'Hrana', 100, 100)).id; -- rovno je v pořádku
+    v := (select version from items where id = it);
+    perform expect_error(format('select update_item(%L, %s, %L, 50, 100, %L, %L)', it, v, 'Hrana', '', '{}'), 'RB400');
+    -- příjmy: přijato nad plán smí
+    ii := (add_item(inc, null, 'Dar', 0, 500)).id;
+    perform expect_error(format('select move_item(%L, null, %L, null)', ii, c1), 'RB400');
+    assert (select chapter_id from items where id = ii) = inc, 'přesun se neprovedl';
+    -- přímý zápis obejitím funkcí taky neprojde
+    perform expect_error(format('update items set spent = 101 where id = %L', it), 'RB400');
+
+    k1 := (add_column(b, 'Smlouva')).id;
+    k2 := (add_column(b, 'Počet osob', 'number')).id;
+    k3 := (add_column(b, 'Smazat')).id;
+    perform expect_error(format('select add_column(%L, %L)', b, ' smlouva '), '23505');
+    perform expect_error(format('select add_column(%L, %L, %L)', b, 'X', 'date'), '23514');
+    v := (select version from items where id = it);
+    perform update_item(it, v, 'Hrana', 100, 100, '',
+        jsonb_build_object(k1::text, 'S-1', k2::text, 3, k3::text, 'x', gen_random_uuid()::text, 'cizí', 'neni-sloupec', 'y'));
+    e := (select extra from items where id = it);
+    assert e = jsonb_build_object(k1::text, 'S-1', k2::text, '3', k3::text, 'x'), 'jen existující sloupce, jako text: ' || e::text;
+    perform move_column(k3, 0);
+    assert (select array_agg(name order by position) from budget_columns where budget_id = b) = array['Smazat', 'Smlouva', 'Počet osob'];
+    perform delete_column(k3);
+    assert (select extra from items where id = it) = jsonb_build_object(k1::text, 'S-1', k2::text, '3'), 'hodnoty smazaného sloupce odstraněny';
+    assert (select array_agg(position order by position) from budget_columns where budget_id = b) = array[0, 1];
+    perform update_column(k1, 'Číslo smlouvy', 'text');
+end $$;
+
+-- ---------------------------------------------------------------- čtenář SVAZ
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+do $$
+declare c uuid := (select id from chapters limit 1);
+begin
+    assert (select count(*) from items) > 0, 'čtenář vidí položky';
+    perform expect_error(format('select add_item(%L, null, %L)', c, 'x'), '42501');
+    perform expect_error(format('select update_item(%L, 1, %L, 0, 0, %L, %L)', (select id from items limit 1), 'x', '', '{}'), '42501');
+    perform expect_error(format('select add_column(%L, %L)', (select budget_id from chapters limit 1), 'x'), '42501');
+    assert (select count(*) from budget_columns) = 2, 'čtenář vidí sloupce';
+    perform expect_error(format('select add_chapter(%L, %L, null, %L)', (select budget_id from chapters limit 1), 'expense', 'x'), '42501');
+    perform expect_error('select create_year(2030)', '42501');
+end $$;
+-- přímý zápis obejitím funkcí zablokuje RLS
+update items set spent = 999999;
+do $$ begin assert not exists (select 1 from items where spent = 999999), 'RLS brání přímému zápisu'; end $$;
+select expect_error($q$ insert into items (budget_id, chapter_id, name) select budget_id, id, 'x' from chapters limit 1 $q$, '42501');
+
+-- ---------------------------------------------------------------- cizí uživatel
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000d', false);
+do $$ begin
+    assert (select count(*) from budgets) = 0, 'cizí nevidí rozpočty';
+    assert (select count(*) from items) = 0, 'cizí nevidí položky';
+    assert (select count(*) from app_users) = 1, 'vidí jen sebe';
+    assert (select count(*) from user_roles) = 0;
+    assert (select count(*) from role_permissions) = 0;
+    assert not exists (select 1 from my_budget_access(2026));
+end $$;
+
+-- ---------------------------------------------------------------- více rolí: platí nejvyšší právo
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
+do $$
+declare s uuid := (select id from budgets where code = 'SVAZ'); r uuid := (select id from budgets where code = 'REPRE');
+begin
+    assert (select count(*) from budgets) = 2, 'trenér vidí REPRE a SVAZ, ne MLADEZ';
+    assert budget_access(r) = 'edit' and budget_access(s) = 'read';
+    perform add_chapter(r, 'expense', null, 'Soustředění');
+    perform expect_error(format('select add_chapter(%L, %L, null, %L)', s, 'expense', 'x'), '42501');
+end $$;
+-- admin přidá Čtenáři svazu úpravy všech rozpočtů ('*') → trenér upravuje i SVAZ a vidí MLADEZ
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+insert into role_permissions (role_id, budget_code, access) select id, '*', 'edit' from roles where name = 'Čtenář svazu';
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
+do $$ begin
+    assert (select count(*) from budgets) = 3;
+    assert budget_access((select id from budgets where code = 'SVAZ')) = 'edit', 'max(read, edit) = edit';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+delete from role_permissions where budget_code = '*' and role_id = (select id from roles where name = 'Čtenář svazu');
+-- smazání role odebere práva jejím uživatelům
+delete from roles where name = 'Repre trenér';
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
+do $$ begin assert (select array_agg(code) from budgets) = array['SVAZ'], 'po smazání role zůstane jen SVAZ'; end $$;
+
+-- ---------------------------------------------------------------- nepřihlášený
+reset role;
+grant execute on function expect_error(text, text) to anon; -- migrace ji odebrala
+set role anon;
+select set_config('request.jwt.claim.sub', '', false);
+select expect_error('select * from items', '42501');
+select expect_error('select add_item(null, null, null)', '42501');
+
+-- ---------------------------------------------------------------- kopie roku
+reset role;
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select create_year(2027, 2026, false);
+do $$
+declare b26 uuid := (select id from budgets where year = 2026 and code = 'SVAZ');
+        b27 uuid := (select id from budgets where year = 2027 and code = 'SVAZ');
+begin
+    assert b27 is not null and b27 <> b26;
+    assert (select count(*) from chapters where budget_id = b27) = (select count(*) from chapters where budget_id = b26);
+    assert (select count(*) from items where budget_id = b27) = (select count(*) from items where budget_id = b26);
+    assert (select count(*) from chapters c27 where c27.budget_id = b27 and c27.parent_id is not null)
+         = (select count(*) from chapters c26 where c26.budget_id = b26 and c26.parent_id is not null), 'hierarchie zachována';
+    assert not exists (select 1 from chapters c join chapters p on p.id = c.parent_id where c.budget_id = b27 and p.budget_id <> b27),
+        'rodiče ukazují do nového roku';
+    assert (select sum(spent) from items where budget_id = b27) = 0, 'čerpání vynulováno';
+    assert (select sum(allocated) from items where budget_id = b27) = (select sum(allocated) from items where budget_id = b26);
+    assert (select array_agg(name order by position) from budget_columns where budget_id = b27) = array['Číslo smlouvy', 'Počet osob'], 'sloupce zkopírovány';
+    assert (select extra from items where budget_id = b27 and name = 'Hrana')
+         = jsonb_build_object((select id from budget_columns where budget_id = b27 and name = 'Číslo smlouvy')::text, 'S-1',
+                              (select id from budget_columns where budget_id = b27 and name = 'Počet osob')::text, '3'), 'hodnoty na nové sloupce';
+end $$;
+select expect_error('select create_year(2027)', 'RB400');
+-- práva podle kódu platí i v novém roce
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+do $$ begin assert (select array_agg(year order by year) from budgets) = array[2026, 2027], 'správce vidí SVAZ v obou letech'; end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select create_year(2028, 2026, true);
+do $$ begin assert (select sum(allocated) from items i join budgets b on b.id = i.budget_id where b.year = 2028) = 0; end $$;
+-- smazání roku smaže vše pod ním
+delete from years where year = 2028;
+do $$ begin assert not exists (select 1 from budgets where year = 2028); end $$;

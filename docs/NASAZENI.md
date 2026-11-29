@@ -1,0 +1,188 @@
+# Nasazení se sdílenými daty (Supabase + Cloudflare Pages)
+
+Tento návod převede aplikaci z režimu „data jen v prohlížeči“ na **sdílená data pro všechny uživatele**:
+přihlášení, oprávnění k rozpočtům, okamžité zobrazení změn ostatních a ochrana proti přepsání
+souběžných úprav. Vše běží na **bezplatných plánech**. Účty a klíče zakládáte sami, aplikace žádné
+tajné údaje neobsahuje.
+
+| Služba | K čemu | Cena |
+|---|---|---|
+| **Supabase** | databáze PostgreSQL, přihlášení, oprávnění (RLS), realtime | Free plán |
+| **Cloudflare Pages** | hosting aplikace (statické soubory), HTTPS, ochrana | Free plán |
+| **GitHub Actions** | denní šifrovaná záloha databáze, automatické testy | zdarma |
+
+Cloudflare Workers ani R2 zatím nejsou potřeba: veškerou serverovou logiku (oprávnění, kontrola
+souběžných úprav) dělá databáze. R2 (10 GB zdarma) nebo Supabase Storage (1 GB zdarma) se hodí,
+až budete chtít k položkám přikládat dokumenty.
+
+Odhadovaný čas: 30–45 minut.
+
+---
+
+## 1. Supabase: projekt a databáze
+
+1. Na <https://supabase.com> zvolte **Start your project** a přihlaste se (nejjednodušší je účtem GitHub).
+2. **New project**:
+   - *Name*: např. `rozpocet-csmp`
+   - *Database Password*: vygenerujte a **uložte si ho** (password manager). Budete ho potřebovat pro zálohy.
+   - *Region*: **Central EU (Frankfurt)**, nejblíže ČR
+   - *Plan*: Free
+3. Počkejte asi 2 minuty, než se projekt vytvoří.
+4. Vlevo **SQL Editor** → **New query** → vložte **celý** obsah souboru
+   [`supabase/migrations/001_schema.sql`](../supabase/migrations/001_schema.sql) → **Run**.
+   Má skončit hláškou *Success. No rows returned*.
+
+## 2. Supabase: přihlašování
+
+1. **Authentication → Sign In / Providers** (případně *Providers → Email*):
+   - **Allow new users to sign up**: **vypnout**. Účty zakládá jen administrátor.
+   - Přihlášení e-mailem a heslem nechte zapnuté.
+2. **Authentication → Users → Add user → Create new user**:
+   - zadejte **svůj** e-mail a heslo,
+   - zaškrtněte **Auto Confirm User**.
+3. Udělejte ze sebe administrátora: **SQL Editor** → nový dotaz:
+   ```sql
+   insert into public.user_roles (user_id, role_id)
+   select u.user_id, r.id from public.app_users u, public.roles r
+   where u.email = 'vas@email.cz' and r.name = 'Administrátor';
+   ```
+   (Nikdo jiný se administrátorem nestane automaticky. Další administrátory už nastavíte v aplikaci.)
+
+> **Proč hesla zakládá administrátor a ne e-mailové pozvánky?** Vestavěné e-maily Supabase na
+> bezplatném plánu chodí **jen na adresy členů týmu projektu** a nejvýš **2 zprávy za hodinu**.
+> Pozvánky a obnovu hesla e-mailem by šlo zapnout až s vlastním SMTP serverem (např. Brevo má
+> bezplatný tarif). Bez toho: administrátor založí účet s dočasným heslem a uživatel si ho po
+> přihlášení změní v **⚙ Nastavení → Změnit heslo**. Zapomenuté heslo nastaví administrátor
+> v Supabase: *Authentication → Users → uživatel → Reset password* (nebo smazat a založit znovu).
+
+## 3. Propojení aplikace s databází
+
+1. V Supabase **Project Settings → API Keys** (nebo tlačítko **Connect** nahoře) zkopírujte:
+   - **Project URL**, např. `https://abcdefghijkl.supabase.co`
+   - **Publishable key** (`sb_publishable_…`), nebo starší **anon public** klíč
+2. Na GitHubu otevřete v repozitáři soubor `js/config.js` → ikona tužky (Edit) → vyplňte:
+   ```js
+   window.APP_CONFIG = {
+       supabaseUrl: "https://abcdefghijkl.supabase.co",
+       supabaseAnonKey: "sb_publishable_..."
+   };
+   ```
+   → **Commit changes**.
+
+> Tyto dva údaje jsou **veřejné**: uvidí je každý prohlížeč a nic neodemykají. Data chrání přihlášení
+> a pravidla v databázi (Row Level Security). **Nikdy** do aplikace ani do repozitáře nevkládejte
+> **service_role / secret** klíč ani heslo k databázi.
+
+## 4. Cloudflare Pages: zveřejnění aplikace
+
+1. Na <https://dash.cloudflare.com> si založte účet (zdarma).
+2. **Workers & Pages → Create → Pages → Connect to Git** → povolte přístup k GitHubu →
+   vyberte repozitář `Rozpocet-Claude`.
+3. Nastavení sestavení:
+   - *Production branch*: `main`
+   - *Framework preset*: **None**
+   - *Build command*: **prázdné**
+   - *Build output directory*: `/`
+4. **Save and Deploy**. Za minutu je aplikace na adrese `https://<název>.pages.dev`.
+5. Zpět v Supabase: **Authentication → URL Configuration → Site URL** nastavte na tuto adresu.
+
+Každý commit do `main` se nasadí automaticky; pull requesty dostanou vlastní náhledovou adresu.
+Vlastní doménu přidáte v Pages → *Custom domains* (DNS a ochranu pak zajišťuje Cloudflare).
+Soubor [`_headers`](../_headers) nastaví bezpečnostní hlavičky (aplikace smí komunikovat jen se
+Supabase).
+
+## 5. První přihlášení a uživatelé
+
+1. Otevřete `https://<název>.pages.dev` a přihlaste se svým účtem.
+2. **☰ → Přidat rok** a **☰ → Přidat rozpočet** (např. REPRE, MLADEZ, SVAZ).
+3. Další lidi založte v Supabase (*Authentication → Users → Add user*, s **Auto Confirm User**)
+   a pošlete jim adresu aplikace a dočasné heslo.
+4. V aplikaci na záložce **🛡 Administrace** (vidí ji jen administrátor):
+   - **Role**: výchozí jsou *Administrátor*, *Manažer*, *Člen VV* a *Repre trenér*. Role můžete
+     přidávat, přejmenovávat a mazat; zaškrtnutím *administrátor* dostane role plný přístup ke všemu.
+   - **Práva rolí k rozpočtům**: u každé role a každého rozpočtu zvolte
+     - **nic**: rozpočet vůbec nevidí,
+     - **čtení**: vidí rozpočet, nic nemění,
+     - **úpravy**: přidává, upravuje, přesouvá a maže kapitoly a položky.
+
+     Sloupec **Všechny** platí pro všechny rozpočty, i ty založené později. Práva se vážou na kód
+     rozpočtu (např. REPRE), takže platí ve všech letech a po založení nového roku se nic nenastavuje.
+     Výchozí nastavení: Manažer = úpravy všeho, Člen VV = čtení všeho, Repre trenér = úpravy REPRE.
+   - **Uživatelé a jejich role**: zaškrtněte každému jednu nebo více rolí. Při více rolích platí
+     nejvyšší právo; sloupec *Výsledný přístup* ukazuje, co uživatel skutečně uvidí.
+
+   Roky a rozpočty zakládá a maže jen administrátor. Databáze nedovolí odebrat posledního
+   administrátora (ani smazáním jeho účtu v Supabase), aby se do aplikace dalo vždy dostat.
+
+## 6. Zálohy zdarma (GitHub Actions)
+
+Bezplatný plán Supabase **nemá automatické zálohy**. Repozitář proto obsahuje workflow
+[`zaloha-databaze.yml`](../.github/workflows/zaloha-databaze.yml), které každý den v 02:17 UTC
+stáhne celou databázi, **zašifruje ji** a uloží jako artefakt běhu na 90 dní.
+
+1. V Supabase klikněte **Connect** → záložka *Connection string* → **Session pooler** (funguje přes
+   IPv4, kterou GitHub používá) → zkopírujte URI a místo `[YOUR-PASSWORD]` doplňte heslo k databázi
+   z kroku 1.
+2. Na GitHubu: **Settings → Secrets and variables → Actions → New repository secret**:
+   - `SUPABASE_DB_URL` = URI z předchozího bodu
+   - `BACKUP_PASSPHRASE` = dlouhé náhodné heslo pro šifrování záloh (**uložte si ho**, bez něj
+     zálohu neotevřete)
+3. **Actions → Záloha databáze → Run workflow** a ověřte, že běh skončí zeleně a v *Artifacts*
+   je soubor `rozpocet-zaloha-RRRR-MM-DD`.
+
+Šifruje se proto, že artefakty veřejného repozitáře si může stáhnout kdokoli přihlášený na GitHubu.
+Každý uživatel si navíc může kdykoli stáhnout JSON přes **☰ → Exportovat zálohu**.
+
+**Obnova** (doporučujeme si ji jednou vyzkoušet na druhém, zkušebním projektu):
+
+```bash
+gpg -d rozpocet-zaloha-2026-12-01.tar.gz.gpg | tar xzf -
+# do NOVÉHO prázdného projektu Supabase (URI z Connect → Session pooler):
+psql "$NOVA_DB_URL" -c "set session_replication_role = replica" -f uzivatele.sql   # účty (vč. hesel)
+psql "$NOVA_DB_URL" -f schema-a-data.sql                                             # tabulky, funkce, data
+```
+
+Pak v novém projektu spusťte z `001_schema.sql` ještě jednou jen část *uživatelé* (trigger
+`on_auth_user_created`) a řádek `alter publication supabase_realtime …`, protože tyto dvě věci
+nejsou součástí schématu `public`.
+
+## 7. Limity bezplatných plánů
+
+**Supabase Free** (stav 11/2026, <https://supabase.com/pricing>):
+
+| Co | Limit | Pro tuto aplikaci |
+|---|---|---|
+| Databáze | 500 MB | rozpočty zaberou jednotky MB |
+| Úložiště souborů | 1 GB (soubor max. 50 MB) | zatím nevyužito |
+| Aktivní uživatelé | 50 000 měsíčně | 10–15 uživatelů |
+| Přenos dat | 5 GB měsíčně | dostačuje |
+| Projekty | 2 aktivní | potřebujete 1 |
+| **Uspání** | po **7 dnech nečinnosti** | viz níže |
+| **Zálohy** | **nejsou** | řeší GitHub Actions (krok 6) |
+| E-maily | jen členům týmu, 2 za hodinu | proto hesla zakládá admin |
+
+**Uspání projektu:** když se týden nikdo nepřihlásí, Supabase projekt uspí (předem pošle varovný
+e-mail). Data zůstanou zachovaná; obnovíte ho v Supabase dashboardu tlačítkem **Resume project**
+(do 1 roku od uspání). Denní záloha z kroku 6 přistupuje do databáze, takže uspání nejspíš
+zabrání. Podle Supabase stačí „několik dotazů denně“, garantované to ale není.
+
+**Cloudflare Pages Free:** neomezený provoz statických stránek, 500 nasazení měsíčně.
+
+## 8. Jak funguje ochrana souběžných úprav
+
+- Každá kapitola a položka má **číslo verze**. Uložení i smazání posílá verzi, kterou uživatel
+  viděl při otevření formuláře.
+- Když mezitím stejný záznam změnil někdo jiný:
+  - **změnil jiná pole** (např. jeden poznámku, druhý částku): změny se **sloučí automaticky**,
+  - **změnil stejné pole**: aplikace ukáže obě hodnoty a uživatel zvolí *Ponechat aktuální*,
+    nebo *Přepsat mými hodnotami*,
+  - **záznam smazal**: uživatel dostane upozornění a nic se nepřepíše.
+- Přesuny a přidávání v rámci jednoho rozpočtu databáze provádí postupně (zámek na rozpočet), takže
+  se pořadí nerozbije ani při současné práci více lidí.
+- Změny ostatních se zobrazí automaticky (Supabase Realtime). Při otevřeném formuláři se ukáže
+  upozornění, že záznam mezitím někdo změnil.
+
+## 9. Bez databáze
+
+Když `js/config.js` necháte prázdný, aplikace běží jako dřív s daty jen v prohlížeči. Hodí se to na
+vyzkoušení nebo jako náhradní řešení.
