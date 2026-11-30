@@ -157,7 +157,7 @@
         async loadYear(year) {
             if (year === null || year === undefined) return;
             year = Number(year);
-            const budgets = await this._q(this.client.from("budgets").select("id, year, code, name, created_at").eq("year", year).order("created_at"));
+            const budgets = await this._q(this.client.from("budgets").select("id, year, code, name, position, created_at").eq("year", year).order("position").order("created_at"));
             const ids = budgets.map(b => b.id);
             let chapters = [], items = [], access = [], columns = [];
             if (ids.length) {
@@ -289,6 +289,11 @@
             }
             await this.refresh();
             return code;
+        },
+        async moveBudget(year, code, index) {
+            const b = M.getBudget(this.state, year, code);
+            if (!b) return;
+            await this._rpc("move_budget", { p_budget: b.id, p_index: index });
         },
         async renameBudget(year, code, name) {
             const b = M.getBudget(this.state, year, code);

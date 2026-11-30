@@ -120,6 +120,9 @@
             });
             return created.code;
         },
+        async moveBudget(year, code, index) {
+            this._mutate("Změněno pořadí rozpočtů", () => M.moveBudget(this.state, year, code, index));
+        },
         async renameBudget(year, code, name) {
             this._mutate("Rozpočet přejmenován", () => M.renameBudget(this.state, year, code, name));
         },

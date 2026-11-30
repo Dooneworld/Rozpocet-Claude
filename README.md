@@ -15,7 +15,7 @@ Hosting: **Cloudflare Pages** (Free), zálohy a testy: **GitHub Actions**. Kompl
 krok za krokem je v **[docs/NASAZENI.md](docs/NASAZENI.md)**.
 
 - Čisté HTML, CSS a JavaScript, **žádné sestavování** (žádné `npm install`); jediná knihovna `supabase-js` je přiložená v `js/vendor/`.
-- Funguje na počítači, tabletu i telefonu; lze ji „nainstalovat“ na plochu.
+- Funguje na počítači, tabletu i telefonu (na výšku jako karty: číslo a název, volitelné sloupce, dole částky; na šířku jako tabulka s vodorovným posouváním); lze ji „nainstalovat“ na plochu.
 
 ## Co umí
 
@@ -26,6 +26,7 @@ krok za krokem je v **[docs/NASAZENI.md](docs/NASAZENI.md)**.
 | Číslování | automatické: položky `N.M`; přímé položky jsou před podkapitolami a sdílejí s nimi pořadí (kapitola 1 se dvěma položkami má položky `1.1`, `1.2` a podkapitolu `1.3`, její položky `1.3.1` …) |
 | Položka | název, naplánováno, vyčerpáno, zbývá (dopočet), poznámka; u výdajů nesmí vyčerpáno přesáhnout naplánováno a naplánované výdaje celkem nesmí přesáhnout příjmy rozpočtu (hlídá aplikace i databáze; zlepšení stavu projde vždy) |
 | Vlastní sloupce | každá hlavní kapitola má vlastní sloupce (text nebo číslo, číselné se sčítají), platí i pro její podkapitoly; přidávají se tlačítkem **+** za „Název“ v záhlaví kapitoly, přejmenují kliknutím na záhlaví a přehazují přetažením; tři sloupce částek (naplánováno, vyčerpáno, zbývá) lze přehazovat jen mezi sebou a jejich pořadí platí pro celý rozpočet, takže jsou vždy pod sebou; na mobilu přes menu kapitoly → *Sloupce kapitoly…*; měnit je smí jen administrátor nebo role s právem *úpravy + sloupce* |
+| Pořadí rozpočtů | administrátor mění pořadí záložek rozpočtů přetažením (na mobilu v nabídce ☰ → *Posunout rozpočet doleva/doprava*); nový rok převezme pořadí |
 | Souhrn | příjmy (plán / přijato), k rozdělení (+ naplánováno na výdaje), vyčerpáno, zbývá dočerpat; ukazatele čerpání |
 | Zobrazení | podkapitola je na stejné úrovni jako položky nadřazené kapitoly (`3.2` a `3.3`), odsazují se až její položky (`3.3.1`); záhlaví hlubší úrovně je vždy světlejší |
 | Úpravy | přidat / upravit / smazat položku i kapitolu (smazání kapitoly maže celý podstrom a ukáže počet položek), posun nahoru/dolů, přesun do jiné kapitoly, přesun kapitoly i se změnou úrovně (do vlastního podstromu nelze) |
