@@ -181,6 +181,7 @@
             }
         } else {
             renderSummary(b);
+            updateXMax(b);
             renderTree(b, "expense", $("expenseTree"));
             renderTree(b, "income", $("incomeTree"));
         }
@@ -291,11 +292,31 @@
     };
     const amountOrderOf = root => M.isAmountOrder(root.amountOrder) ? root.amountOrder : M.AMOUNT_COLUMNS;
 
-    /** Šířky vlastních sloupců hlavní kapitoly pro mřížku (proměnná --xcols platí pro celý podstrom). */
-    function xcolsStyle(root) {
-        const n = (root.columns || []).length;
-        return n ? `--xcols:repeat(${n}, minmax(64px, 130px));` : "";
+    /*
+     * Vlastní sloupce mají v celém rozpočtu společnou oblast o šířce podle kapitoly s nejvíce sloupci
+     * (--xw na sloupec). Kapitola s méně sloupci si oblast rozdělí rovným dílem, bez sloupců ji
+     * vyplní prázdnou buňkou. Sloupec Název (a tlačítko + na jeho konci) je tak všude stejně široký.
+     */
+    let xMax = 0;
+
+    function updateXMax(b) {
+        xMax = 0;
+        ["expense", "income"].forEach(k => b[k].forEach(r => { xMax = Math.max(xMax, (r.columns || []).length); }));
     }
+
+    /**
+     * Šířky vlastních sloupců hlavní kapitoly pro mřížku (proměnná --xcols platí pro celý podstrom).
+     * Oblast má šířku xMax sloupců po --xw včetně mezer (8 px), takže je všude stejná.
+     */
+    function xcolsStyle(root) {
+        if (!xMax) return "";
+        const n = (root.columns || []).length;
+        if (!n) return `--xcols:calc(var(--xw) * ${xMax} + ${8 * (xMax - 1)}px);`;
+        return `--xcols:repeat(${n}, calc((var(--xw) * ${xMax} + ${8 * (xMax - n)}px) / ${n}));`;
+    }
+
+    /** Prázdná buňka za kapitolu bez vlastních sloupců, aby částky zůstaly pod sebou. */
+    const xPad = cols => !cols.length && xMax ? `<span class="x-pad" aria-hidden="true"></span>` : "";
 
     /**
      * Záhlaví sloupců hlavní kapitoly: Číslo, Název (+ přidat sloupec), vlastní sloupce (volně přetahovatelné),
@@ -313,7 +334,7 @@
             <span class="h-name"><span>Název</span>${manage ? `<button type="button" class="col-add" data-action="column-add" data-id="${rid}" aria-label="Přidat sloupec do kapitoly ${esc(root.name)}" title="Přidat sloupec">+</button>` : ""}</span>
             ${cols.map((c, i) => manage
                 ? `<button type="button" class="h-col h-x${c.type === "number" ? " num" : ""}" data-action="column-menu" data-id="${esc(c.id)}"${drag("x", c.id, i, c.name)}>${esc(c.name)}</button>`
-                : `<span class="h-col${c.type === "number" ? " num" : ""}"${drag("x", c.id, i, c.name)}>${esc(c.name)}</span>`).join("")}
+                : `<span class="h-col${c.type === "number" ? " num" : ""}"${drag("x", c.id, i, c.name)}>${esc(c.name)}</span>`).join("")}${xPad(cols)}
             ${amountOrderOf(root).map((k, i) => `<span class="h-col h-amt num"${drag("amt", k, i, AMOUNT_LABEL[kind][k])}>${AMOUNT_LABEL[kind][k]}</span>`).join("")}
             <span></span>
         </div>`;
@@ -344,7 +365,7 @@
                 v = sum ? fmtNum.format(sum) : "";
             }
             return `<span class="c-x${c.type === "number" ? " num" : ""}${v === "" ? " x-empty" : ""}" data-label="${esc(c.name)}">${esc(v)}</span>`;
-        }).join("");
+        }).join("") + xPad(cols);
     }
 
     function renderChapter(ch, infos) {
