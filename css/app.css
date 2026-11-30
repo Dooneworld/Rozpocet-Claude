@@ -200,22 +200,20 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .kind-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; }
 .kind-head h2 { font-size: 18px; margin: 0; }
 
-/* Řádky: číslo | název | [vlastní sloupce] | naplánováno | vyčerpáno | zbývá | akce
+/* Řádky: číslo | název | [vlastní sloupce] | oddělovač (+) | naplánováno | vyčerpáno | zbývá | akce
    Odsazení: podkapitola je na stejné úrovni jako položky nadřazené kapitoly (3.2 a 3.3),
    odsazují se až její položky (3.3.1). --lvl = hloubka kapitoly − 1, --ind = krok odsazení. */
-#main { --ind: 22px; --amt: 130px; --xw: 110px; }
+#main { --ind: 22px; --amt: 130px; --xw: 110px; --sep: 28px; }
 .col-head, .row {
     display: grid;
-    grid-template-columns: 64px minmax(0, 1fr) var(--xcols,) var(--amt) var(--amt) var(--amt) var(--tap);
+    grid-template-columns: 64px minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--tap);
     gap: 8px; align-items: center;
 }
 .col-head { padding: 0 12px 4px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
 .col-head > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .chapter > .col-head { padding-top: 10px; align-items: center; }
-/* „+“ (přidat sloupec) je vždy těsně před první částkou: absolutně umístěný v mřížce do stopy před částkami
-   (poslední vlastní sloupec, výplň, nebo Název), takže je ve všech kapitolách na stejném místě. */
-.col-head.can-manage { position: relative; }
-.col-head.can-manage > :nth-last-child(6) { padding-right: 30px; }
+/* Úzký oddělovač mezi volitelnými sloupci a částkami; v záhlaví je v něm uprostřed „+“ (přidat sloupec). */
+.col-head > .h-sep { display: flex; align-items: center; justify-content: center; overflow: visible; }
 .chapter + .chapter > .col-head { padding-top: 14px; }
 .col-head .h-col { font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 6px; text-align: left; }
 .col-head .h-col.num { text-align: right; }
@@ -224,8 +222,15 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .col-head .h-col.dragging { opacity: .4; }
 .col-head .drop-before { box-shadow: inset 3px 0 0 var(--accent); }
 .col-head .drop-after { box-shadow: inset -3px 0 0 var(--accent); }
-.col-head > .col-add { position: absolute; grid-row: 1; grid-column: -6 / -5; right: 0; top: 50%; transform: translateY(-50%); overflow: visible; }
-.col-add { flex: none; width: 22px; height: 22px; line-height: 20px; padding: 0; border-radius: 4px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); font-size: 16px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.col-add { position: relative; flex: none; width: 20px; height: 20px; line-height: 18px; padding: 0; border-radius: 4px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); font-size: 14px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+/* bublina s popisem až po 1 s držení kurzoru (nebo při fokusu z klávesnice) */
+.col-add::after {
+    content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 20;
+    padding: 4px 8px; border-radius: 6px; background: var(--text); color: var(--surface); font-size: 12px; font-weight: 500;
+    text-transform: none; letter-spacing: normal; white-space: nowrap; pointer-events: none;
+    opacity: 0; visibility: hidden; transition: opacity .15s, visibility .15s;
+}
+.col-add:hover::after, .col-add:focus-visible::after { opacity: 1; visibility: visible; transition-delay: 1s; }
 .col-add:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
 
 .tree { display: flex; flex-direction: column; gap: 10px; }
@@ -235,7 +240,7 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .row { padding: 6px 12px; min-height: 48px; }
 .chapter-row {
     background: var(--head-4); font-weight: 650;
-    grid-template-columns: 28px 36px minmax(0, 1fr) var(--xcols,) var(--amt) var(--amt) var(--amt) var(--tap);
+    grid-template-columns: 28px 36px minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--tap);
     padding-left: calc(12px + max(0, var(--lvl, 0) - 1) * var(--ind));
 }
 /* záhlaví podkapitoly je vždy světlejší než úroveň nad ní */
@@ -399,8 +404,8 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     #main { --xw: 72px; }
     .summary { grid-template-columns: repeat(2, 1fr); }
     #main { --amt: 110px; --ind: 16px; }
-    .col-head, .row { grid-template-columns: 52px minmax(0, 1fr) var(--xcols,) var(--amt) var(--amt) var(--amt) var(--tap); }
-    .chapter-row { grid-template-columns: 28px 24px minmax(0, 1fr) var(--xcols,) var(--amt) var(--amt) var(--amt) var(--tap); }
+    .col-head, .row { grid-template-columns: 52px minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--tap); }
+    .chapter-row { grid-template-columns: 28px 24px minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--tap); }
 }
 
 /* ---------------------------------------------------------------- telefon: karty místo tabulky */
@@ -422,7 +427,7 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .chapter-row { padding-left: calc(12px + max(0, var(--lvl, 0) - 1) * var(--ind)); }
     .row > .c-x { grid-row: 2; grid-column: span 3; font-size: 13px; }
     .row > .c-x.x-empty { display: none; }
-    .x-pad { display: none; }
+    .x-pad, .c-sep { display: none; }
     .row > .c-x::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .3px; }
     .row > .c-num { grid-column: 1; grid-row: 1; }
     .row > .c-name { grid-column: 2 / span 4; grid-row: 1; }
@@ -446,7 +451,7 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 @media (min-width: 641px) {
     .tree { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     /* stejná minimální šířka pro všechny kapitoly, aby sloupce zůstaly pod sebou */
-    .tree > .chapter { min-width: calc(64px + 240px + var(--xarea, 0px) + 3 * var(--amt) + var(--tap) + 72px); }
+    .tree > .chapter { min-width: calc(64px + 240px + var(--xarea, 0px) + var(--sep) + 3 * var(--amt) + var(--tap) + 72px); }
     .c-name .name {
         overflow-wrap: break-word; word-break: normal;
         display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;

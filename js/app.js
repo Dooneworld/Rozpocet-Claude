@@ -322,7 +322,7 @@
     const xPad = cols => !cols.length && xMax ? `<span class="x-pad" aria-hidden="true"></span>` : "";
 
     /**
-     * Záhlaví sloupců hlavní kapitoly: Číslo, Název, vlastní sloupce (volně přetahovatelné), + přidat sloupec (vždy těsně před částkami),
+     * Záhlaví sloupců hlavní kapitoly: Číslo, Název, vlastní sloupce (volně přetahovatelné), úzký oddělovač s + (přidat sloupec),
      * tři částky (přetahovatelné jen mezi sebou). Úpravy jen s právem ke sloupcům.
      */
     function renderColumnHead(root, kind) {
@@ -338,14 +338,13 @@
             ${cols.map((c, i) => manage
                 ? `<button type="button" class="h-col h-x${c.type === "number" ? " num" : ""}" data-action="column-menu" data-id="${esc(c.id)}"${drag("x", c.id, i, c.name)}>${esc(c.name)}</button>`
                 : `<span class="h-col${c.type === "number" ? " num" : ""}"${drag("x", c.id, i, c.name)}>${esc(c.name)}</span>`).join("")}${xPad(cols)}
+            <span class="h-sep">${manage ? `<button type="button" class="col-add" data-action="column-add" data-id="${rid}" aria-label="Přidat další pole do kapitoly ${esc(root.name)}" data-tip="Přidat další pole">+</button>` : ""}</span>
             ${amountOrderOf(root).map((k, i) => `<span class="h-col h-amt num"${drag("amt", k, i, AMOUNT_LABEL[kind][k])}>${AMOUNT_LABEL[kind][k]}</span>`).join("")}
-            <span></span>${manage ? `
-            <button type="button" class="col-add" data-action="column-add" data-id="${rid}" aria-label="Přidat sloupec do kapitoly ${esc(root.name)}" title="Přidat sloupec">+</button>` : ""}
+            <span></span>
         </div>`;
     }
 
-    /** Tři buňky částek v pořadí hlavní kapitoly. */
-    /** Tři buňky částek v pořadí rozpočtu; když je vyčerpáno 100 % (zbývá 0), jsou zelené. */
+    /** Oddělovač a tři buňky částek v pořadí rozpočtu; když je vyčerpáno 100 % (zbývá 0), jsou zelené. */
     function amountCells(root, kind, allocated, spent) {
         const rem = allocated - spent;
         const done = allocated > 0 && spent >= allocated - 1e-9 ? " done" : "";
@@ -354,7 +353,7 @@
             spent: `<span class="c-amt num${done}" data-label="${AMOUNT_LABEL[kind].spent}">${money(spent)}${ratioBar(spent, allocated, true)}</span>`,
             remaining: `<span class="c-amt num${done}${rem < 0 && !done ? " neg" : ""}" data-label="Zbývá">${money(rem)}</span>`
         };
-        return amountOrderOf(root).map(k => cell[k]).join("");
+        return `<span class="c-sep" aria-hidden="true"></span>` + amountOrderOf(root).map(k => cell[k]).join("");
     }
 
     /** Buňky vlastních sloupců pro položku (item) nebo kapitolu (součet číselných sloupců). */
