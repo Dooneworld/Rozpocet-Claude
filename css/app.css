@@ -435,13 +435,20 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .tab-settings, .tab-admin { justify-content: center; align-items: center; font-size: 20px; }
 }
 
-/* ---------------------------------------------------------------- telefon na šířku: tabulka s vodorovným posouváním */
+/* ---------------------------------------------------------------- tabulka (počítač, tablet, telefon na šířku)
+   Název má vždy aspoň 240 px; když se tabulka nevejde, posouvá se vodorovně. Název se láme jen po
+   slovech, nejvýš na dva řádky (celý je v bublině); vlastní sloupce jsou na jednom řádku. */
 
-@media (orientation: landscape) and (max-height: 500px) and (min-width: 641px) {
-    .tree { overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px; }
+@media (min-width: 641px) {
+    .tree { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     /* stejná minimální šířka pro všechny kapitoly, aby sloupce zůstaly pod sebou */
-    .tree > .chapter { min-width: calc(52px + 240px + var(--xarea, 0px) + 3 * var(--amt) + var(--tap) + 72px); }
-    .c-name .name, .note, .c-x { overflow-wrap: normal; word-break: normal; }
+    .tree > .chapter { min-width: calc(64px + 240px + var(--xarea, 0px) + 3 * var(--amt) + var(--tap) + 72px); }
+    .c-name .name {
+        overflow-wrap: break-word; word-break: normal;
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+    }
+    .c-name .note { overflow-wrap: break-word; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row > .c-x { overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* ---------------------------------------------------------------- tisk */

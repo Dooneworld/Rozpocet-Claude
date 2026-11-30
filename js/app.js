@@ -367,7 +367,7 @@
                 const sum = M.chapterColumnSum(chapter, c.id);
                 v = sum ? fmtNum.format(sum) : "";
             }
-            return `<span class="c-x${c.type === "number" ? " num" : ""}${v === "" ? " x-empty" : ""}" data-label="${esc(c.name)}">${esc(v)}</span>`;
+            return `<span class="c-x${c.type === "number" ? " num" : ""}${v === "" ? " x-empty" : ""}" data-label="${esc(c.name)}"${v ? ` title="${esc(v)}"` : ""}>${esc(v)}</span>`;
         }).join("") + xPad(cols);
     }
 
@@ -386,7 +386,7 @@
                 <button type="button" class="toggle" data-action="toggle" data-id="${esc(ch.id)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Rozbalit" : "Sbalit"} kapitolu">${collapsed ? "▸" : "▾"}</button>
                 <span class="c-num">${esc(info.number)}</span>
                 <span class="c-name">
-                    <span class="name">${esc(ch.name) || '<em class="muted">(bez názvu)</em>'}</span>
+                    <span class="name" title="${esc(ch.name)}">${esc(ch.name) || '<em class="muted">(bez názvu)</em>'}</span>
                 </span>
                 ${extraCells(info.root.columns || [], null, ch)}
                 ${amountCells(info.root, info.kind, t.allocated, t.spent)}
@@ -410,8 +410,8 @@
             <div class="row item-row${info.kind === "expense" && it.spent > it.allocated ? " is-over" : ""}" data-item="${esc(it.id)}">
                 <span class="c-num">${esc(number)}</span>
                 <span class="c-name">
-                    ${edit ? `<button type="button" class="link name" data-action="edit-item" data-id="${esc(it.id)}">${name}</button>` : `<span class="name">${name}</span>`}
-                    ${it.note ? `<span class="note">${esc(it.note)}</span>` : ""}
+                    ${edit ? `<button type="button" class="link name" data-action="edit-item" data-id="${esc(it.id)}" title="${esc(it.name)}">${name}</button>` : `<span class="name" title="${esc(it.name)}">${name}</span>`}
+                    ${it.note ? `<span class="note" title="${esc(it.note)}">${esc(it.note)}</span>` : ""}
                 </span>
                 ${extraCells(info.root.columns || [], it, null)}
                 ${amountCells(info.root, info.kind, it.allocated, it.spent)}
