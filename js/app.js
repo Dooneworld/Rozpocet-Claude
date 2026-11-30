@@ -200,8 +200,9 @@
         const inAdmin = ui.view === "admin";
         const onBudget = !inSettings && !inAdmin;
         const showAdmin = store.mode === "remote" && store.isAdmin();
-        const tabs = y ? y.budgets.map(b =>
-            `<button type="button" role="tab" class="tab${onBudget && b.code === ui.budget ? " active" : ""}" aria-selected="${onBudget && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}">
+        const reorder = store.isAdmin() && y && y.budgets.length > 1; // pořadí záložek mění administrátor přetažením
+        const tabs = y ? y.budgets.map((b, i) =>
+            `<button type="button" role="tab" class="tab${onBudget && b.code === ui.budget ? " active" : ""}" aria-selected="${onBudget && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}"${reorder ? ` draggable="true" data-drag="budget" data-key="${esc(b.code)}" data-root="year-${y.year}" data-index="${i}" title="${esc(b.name)} – přetažením změníte pořadí"` : ""}>
                 <span class="tab-code">${esc(b.code)}</span><span class="tab-name">${esc(b.name)}</span></button>`).join("") : "";
         $("budgetTabs").innerHTML = tabs
             + (y && store.isAdmin() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
@@ -302,6 +303,8 @@
     function updateXMax(b) {
         xMax = 0;
         ["expense", "income"].forEach(k => b[k].forEach(r => { xMax = Math.max(xMax, (r.columns || []).length); }));
+        // šířka oblasti vlastních sloupců včetně mezer (pro vodorovné posouvání na telefonu na šířku)
+        $("main").style.setProperty("--xarea", xMax ? `calc(var(--xw) * ${xMax} + ${8 * xMax}px)` : "0px");
     }
 
     /**
@@ -1233,7 +1236,9 @@
             let to = t.index + (t.after ? 1 : 0);
             if (d.index < to) to--; // prvek se nejdřív vyjme
             if (to === d.index) return;
-            if (d.group === "x") {
+            if (d.group === "budget") {
+                runSafe("Změněno pořadí rozpočtů", () => store.moveBudget(ui.year, d.key, to));
+            } else if (d.group === "x") {
                 runSafe("Sloupec přesunut", () => store.moveColumn(currentBudget(), d.key, to));
             } else {
                 const f = M.findChapter(currentBudget(), d.root);
@@ -1369,6 +1374,8 @@
                 { label: "Přidat rok…", value: "add-year" },
                 { label: "Přidat rozpočet…", value: "add-budget", disabled: !y },
                 { label: b ? "Přejmenovat rozpočet " + b.code + "…" : "Přejmenovat rozpočet", value: "rename-budget", disabled: !b },
+                { label: "Posunout rozpočet doleva", value: "budget-left", disabled: !b || !y || y.budgets[0] === b },
+                { label: "Posunout rozpočet doprava", value: "budget-right", disabled: !b || !y || y.budgets[y.budgets.length - 1] === b },
                 { sep: true });
         }
         entries.push({ label: "Exportovat zálohu (JSON)", value: "export" });
@@ -1387,6 +1394,10 @@
         if (choice === "add-year") addYearDialog();
         else if (choice === "add-budget") addBudgetDialog();
         else if (choice === "rename-budget") renameBudgetDialog();
+        else if (choice === "budget-left" || choice === "budget-right") {
+            const i = y.budgets.indexOf(b);
+            runSafe("Změněno pořadí rozpočtů", () => store.moveBudget(y.year, b.code, i + (choice === "budget-left" ? -1 : 1)));
+        }
         else if (choice === "export") exportJson();
         else if (choice === "import") $("importFile").click();
         else if (choice === "csv") exportCsv();

@@ -440,6 +440,17 @@
         return b;
     }
 
+    /** Přesune rozpočet (záložku) v rámci roku na pozici index. */
+    function moveBudget(state, year, code, index) {
+        const y = getYear(state, year);
+        if (!y) throw new Error("Rok neexistuje.");
+        const i = y.budgets.findIndex(b => b.code === code);
+        if (i < 0) throw new Error("Rozpočet neexistuje.");
+        const [b] = y.budgets.splice(i, 1);
+        index = Math.max(0, Math.min(Number(index) || 0, y.budgets.length));
+        y.budgets.splice(index, 0, b);
+    }
+
     function renameBudget(state, year, code, name) {
         const b = getBudget(state, year, code);
         if (!b) throw new Error("Rozpočet neexistuje.");
@@ -832,7 +843,7 @@
         getYear, getBudget, walkChapters, findChapter, findItem, itemNumber, isInSubtree, countSubtree,
         chapterTotals, kindTotals, budgetSummary, checkSpent, checkPlan, checkPlanMove, chapterColumnSum,
         columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder, amountOrderOf,
-        addYear, deleteYear, copyBudgetStructure, addBudget, renameBudget, deleteBudget,
+        addYear, deleteYear, copyBudgetStructure, addBudget, moveBudget, renameBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets,
         normalizeState, flattenBudget, budgetToCsv, sampleState

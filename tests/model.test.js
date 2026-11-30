@@ -24,6 +24,18 @@ test("kód rozpočtu se normalizuje a nesmí být duplicitní", () => {
     assert.throws(() => M.addBudget(s, 2026, "a b"), /smí obsahovat/);
 });
 
+test("pořadí rozpočtů v roce", () => {
+    const { s } = fixture();
+    M.addBudget(s, 2026, "REPRE");
+    M.addBudget(s, 2026, "MLADEZ");
+    const codes = () => M.getYear(s, 2026).budgets.map(b => b.code);
+    M.moveBudget(s, 2026, "MLADEZ", 0);
+    assert.deepEqual(codes(), ["MLADEZ", "SVAZ", "REPRE"]);
+    M.moveBudget(s, 2026, "MLADEZ", 99);
+    assert.deepEqual(codes(), ["SVAZ", "REPRE", "MLADEZ"]);
+    assert.throws(() => M.moveBudget(s, 2026, "XX", 0), /neexistuje/);
+});
+
 test("převod částek z českého zápisu", () => {
     assert.equal(M.toNumber("1 234,50"), 1234.5);
     assert.equal(M.toNumber("1.234,50"), 1234.5);

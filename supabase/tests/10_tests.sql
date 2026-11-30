@@ -353,6 +353,20 @@ reset role;
 set role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 select create_year(2027, 2026, false);
+-- pořadí rozpočtů (migrace 005): kopie roku zachová pořadí, přesun jen administrátor
+do $$ begin
+    assert (select array_agg(code order by position) from budgets where year = 2026) = array['SVAZ', 'REPRE', 'MLADEZ'], 'výchozí pořadí podle založení';
+    assert (select array_agg(code order by position) from budgets where year = 2027) = array['SVAZ', 'REPRE', 'MLADEZ'], 'kopie roku zachová pořadí';
+    perform move_budget((select id from budgets where year = 2026 and code = 'MLADEZ'), 0);
+    assert (select array_agg(code order by position) from budgets where year = 2026) = array['MLADEZ', 'SVAZ', 'REPRE'], 'přesun na začátek';
+    assert (select array_agg(position order by position) from budgets where year = 2026) = array[0, 1, 2];
+    perform move_budget((select id from budgets where year = 2026 and code = 'MLADEZ'), 9);
+    assert (select array_agg(code order by position) from budgets where year = 2026) = array['SVAZ', 'REPRE', 'MLADEZ'], 'přesun na konec';
+    assert (select array_agg(code order by position) from budgets where year = 2027) = array['SVAZ', 'REPRE', 'MLADEZ'], 'jiný rok beze změny';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+select expect_error(format('select move_budget(%L, 0)', (select id from budgets where year = 2026 and code = 'SVAZ')), '42501');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 do $$
 declare b26 uuid := (select id from budgets where year = 2026 and code = 'SVAZ');
         b27 uuid := (select id from budgets where year = 2027 and code = 'SVAZ');
