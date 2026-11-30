@@ -168,22 +168,27 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .stat > .bar { margin-top: auto; flex: none; } /* ukazatele ve všech kartách na stejné výšce */
 .stat > :nth-last-child(2) { margin-bottom: 8px; }
 
-/* zmenšený přehled pod horní lištou (při scrollování dolů): jen popis a částka. Je absolutně
-   umístěný, takže nemění výšku lišty ani neposouvá obsah stránky. */
-.summary-mini {
-    position: absolute; left: 0; right: 0; top: 100%;
-    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px;
-    padding: 6px max(16px, calc((100% - 1168px) / 2)) 8px;
-    background: var(--primary); color: var(--primary-text);
-    border-top: 1px solid rgba(255, 255, 255, .15); box-shadow: 0 2px 6px rgba(0, 0, 0, .15);
-    opacity: 0; visibility: hidden; transform: translateY(-8px); pointer-events: none;
-    transition: opacity .2s ease, transform .2s ease, visibility .2s;
+/* Při scrollování dolů se přehled přilepí pod horní lištu a karty se animovaně zploští: zůstane
+   v nich jen popis a částka. Výška přehledu v toku stránky (--sum-h) se nemění, takže obsah
+   neposkakuje; průhledná část pod zploštělými kartami propouští kliky na obsah pod ní. */
+.summary {
+    position: sticky; top: calc(var(--topbar-h, 0px) + 8px); z-index: 5;
+    height: var(--sum-h, auto); align-content: start; pointer-events: none;
+    --stat-c: 58px; --cmp-h: var(--stat-c);
 }
-.summary-stuck .summary-mini { opacity: 1; visibility: visible; transform: none; pointer-events: auto; }
-.mini-stat { min-width: 0; }
-.mini-label { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; opacity: .75; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mini-value { font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.mini-value.neg { color: #ffb4ab !important; }
+.summary > .stat { pointer-events: auto; position: relative; height: var(--stat-h, auto); overflow: hidden; }
+.summary > .stat > * { flex-shrink: 0; } /* při zploštění se nic nemačká, přebytek se jen ořízne dole */
+.summary.animated > .stat { transition: height .25s ease, padding .25s ease; }
+.summary.animated .stat-value { transition: font-size .25s ease; }
+.summary.animated .stat-sub, .summary.animated .stat > .bar { transition: opacity .15s ease; }
+.summary::before {
+    content: ""; position: absolute; left: -16px; right: -16px; top: -8px; height: calc(var(--cmp-h) + 16px);
+    background: var(--bg); opacity: 0; transition: opacity .2s ease; pointer-events: none;
+}
+.summary.compact::before { opacity: 1; pointer-events: auto; }
+.summary.compact > .stat { height: var(--stat-c); padding-top: 8px; padding-bottom: 8px; }
+.summary.compact .stat-value { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.summary.compact .stat-sub, .summary.compact .stat > .bar { opacity: 0; }
 
 .bar { height: 6px; border-radius: 3px; background: var(--bar-bg); overflow: hidden; }
 .bar span { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
@@ -433,10 +438,10 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .summary { gap: 8px; }
     .stat { padding: 10px 12px; }
     .stat-value { font-size: 18px; }
-    .summary-mini { gap: 6px; padding: 4px 12px 6px; }
-    .mini-label { font-size: 10px; letter-spacing: .2px; }
-    .mini-value { font-size: 13px; }
-    .mini-long { display: none; }
+    .summary { --stat-c: 54px; --cmp-h: calc(2 * var(--stat-c) + 8px); }
+    .summary::before { left: -12px; right: -12px; }
+    .summary.compact > .stat { padding-top: 7px; padding-bottom: 7px; }
+    .summary.compact .stat-value { font-size: 15px; }
     .col-head { display: none; }
     .toolbar .btn-ghost { flex: 1; }
 
@@ -484,9 +489,13 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 /* ---------------------------------------------------------------- tisk */
 
 @media print {
-    .topbar, .toolbar, .more, .summary-mini, .toggle, .add-row, .foot, .kind-head .btn, .toast, .banner { display: none !important; }
+    .topbar, .toolbar, .more, .toggle, .add-row, .foot, .kind-head .btn, .toast, .banner { display: none !important; }
     body { background: #fff; color: #000; font-size: 11px; }
     main { max-width: none; padding: 0; }
     .card, .chapter { box-shadow: none; break-inside: avoid; }
     .item-row.is-over { background: #fde2df; }
+    .summary { position: static; height: auto !important; }
+    .summary::before { display: none; }
+    .summary > .stat { height: auto !important; }
+    .summary .stat-sub, .summary .stat > .bar { opacity: 1 !important; }
 }
