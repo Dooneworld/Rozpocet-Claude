@@ -212,7 +212,10 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .col-head { padding: 0 12px 4px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
 .col-head > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .chapter > .col-head { padding-top: 10px; align-items: center; }
-.col-head .h-name { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-right: 8px; overflow: visible; }
+/* „+“ (přidat sloupec) je vždy těsně před první částkou: absolutně umístěný v mřížce do stopy před částkami
+   (poslední vlastní sloupec, výplň, nebo Název), takže je ve všech kapitolách na stejném místě. */
+.col-head.can-manage { position: relative; }
+.col-head.can-manage > :nth-last-child(6) { padding-right: 30px; }
 .chapter + .chapter > .col-head { padding-top: 14px; }
 .col-head .h-col { font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 6px; text-align: left; }
 .col-head .h-col.num { text-align: right; }
@@ -221,6 +224,7 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 .col-head .h-col.dragging { opacity: .4; }
 .col-head .drop-before { box-shadow: inset 3px 0 0 var(--accent); }
 .col-head .drop-after { box-shadow: inset -3px 0 0 var(--accent); }
+.col-head > .col-add { position: absolute; grid-row: 1; grid-column: -6 / -5; right: 0; top: 50%; transform: translateY(-50%); overflow: visible; }
 .col-add { flex: none; width: 22px; height: 22px; line-height: 20px; padding: 0; border-radius: 4px; border: 1px solid var(--border); background: var(--surface); color: var(--accent); font-size: 16px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
 .col-add:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
 
