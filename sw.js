@@ -1,6 +1,7 @@
 // Service worker: aplikace funguje i bez připojení. Strategie „nejdřív síť, při výpadku cache“,
-// takže nová verze se projeví hned po načtení a stará zůstane jako záloha offline.
-const CACHE = "rozpocet-csmp-v11";
+// takže nová verze se projeví hned po načtení a stará zůstane jako záloha offline. Požadavek obchází
+// mezipaměť prohlížeče (cache: "no-cache" = vždy ověřit u serveru), aby se nepoužil starý CSS/JS.
+const CACHE = "rozpocet-csmp-v12";
 const FILES = ["./", "index.html", "css/app.css", "js/config.js", "js/theme-init.js", "js/vendor/supabase-2.119.0.js", "js/model.js", "js/store-local.js", "js/store-supabase.js", "js/app.js", "manifest.webmanifest", "icon.svg"];
 
 self.addEventListener("install", e => {
@@ -16,8 +17,9 @@ self.addEventListener("activate", e => {
 self.addEventListener("fetch", e => {
     if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
     e.respondWith(
-        fetch(e.request)
+        fetch(e.request.url, { cache: "no-cache", credentials: "same-origin" })
             .then(res => {
+                if (!res.ok) return res;
                 const copy = res.clone();
                 caches.open(CACHE).then(c => c.put(e.request, copy));
                 return res;

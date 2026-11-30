@@ -289,7 +289,7 @@
 
     const AMOUNT_LABEL = {
         expense: { allocated: "Naplánováno", spent: "Vyčerpáno", remaining: "Zbývá" },
-        income: { allocated: "Plánováno", spent: "Přijato", remaining: "Zbývá" }
+        income: { allocated: "Plánováno", spent: "Čerpáno", remaining: "Zbývá" }
     };
     const amountOrderOf = root => M.isAmountOrder(root.amountOrder) ? root.amountOrder : M.AMOUNT_COLUMNS;
 
@@ -931,7 +931,7 @@
     // ------------------------------------------------------------ akce: položky
 
     function itemForm(item, cols, kind) {
-        const a = kind === "income" ? ["Plánováno (Kč)", "Přijato (Kč)"] : ["Naplánováno (Kč)", "Vyčerpáno (Kč)"];
+        const a = kind === "income" ? ["Plánováno (Kč)", "Čerpáno (Kč)"] : ["Naplánováno (Kč)", "Vyčerpáno (Kč)"];
         const amt = n => n ? String(n).replace(".", ",") : "";
         return field("name", "Název položky", item ? item.name : "", { required: true, maxlength: 300 })
             + `<div class="field-pair">${field("allocated", a[0], item ? amt(item.allocated) : "", { number: true, placeholder: "0" })}
