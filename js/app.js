@@ -162,11 +162,13 @@
             document.querySelectorAll(".kind-section, .summary, .toolbar").forEach(el => { el.hidden = true; });
             $("emptyState").hidden = true;
             if (inSettings) renderSettings(); else renderAdmin();
+            updateSummaryMini();
             return;
         }
         const b = currentBudget();
         const has = !!b;
         document.querySelectorAll(".kind-section, .summary, .toolbar").forEach(el => { el.hidden = !has; });
+        if (!has) updateSummaryMini();
         $("emptyState").hidden = has;
         if (!has) {
             const admin = store.isAdmin();
@@ -255,7 +257,28 @@
                 <div class="stat-value${neg(s.remaining)}">${money(s.remaining)}</div>
                 ${shareBar(s.remaining, s.income)}
             </div>`;
+        const mini = (label, value, cls = "") => `<div class="mini-stat"><div class="mini-label">${label}</div><div class="mini-value${cls}">${money(value)}</div></div>`;
+        $("summaryMini").innerHTML = mini("Příjmy", s.income) + mini("K rozdělení", s.unassigned, neg(s.unassigned))
+            + mini("Vyčerpáno", s.spent) + mini("Zbývá<span class=\"mini-long\"> dočerpat</span>", s.remaining, neg(s.remaining));
+        updateSummaryMini();
     }
+
+    /**
+     * Zmenšený přehled v horní liště: zobrazí se, jakmile by plný přehled začal zajíždět pod lištu,
+     * a zmizí, když je plný přehled při návratu nahoru zase celý vidět.
+     */
+    function updateSummaryMini() {
+        const summary = $("summary"), bar = document.querySelector(".topbar");
+        const stuck = !summary.hidden && summary.getBoundingClientRect().top < bar.getBoundingClientRect().bottom;
+        if (document.body.classList.contains("summary-stuck") !== stuck) {
+            document.body.classList.toggle("summary-stuck", stuck);
+            $("summaryMini").setAttribute("aria-hidden", String(!stuck));
+        }
+    }
+    let miniFrame = 0;
+    const scheduleSummaryMini = () => { if (!miniFrame) miniFrame = requestAnimationFrame(() => { miniFrame = 0; updateSummaryMini(); }); };
+    window.addEventListener("scroll", scheduleSummaryMini, { passive: true });
+    window.addEventListener("resize", scheduleSummaryMini);
 
     function matchesSearch(text) {
         return !ui.search || String(text || "").toLowerCase().indexOf(ui.search) >= 0;
