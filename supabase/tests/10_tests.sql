@@ -244,6 +244,16 @@ begin
     assert (select extra from items where id = it) = jsonb_build_object(k1::text, 'S-1', k2::text, '3'), 'hodnoty smazaného sloupce odstraněny';
     assert (select array_agg(position order by position) from chapter_columns where chapter_id = c1) = array[0, 1];
     perform update_column(k1, 'Číslo smlouvy', 'text');
+    -- šířka sloupce (migrace 006)
+    assert (select width from chapter_columns where id = k1) is null, 'výchozí šířka';
+    assert (set_column_width(k1, 150)).width = 150;
+    perform set_column_width(k2, 70);
+    perform set_column_width(k2, null);
+    assert (select width from chapter_columns where id = k2) is null, 'null = výchozí';
+    perform expect_error(format('select set_column_width(%L, 30)', k1), 'RB400');
+    perform expect_error(format('select set_column_width(%L, 601)', k1), 'RB400');
+    perform expect_error(format('update chapter_columns set width = 39 where id = %L', k1), '23514');
+    perform expect_error(format('select set_column_width(%L, 100)', gen_random_uuid()), 'RB409');
     -- pořadí částek
     v := (select version from chapters where id = c1);
     perform set_amount_order(sub, array['spent', 'allocated', 'remaining']);
@@ -270,6 +280,7 @@ begin
         perform update_item(moved, (select version from items where id = moved), 'Přesouvaná', 0, 0, '', jsonb_build_object(k1::text, 'S-9', k2::text, '7'));
         perform move_chapter(sub, null, null, null, null);
         assert (select array_agg(name order by position) from chapter_columns where chapter_id = sub) = array['Číslo smlouvy', 'Počet osob'], 'kopie sloupců';
+        assert (select width from chapter_columns where chapter_id = sub and name = 'Číslo smlouvy') = 150, 'kopie šířky';
         assert (select amount_order from chapters where id = sub) = array['spent', 'allocated', 'remaining'], 'kopie pořadí';
         e2 := (select extra from items where id = moved);
         assert e2 = jsonb_build_object((select id from chapter_columns where chapter_id = sub and name = 'Číslo smlouvy')::text, 'S-9',
@@ -295,6 +306,7 @@ begin
     perform expect_error(format('select update_item(%L, 1, %L, 0, 0, %L, %L)', (select id from items limit 1), 'x', '', '{}'), '42501');
     perform expect_error(format('select add_column(%L, %L)', c, 'x'), '42501');
     perform expect_error(format('select set_amount_order(%L, %L)', c, '{allocated,remaining,spent}'), '42501');
+    perform expect_error(format('select set_column_width(%L, 200)', (select id from chapter_columns limit 1)), '42501'); -- migrace 006
     assert (select count(*) from chapter_columns) = 3, 'čtenář vidí sloupce';
     perform expect_error(format('select add_chapter(%L, %L, null, %L)', (select budget_id from chapters limit 1), 'expense', 'x'), '42501');
     perform expect_error('select create_year(2030)', '42501');
@@ -382,6 +394,8 @@ begin
     assert (select sum(allocated) from items where budget_id = b27) = (select sum(allocated) from items where budget_id = b26);
     assert (select array_agg(cc.name order by cc.position) from chapter_columns cc join chapters c on c.id = cc.chapter_id
             where cc.budget_id = b27 and c.name = 'Lidé') = array['Číslo smlouvy', 'Počet osob'], 'sloupce zkopírovány';
+    assert (select array_agg(cc.width order by cc.position) from chapter_columns cc join chapters c on c.id = cc.chapter_id
+            where cc.budget_id = b27 and c.name = 'Lidé') = array[150, null]::int[], 'šířky zkopírovány';
     assert (select amount_order from chapters where budget_id = b27 and name = 'Lidé') = array['spent', 'allocated', 'remaining'], 'pořadí zkopírováno';
     assert (select extra from items where budget_id = b27 and name = 'Hrana')
          = jsonb_build_object((select id from chapter_columns where budget_id = b27 and name = 'Číslo smlouvy')::text, 'S-1',

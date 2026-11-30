@@ -287,3 +287,30 @@ test("rozpočet, který pravidlo porušuje, jde postupně opravit", () => {
     assert.throws(() => M.updateItem(b, bb.id, { allocated: 301 }), /vyšší než příjmy/);
     M.updateItem(b, a.id, { name: "Mzdy 2" }); // úprava bez změny částky
 });
+
+test("šířka volitelného sloupce: výchozí, nastavení, kontrola rozsahu, kopie", () => {
+    const { s, b, c1 } = fixture();
+    const sub = M.addChapter(b, null, c1.id, { name: "Pod" });
+    const t = M.addColumn(b, c1.id, { name: "Smlouva", width: "150" });
+    const n = M.addColumn(b, c1.id, { name: "Počet", type: "number" });
+    assert.equal(t.width, 150);
+    assert.equal(n.width, undefined, "bez šířky = výchozí");
+    assert.equal(M.widthOf(n), M.COLUMN_WIDTH);
+    M.updateColumn(b, t.id, { name: "Smlouva č." }); // šířku nemění
+    assert.equal(t.width, 150);
+    M.updateColumn(b, t.id, { name: "Smlouva č.", width: "" });
+    assert.equal(t.width, undefined, "prázdná = výchozí");
+    M.updateColumn(b, n.id, { name: "Počet", width: 80 });
+    assert.equal(n.width, 80);
+    assert.throws(() => M.updateColumn(b, n.id, { name: "Počet", width: 30 }), /40 až 600/);
+    assert.throws(() => M.addColumn(b, c1.id, { name: "X", width: "abc" }), /40 až 600/);
+    assert.equal(n.width, 80, "po chybě beze změny");
+    // podkapitola se stane hlavní: kopie sloupců i se šířkou
+    M.moveChapter(b, sub.id, { parentId: null, kind: "expense" });
+    assert.deepEqual(sub.columns.map(c => [c.name, c.width]), [["Smlouva č.", undefined], ["Počet", 80]]);
+    // uložení a načtení: šířka se zachová, nesmysl se zahodí
+    const raw = JSON.parse(JSON.stringify(s));
+    raw.years[0].budgets[0].expense[0].columns[0].width = 9999;
+    const back = M.normalizeState(raw);
+    assert.deepEqual(back.years[0].budgets[0].expense[0].columns.map(c => c.width), [undefined, 80]);
+});

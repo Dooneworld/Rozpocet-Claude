@@ -20,6 +20,27 @@
 
     const SCHEMA_VERSION = 3;
     const COLUMN_TYPES = ["text", "number"];
+    /** Šířka volitelného sloupce v px (null = výchozí COLUMN_WIDTH). */
+    const COLUMN_WIDTH = 110, COLUMN_WIDTH_MIN = 40, COLUMN_WIDTH_MAX = 600;
+
+    /** Platná šířka sloupce, nebo null (výchozí); neplatná hodnota → chyba (strict) nebo null. */
+    function columnWidth(value, strict) {
+        if (value === null || value === undefined || String(value).trim() === "") return null;
+        const n = Math.round(Number(value));
+        if (isFinite(n) && n >= COLUMN_WIDTH_MIN && n <= COLUMN_WIDTH_MAX) return n;
+        if (strict) throw new Error("Šířka sloupce musí být " + COLUMN_WIDTH_MIN + " až " + COLUMN_WIDTH_MAX + " px.");
+        return null;
+    }
+
+    /** Zobrazovaná šířka sloupce (nastavená, jinak výchozí). */
+    function widthOf(column) { return (column && column.width) || COLUMN_WIDTH; }
+
+    /** Kopie definice sloupce s novým id (název, typ, šířka). */
+    function copyColumn(c, id) {
+        const col = { id, name: c.name, type: c.type };
+        if (c.width) col.width = c.width;
+        return col;
+    }
     const AMOUNT_COLUMNS = ["allocated", "spent", "remaining"];
     const KIND = { EXPENSE: "expense", INCOME: "income" };
 
@@ -285,7 +306,7 @@
         if (!name) throw new Error("Zadejte název sloupce.");
         if (name.length > 40) throw new Error("Název sloupce může mít nejvýš 40 znaků.");
         const type = COLUMN_TYPES.indexOf(data.type) >= 0 ? data.type : "text";
-        return { name, type };
+        return { name, type, width: columnWidth(data.width, true) };
     }
 
     function rootOf(budget, chapterId) {
@@ -301,6 +322,7 @@
         const root = rootOf(budget, chapterId);
         if (root.columns.some(c => c.name.toLowerCase() === d.name.toLowerCase())) throw new Error("Sloupec „" + d.name + "“ už v kapitole existuje.");
         const col = { id: uid(), name: d.name, type: d.type };
+        if (d.width) col.width = d.width;
         if (typeof index === "number" && index >= 0 && index <= root.columns.length) root.columns.splice(index, 0, col);
         else root.columns.push(col);
         return col;
@@ -309,10 +331,11 @@
     function updateColumn(budget, columnId, data) {
         const f = findColumn(budget, columnId);
         if (!f) throw new Error("Sloupec neexistuje.");
-        const d = normalizeColumnData(Object.assign({ type: f.column.type }, data));
+        const d = normalizeColumnData(Object.assign({ type: f.column.type, width: f.column.width }, data));
         if (f.root.columns.some(c => c.id !== columnId && c.name.toLowerCase() === d.name.toLowerCase())) throw new Error("Sloupec „" + d.name + "“ už v kapitole existuje.");
         f.column.name = d.name;
         f.column.type = d.type;
+        if (d.width) f.column.width = d.width; else delete f.column.width;
         return f.column;
     }
 
@@ -613,7 +636,7 @@
         // volitelné sloupce: z podkapitoly se stane hlavní kapitola s kopií sloupců, jinak se hodnoty převedou podle názvu
         const oldRoot = f.root;
         if (!destRoot && f.depth > 1) {
-            f.chapter.columns = (oldRoot.columns || []).map(c => ({ id: uid(), name: c.name, type: c.type }));
+            f.chapter.columns = (oldRoot.columns || []).map(c => copyColumn(c, uid()));
             f.chapter.amountOrder = (oldRoot.amountOrder || AMOUNT_COLUMNS).slice();
             remapExtra(f.chapter, oldRoot.columns, f.chapter.columns);
         } else if (destRoot && destRoot !== oldRoot) {
@@ -707,9 +730,9 @@
 
     function cleanColumns(list) {
         const seen = new Set();
-        return (Array.isArray(list) ? list : []).filter(c => c && c.id && String(c.name || "").trim()).map(c => ({
-            id: String(c.id), name: String(c.name).trim().slice(0, 40), type: COLUMN_TYPES.indexOf(c.type) >= 0 ? c.type : "text"
-        })).filter(c => !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase()));
+        return (Array.isArray(list) ? list : []).filter(c => c && c.id && String(c.name || "").trim()).map(c => copyColumn({
+            name: String(c.name).trim().slice(0, 40), type: COLUMN_TYPES.indexOf(c.type) >= 0 ? c.type : "text", width: columnWidth(c.width)
+        }, String(c.id))).filter(c => !seen.has(c.name.toLowerCase()) && seen.add(c.name.toLowerCase()));
     }
 
     /** Hlavní kapitola: vlastní sloupce, nebo (starší data) kopie sloupců rozpočtu s novými id. */
@@ -717,7 +740,7 @@
         let columns, map = null;
         if (budgetCols) {
             map = {};
-            columns = cleanColumns(budgetCols).map(col => { const id = uid(); map[col.id] = id; return { id, name: col.name, type: col.type }; });
+            columns = cleanColumns(budgetCols).map(col => { const id = uid(); map[col.id] = id; return copyColumn(col, id); });
         } else {
             columns = cleanColumns(c.columns);
         }
@@ -842,6 +865,7 @@
         createState, createBudget, createChapter, createItem,
         getYear, getBudget, walkChapters, findChapter, findItem, itemNumber, isInSubtree, countSubtree,
         chapterTotals, kindTotals, budgetSummary, checkSpent, checkPlan, checkPlanMove, chapterColumnSum,
+        COLUMN_WIDTH, COLUMN_WIDTH_MIN, COLUMN_WIDTH_MAX, columnWidth, widthOf,
         columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder, amountOrderOf,
         addYear, deleteYear, copyBudgetStructure, addBudget, moveBudget, renameBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
