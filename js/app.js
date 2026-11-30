@@ -322,7 +322,7 @@
     const xPad = cols => !cols.length && xMax ? `<span class="x-pad" aria-hidden="true"></span>` : "";
 
     /**
-     * Záhlaví sloupců hlavní kapitoly: Číslo, Název (+ přidat sloupec), vlastní sloupce (volně přetahovatelné),
+     * Záhlaví sloupců hlavní kapitoly: Číslo, Název, vlastní sloupce (volně přetahovatelné), + přidat sloupec (vždy těsně před částkami),
      * tři částky (přetahovatelné jen mezi sebou). Úpravy jen s právem ke sloupcům.
      */
     function renderColumnHead(root, kind) {
@@ -334,12 +334,13 @@
             : ` title="${esc(label)}"`;
         return `<div class="col-head${manage ? " can-manage" : ""}" data-root="${rid}">
             <span>Číslo</span>
-            <span class="h-name"><span>Název</span>${manage ? `<button type="button" class="col-add" data-action="column-add" data-id="${rid}" aria-label="Přidat sloupec do kapitoly ${esc(root.name)}" title="Přidat sloupec">+</button>` : ""}</span>
+            <span class="h-name">Název</span>
             ${cols.map((c, i) => manage
                 ? `<button type="button" class="h-col h-x${c.type === "number" ? " num" : ""}" data-action="column-menu" data-id="${esc(c.id)}"${drag("x", c.id, i, c.name)}>${esc(c.name)}</button>`
                 : `<span class="h-col${c.type === "number" ? " num" : ""}"${drag("x", c.id, i, c.name)}>${esc(c.name)}</span>`).join("")}${xPad(cols)}
             ${amountOrderOf(root).map((k, i) => `<span class="h-col h-amt num"${drag("amt", k, i, AMOUNT_LABEL[kind][k])}>${AMOUNT_LABEL[kind][k]}</span>`).join("")}
-            <span></span>
+            <span></span>${manage ? `
+            <button type="button" class="col-add" data-action="column-add" data-id="${rid}" aria-label="Přidat sloupec do kapitoly ${esc(root.name)}" title="Přidat sloupec">+</button>` : ""}
         </div>`;
     }
 
