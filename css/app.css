@@ -111,7 +111,7 @@ body {
 
 .topbar-row {
     display: flex; align-items: center; gap: 8px;
-    max-width: 1200px; margin: 0 auto; padding: 8px 16px;
+    max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 8px 16px;
 }
 
 .brand { font-size: 18px; margin: 0; flex: 1; font-weight: 650; letter-spacing: .2px; white-space: nowrap; }
@@ -132,7 +132,7 @@ body {
 
 .tabs {
     display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none;
-    max-width: 1200px; margin: 0 auto; padding: 0 12px;
+    max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 0 12px;
 }
 .tabs::-webkit-scrollbar { display: none; }
 
@@ -152,9 +152,9 @@ body {
 
 /* ---------------------------------------------------------------- obsah */
 
-main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 
-.banner { max-width: 1200px; margin: 12px auto 0; padding: 10px 16px; border-radius: var(--radius); }
+.banner { max-width: var(--frame-w, 1200px); margin: 12px auto 0; padding: 10px 16px; border-radius: var(--radius); }
 .banner-warn { background: var(--warn-bg); color: var(--warn-text); margin: 12px 16px 0; }
 @media (min-width: 1232px) { .banner-warn { margin: 12px auto 0; } }
 
@@ -225,10 +225,10 @@ main { max-width: 1200px; margin: 0 auto; padding: 16px; }
 /* Řádky: číslo | název | [vlastní sloupce] | oddělovač (+) | naplánováno | vyčerpáno | zbývá | akce
    Odsazení: podkapitola je na stejné úrovni jako položky nadřazené kapitoly (3.2 a 3.3),
    odsazují se až její položky (3.3.1). --lvl = hloubka kapitoly − 1, --ind = krok odsazení. */
-#main { --ind: 22px; --amt: 130px; --xw: 110px; --sep: 28px; }
+#main { --ind: 22px; --amt: 130px; --sep: 28px; --numw: 64px; }
 .col-head, .row {
     display: grid;
-    grid-template-columns: 64px minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--tap);
+    grid-template-columns: var(--numw) minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--tap);
     gap: 8px; align-items: center;
 }
 .col-head { padding: 0 12px 4px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
@@ -369,7 +369,7 @@ select.acc { min-height: 36px; font: inherit; font-size: 14px; padding: 4px 6px;
 select.acc-none { color: var(--muted); }
 .chip-admin { background: var(--primary); color: var(--primary-text); }
 
-.foot { max-width: 1200px; margin: 0 auto; padding: 8px 16px 32px; font-size: 13px; color: var(--muted); }
+.foot { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 8px 16px 32px; font-size: 13px; color: var(--muted); }
 .foot p { margin: 4px 0; }
 
 /* ---------------------------------------------------------------- dialog */
@@ -423,10 +423,10 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 /* ---------------------------------------------------------------- tablet */
 
 @media (max-width: 900px) {
-    #main { --xw: 72px; }
+    #main { --numw: 52px; }
     .summary { grid-template-columns: repeat(2, 1fr); }
     #main { --amt: 110px; --ind: 16px; }
-    .col-head, .row { grid-template-columns: 52px minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--tap); }
+    .col-head, .row { grid-template-columns: var(--numw) minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--tap); }
     .chapter-row { grid-template-columns: 28px 24px minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--tap); }
 }
 
@@ -471,13 +471,15 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 }
 
 /* ---------------------------------------------------------------- tabulka (počítač, tablet, telefon na šířku)
-   Název má vždy aspoň 240 px; když se tabulka nevejde, posouvá se vodorovně. Název se láme jen po
-   slovech, nejvýš na dva řádky (celý je v bublině); vlastní sloupce jsou na jednom řádku. */
+   Rámec stránky (--frame-w) se rozšíří tak, aby se tabulka vešla; na užší obrazovce se vlastní sloupce
+   úměrně zúží (nejvýš na polovinu) a Název až na 140 px (--name-min, jinak 240 px), viz layoutColumns().
+   Vodorovné posouvání zůstává jen jako záchrana tam, kde se tabulka nevejde ani tak (telefon na šířku).
+   Název se láme jen po slovech, nejvýš na dva řádky (celý je v bublině); vlastní sloupce jsou na jednom řádku. */
 
 @media (min-width: 641px) {
     .tree { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     /* stejná minimální šířka pro všechny kapitoly, aby sloupce zůstaly pod sebou */
-    .tree > .chapter { min-width: calc(64px + 240px + var(--xarea, 0px) + var(--sep) + 3 * var(--amt) + var(--tap) + 72px); }
+    .tree > .chapter { min-width: calc(var(--numw) + var(--name-min, 240px) + var(--xarea, 0px) + var(--sep) + 3 * var(--amt) + var(--tap) + 72px); }
     .c-name .name {
         overflow-wrap: break-word; word-break: normal;
         display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;

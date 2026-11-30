@@ -161,6 +161,7 @@
         if (inSettings || inAdmin) {
             document.querySelectorAll(".kind-section, .summary, .toolbar").forEach(el => { el.hidden = true; });
             $("emptyState").hidden = true;
+            layoutColumns(null);
             if (inSettings) renderSettings(); else renderAdmin();
             updateSummaryCompact();
             return;
@@ -168,7 +169,7 @@
         const b = currentBudget();
         const has = !!b;
         document.querySelectorAll(".kind-section, .summary, .toolbar").forEach(el => { el.hidden = !has; });
-        if (!has) updateSummaryCompact();
+        if (!has) { layoutColumns(null); updateSummaryCompact(); }
         $("emptyState").hidden = has;
         if (!has) {
             const admin = store.isAdmin();
@@ -182,8 +183,8 @@
                     : `<p>Zatím tu nejsou žádné rozpočty.</p><p class="muted">Administrátor musí nejdřív založit rok a přidělit vám přístup.</p>`;
             }
         } else {
+            layoutColumns(b);
             renderSummary(b);
-            updateXMax(b);
             renderTree(b, "expense", $("expenseTree"));
             renderTree(b, "income", $("incomeTree"));
         }
@@ -340,32 +341,93 @@
     const amountOrderOf = root => M.isAmountOrder(root.amountOrder) ? root.amountOrder : M.AMOUNT_COLUMNS;
 
     /*
-     * Vlastní sloupce mají v celém rozpočtu společnou oblast o šířce podle kapitoly s nejvíce sloupci
-     * (--xw na sloupec). Kapitola s méně sloupci si oblast rozdělí rovným dílem, bez sloupců ji
-     * vyplní prázdnou buňkou. Sloupec Název (a tlačítko + na jeho konci) je tak všude stejně široký.
+     * Vlastní sloupce mají v celém rozpočtu společnou oblast o šířce podle nejširší hlavní kapitoly
+     * (součet nastavených šířek sloupců + mezery). Kapitola s užšími sloupci oblast vyplní úměrným
+     * roztažením svých sloupců, bez sloupců prázdnou buňkou, takže Název i částky jsou všude pod sebou.
+     *
+     * Rámec stránky se rozšíří (nad výchozích 1200 px), aby se celá tabulka vešla bez vodorovného
+     * posuvníku. Když je okno užší, vlastní sloupce se úměrně zúží na polovinu, potom Název
+     * (z 240 na 140 px), potom sloupce dál až na 40 px. Teprve když nestačí ani to (telefon na šířku),
+     * zůstane vodorovné posouvání.
      */
-    let xMax = 0;
+    const NAME_W = 240, NAME_W_MIN = 140, X_SCALE_MID = 0.5, GAP = 8;
+    let colLayout = { area: 0, tracks: new Map() };
+    let layoutSpecs = [];
 
-    function updateXMax(b) {
-        xMax = 0;
-        ["expense", "income"].forEach(k => b[k].forEach(r => { xMax = Math.max(xMax, (r.columns || []).length); }));
-        // šířka oblasti vlastních sloupců včetně mezer (pro vodorovné posouvání na telefonu na šířku)
-        $("main").style.setProperty("--xarea", xMax ? `calc(var(--xw) * ${xMax} + ${8 * xMax}px)` : "0px");
+    const cssNum = (el, name, fallback) => { const v = parseFloat(getComputedStyle(el).getPropertyValue(name)); return isFinite(v) ? v : fallback; };
+    const sum = list => list.reduce((a, b) => a + b, 0);
+
+    /** Šířka sloupce při měřítku scale (nejméně 40 px). */
+    const scaled = (w, scale) => Math.max(M.COLUMN_WIDTH_MIN, scale * w);
+    /** Šířka oblasti vlastních sloupců při měřítku scale (včetně mezer mezi sloupci). */
+    function columnArea(scale) {
+        return Math.max(0, ...layoutSpecs.filter(x => x.widths.length).map(x => sum(x.widths.map(w => scaled(w, scale))) + GAP * (x.widths.length - 1)));
+    }
+    /** Největší měřítko z intervalu lo–hi, při kterém se oblast vejde do room (oblast s měřítkem roste). */
+    function fitScale(room, lo, hi) {
+        if (columnArea(hi) <= room) return hi;
+        for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (columnArea(mid) <= room) lo = mid; else hi = mid; }
+        return lo;
     }
 
-    /**
-     * Šířky vlastních sloupců hlavní kapitoly pro mřížku (proměnná --xcols platí pro celý podstrom).
-     * Oblast má šířku xMax sloupců po --xw včetně mezer (8 px), takže je všude stejná.
-     */
+    /** Spočítá rámec stránky, měřítko vlastních sloupců a stopy mřížky pro každou hlavní kapitolu. */
+    function layoutColumns(b) {
+        const main = $("main"), rootEl = document.documentElement;
+        if (b) layoutSpecs = ["expense", "income"].flatMap(k => b[k]).map(r => ({ id: r.id, widths: (r.columns || []).map(M.widthOf) }));
+        if (!b && b !== undefined) layoutSpecs = [];
+        const hasCols = layoutSpecs.some(x => x.widths.length);
+        const pad = parseFloat(getComputedStyle(main).paddingLeft) || 0;
+        const tracks = 7 + (hasCols ? 1 : 0); // číslo, název, [sloupce], oddělovač, 3 částky, akce
+        // vše kromě Názvu a vlastních sloupců: stopy, mezery, odsazení řádku, okraj karty, rezerva na odsazení podkapitol
+        const fixed = cssNum(main, "--numw", 64) + cssNum(main, "--sep", 28) + 3 * cssNum(main, "--amt", 130)
+            + cssNum(rootEl, "--tap", 44) + GAP * (tracks - 1) + 24 + 2 + 16;
+        const full = fixed + NAME_W + columnArea(1);
+        rootEl.style.setProperty("--frame-w", Math.max(1200, Math.ceil(full + 2 * pad)) + "px");
+        let scale = 1, nameMin = NAME_W;
+        const avail = main.clientWidth - 2 * pad;
+        if (window.matchMedia("(min-width: 641px)").matches && avail < full) {
+            if (columnArea(X_SCALE_MID) <= avail - fixed - NAME_W) scale = fitScale(avail - fixed - NAME_W, X_SCALE_MID, 1);
+            else if (columnArea(X_SCALE_MID) <= avail - fixed - NAME_W_MIN) {
+                scale = X_SCALE_MID;
+                nameMin = Math.floor(avail - fixed - columnArea(X_SCALE_MID));
+            } else {
+                nameMin = NAME_W_MIN;
+                scale = fitScale(avail - fixed - NAME_W_MIN, 0, X_SCALE_MID);
+            }
+        }
+        const area = Math.floor(columnArea(scale) * 100) / 100;
+        main.style.setProperty("--xarea", area ? (area + GAP) + "px" : "0px");
+        main.style.setProperty("--name-min", nameMin + "px");
+        const map = new Map();
+        layoutSpecs.forEach(x => {
+            if (!area) return;
+            if (!x.widths.length) { map.set(x.id, area + "px"); return; }
+            const cw = x.widths.map(w => scaled(w, scale)), own = sum(cw), extra = area - (own + GAP * (cw.length - 1));
+            map.set(x.id, cw.map(w => (Math.floor((w + extra * w / own) * 100) / 100) + "px").join(" "));
+        });
+        colLayout = { area, tracks: map };
+    }
+
+    /** Po změně velikosti okna přepočítá rozložení a přenese ho na vykreslené kapitoly. */
+    function relayoutColumns() {
+        if ($("main").hidden || !layoutSpecs.length) return;
+        layoutColumns();
+        document.querySelectorAll("article.chapter.depth-1[data-chapter]").forEach(el => {
+            const t = colLayout.tracks.get(el.getAttribute("data-chapter"));
+            if (t) el.style.setProperty("--xcols", t); else el.style.removeProperty("--xcols");
+        });
+    }
+    let layoutFrame = 0;
+    window.addEventListener("resize", () => { if (!layoutFrame) layoutFrame = requestAnimationFrame(() => { layoutFrame = 0; relayoutColumns(); }); });
+
+    /** Stopy mřížky vlastních sloupců hlavní kapitoly (proměnná --xcols platí pro celý podstrom). */
     function xcolsStyle(root) {
-        if (!xMax) return "";
-        const n = (root.columns || []).length;
-        if (!n) return `--xcols:calc(var(--xw) * ${xMax} + ${8 * (xMax - 1)}px);`;
-        return `--xcols:repeat(${n}, calc((var(--xw) * ${xMax} + ${8 * (xMax - n)}px) / ${n}));`;
+        const t = colLayout.tracks.get(root.id);
+        return t ? `--xcols:${t};` : "";
     }
 
     /** Prázdná buňka za kapitolu bez vlastních sloupců, aby částky zůstaly pod sebou. */
-    const xPad = cols => !cols.length && xMax ? `<span class="x-pad" aria-hidden="true"></span>` : "";
+    const xPad = cols => !cols.length && colLayout.area ? `<span class="x-pad" aria-hidden="true"></span>` : "";
 
     /**
      * Záhlaví sloupců hlavní kapitoly: Číslo, Název, vlastní sloupce (volně přetahovatelné), úzký oddělovač s + (přidat sloupec),
@@ -1173,7 +1235,7 @@
         if (!fc || !canManageColumns()) return;
         const c = fc.column, i = fc.index, n = fc.root.columns.length;
         const choice = await actionSheet("Sloupec „" + c.name + "“", [
-            { label: "Upravit název a typ", value: "edit" },
+            { label: "Upravit název, typ a šířku", value: "edit" },
             { label: "Posunout doleva", value: "left", disabled: i === 0 },
             { label: "Posunout doprava", value: "right", disabled: i === n - 1 },
             { label: "Vložit nový sloupec za", value: "insert" },
@@ -1202,6 +1264,8 @@
                 + `<label class="field"><span>Typ hodnot</span><select name="type">
                     <option value="text"${col && col.type === "text" ? " selected" : ""}>Text</option>
                     <option value="number"${col && col.type === "number" ? " selected" : ""}>Číslo (sčítá se v kapitolách)</option></select></label>`
+                + field("width", "Šířka sloupce (px)", col && col.width ? col.width : "", { type: "number", placeholder: M.COLUMN_WIDTH + " (výchozí)" })
+                + `<p class="hint">Šířka ${M.COLUMN_WIDTH_MIN}–${M.COLUMN_WIDTH_MAX} px; prázdné = výchozí ${M.COLUMN_WIDTH} px. Na užší obrazovce se sloupce úměrně zúží, aby byla celá tabulka vidět.</p>`
                 + `<p class="hint">Sloupec platí pro kapitolu <b>${esc(root ? root.chapter.name : "")}</b> a všechny její podkapitoly. Jiné hlavní kapitoly mají vlastní sloupce. Pořadí změníte přetažením záhlaví.</p>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: col ? "Uložit" : "Přidat", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {

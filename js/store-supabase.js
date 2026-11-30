@@ -165,7 +165,7 @@
                     this._q(this.client.from("chapters").select("*").in("budget_id", ids).order("position")),
                     this._q(this.client.from("items").select("*").in("budget_id", ids).order("position")),
                     this._q(this.client.rpc("my_budget_access", { p_year: year })),
-                    this._q(this.client.from("chapter_columns").select("id, chapter_id, budget_id, name, type, position").in("budget_id", ids).order("position"))
+                    this._q(this.client.from("chapter_columns").select("id, chapter_id, budget_id, name, type, position, width").in("budget_id", ids).order("position"))
                 ]);
             }
             this.access = {};
@@ -184,7 +184,7 @@
                 else if (!r.parent_id) budgetById.get(r.budget_id)[r.kind === "income" ? "income" : "expense"].push(ch);
             });
             items.forEach(r => { const ch = byId.get(r.chapter_id); if (ch) ch.items.push(toItem(r)); });
-            (columns || []).forEach(c => { const ch = byId.get(c.chapter_id); if (ch) ch.columns.push({ id: c.id, name: c.name, type: c.type }); });
+            (columns || []).forEach(c => { const ch = byId.get(c.chapter_id); if (ch) ch.columns.push(c.width ? { id: c.id, name: c.name, type: c.type, width: c.width } : { id: c.id, name: c.name, type: c.type }); });
             byId.forEach(ch => { delete ch._row; });
 
             let y = M.getYear(this.state, year);
@@ -380,14 +380,20 @@
         // ---------------------------------------------------------------- vlastní sloupce hlavních kapitol
         async addColumn(b, chapterId, data, index) {
             this._dry(b, c => M.addColumn(c, chapterId, data, index));
-            await this._rpc("add_column", {
+            const width = M.columnWidth(data.width);
+            const row = await this._rpc("add_column", {
                 p_chapter: chapterId, p_name: String(data.name || "").trim(), p_type: data.type || "text",
                 p_index: typeof index === "number" ? index : null
             });
+            if (width && row && row.id) await this._rpc("set_column_width", { p_column: row.id, p_width: width });
         },
         async updateColumn(b, id, data) {
+            const f = M.findColumn(b, id);
+            const oldWidth = f ? f.column.width || null : null;
             this._dry(b, c => { if (M.findColumn(c, id)) M.updateColumn(c, id, data); });
             await this._rpc("update_column", { p_column: id, p_name: String(data.name || "").trim(), p_type: data.type || "text" });
+            const width = "width" in (data || {}) ? M.columnWidth(data.width) : oldWidth;
+            if (width !== oldWidth) await this._rpc("set_column_width", { p_column: id, p_width: width });
         },
         async deleteColumn(b, id) {
             await this._rpc("delete_column", { p_column: id });
