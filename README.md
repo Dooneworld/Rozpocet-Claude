@@ -26,15 +26,16 @@ krok za krokem je v **[docs/NASAZENI.md](docs/NASAZENI.md)**.
 | Číslování | automatické: položky `N.M`; přímé položky jsou před podkapitolami a sdílejí s nimi pořadí (kapitola 1 se dvěma položkami má položky `1.1`, `1.2` a podkapitolu `1.3`, její položky `1.3.1` …) |
 | Položka | název, naplánováno, vyčerpáno, zbývá (dopočet), poznámka; u výdajů nesmí vyčerpáno přesáhnout naplánováno a naplánované výdaje celkem nesmí přesáhnout příjmy rozpočtu (hlídá aplikace i databáze; zlepšení stavu projde vždy) |
 | Vlastní sloupce | každá hlavní kapitola má vlastní sloupce (text nebo číslo, číselné se sčítají), platí i pro její podkapitoly; přidávají se tlačítkem **+** za „Název“ v záhlaví kapitoly, přejmenují kliknutím na záhlaví a přehazují přetažením; tři sloupce částek (naplánováno, vyčerpáno, zbývá) lze přehazovat jen mezi sebou a jejich pořadí platí pro celý rozpočet, takže jsou vždy pod sebou; na mobilu přes menu kapitoly → *Sloupce kapitoly…*; měnit je smí jen administrátor nebo role s právem *úpravy + sloupce* |
-| Pořadí rozpočtů | administrátor mění pořadí záložek rozpočtů přetažením (na mobilu v nabídce ☰ → *Posunout rozpočet doleva/doprava*); nový rok převezme pořadí |
-| Nabídka rozpočtu | pravé tlačítko na záložce rozpočtu (na mobilu podržení prstu, z klávesnice Shift+F10): otevřít, přejmenovat (i kód), duplikovat do stejného nebo jiného roku (zachovat částky / vynulovat čerpání / vynulovat vše), posunout, export CSV, tisk, přístupy rolí, smazat (potvrzení napsáním kódu); úpravy jen administrátor, ostatní vidí export, tisk a svůj přístup |
+| Pořadí rozpočtů | administrátor mění pořadí záložek rozpočtů přetažením (nebo v nabídce rozpočtu → *Posunout doleva/doprava*); nový rok převezme pořadí |
+| Nabídka rozpočtu | pravé tlačítko na záložce rozpočtu (na mobilu podržení prstu, z klávesnice Shift+F10) otevře plovoucí nabídku u kurzoru: otevřít, přejmenovat (i kód), duplikovat do stejného nebo jiného roku (zachovat částky / vynulovat čerpání / vynulovat vše), posunout, export do Excelu, tisk, smazat (potvrzení napsáním kódu); úpravy jen administrátor |
+| Nabídka ☰ | export zálohy (JSON), export celého roku do Excelu (sešit .xlsx, každý rozpočet na vlastním listu), tisk / PDF celého roku (každý rozpočet od nové stránky), načtení ze serveru |
 | Souhrn | příjmy (plán / čerpáno), k rozdělení (+ naplánováno na výdaje), vyčerpáno, zbývá dočerpat; ukazatele čerpání |
 | Zobrazení | podkapitola je na stejné úrovni jako položky nadřazené kapitoly (`3.2` a `3.3`), odsazují se až její položky (`3.3.1`); záhlaví hlubší úrovně je vždy světlejší |
 | Úpravy | přidat / upravit / smazat položku i kapitolu (smazání kapitoly maže celý podstrom a ukáže počet položek), posun nahoru/dolů, přesun do jiné kapitoly, přesun kapitoly i se změnou úrovně (do vlastního podstromu nelze) |
 | Sdílení (Supabase) | přihlášení e-mailem a heslem; vlastní role (Administrátor, Manažer, Člen VV, Repre trenér, …) s právy *nic* / *čtení* / *úpravy* / *úpravy + sloupce* ke každému rozpočtu, uživatel může mít více rolí; správa na záložce 🛡 Administrace (jen administrátor); změny ostatních se zobrazí automaticky |
 | Souběžné úpravy | verze záznamu: změny různých polí se sloučí automaticky, kolize stejného pole se ukáže a uživatel rozhodne, smazaný záznam se nepřepíše |
 | Bezpečí dat | databáze: oprávnění kontroluje server (Row Level Security), denní šifrovaná záloha přes GitHub Actions; v prohlížeči: tlačítko **Zpět** (30 změn) a export JSON |
-| Export | záloha JSON (export/import), CSV pro Excel za vybraný rozpočet, tisk / PDF |
+| Export | záloha JSON (export, v režimu prohlížeče i import), Excel (.xlsx) za rozpočet nebo celý rok, tisk / PDF rozpočtu nebo celého roku |
 | Nastavení | záložka ⚙ Nastavení: režim zobrazení světlý / tmavý / podle systému, účet a změna hesla |
 | Ostatní | hledání v položkách a poznámkách, sbalení/rozbalení kapitol; formuláře se ukládají klávesou **Enter** (v poznámce Ctrl+Enter) |
 

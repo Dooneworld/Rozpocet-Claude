@@ -888,6 +888,95 @@
         return openDialog({ title, body, actions: [{ label: "Zrušit", value: "cancel" }], sheet: true });
     }
 
+    // ------------------------------------------------------------ plovoucí nabídka (pravé tlačítko, ☰)
+
+    const MENU_ICONS = {
+        open: '<path d="M7 17 17 7M8 7h9v9"/>',
+        edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+        copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+        left: '<path d="m15 18-6-6 6-6"/>',
+        right: '<path d="m9 18 6-6-6-6"/>',
+        sheet: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+        print: '<path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M6 14h12v7H6z"/>',
+        download: '<path d="M12 3v12m-5-5 5 5 5-5"/><path d="M4 21h16"/>',
+        upload: '<path d="M12 21V9m-5 5 5-5 5 5"/><path d="M4 3h16"/>',
+        refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>',
+        trash: '<path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14"/>'
+    };
+    let closeMenu = null; // zavře právě otevřenou plovoucí nabídku
+
+    /**
+     * Plovoucí nabídka u kurzoru (styl kontextových menu desktopových aplikací). opts: { x, y, alignRight,
+     * label, returnFocus }. Vrací Promise s hodnotou vybrané položky, nebo null. Ovládá se i klávesnicí.
+     */
+    function popupMenu(entries, opts) {
+        if (closeMenu) closeMenu(null);
+        opts = opts || {};
+        const menu = document.createElement("div");
+        menu.className = "ctx-menu";
+        menu.setAttribute("role", "menu");
+        if (opts.label) menu.setAttribute("aria-label", opts.label);
+        menu.innerHTML = entries.map(en => en.sep ? `<div class="ctx-sep" role="separator"></div>` :
+            `<button type="button" role="menuitem" class="ctx-item${en.danger ? " danger" : ""}" data-menu-value="${esc(en.value)}"${en.disabled ? " disabled" : ""}>`
+            + `<svg class="ctx-icon" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[en.icon] || ""}</svg><span>${esc(en.label)}</span></button>`).join("");
+        document.body.appendChild(menu);
+
+        // umístění: u kurzoru, ale vždy celé na obrazovce (případně překlopit nahoru/doleva)
+        const vw = document.documentElement.clientWidth, vh = window.innerHeight, m = 8;
+        const w = menu.offsetWidth, h = menu.offsetHeight;
+        let x = opts.alignRight ? opts.x - w : opts.x, y = opts.y;
+        if (x + w > vw - m) x = Math.max(m, (opts.alignRight ? vw - m : opts.x) - w);
+        if (y + h > vh - m) y = Math.max(m, opts.y - h);
+        menu.style.left = Math.max(m, x) + "px";
+        menu.style.top = Math.max(m, y) + "px";
+        menu.style.transformOrigin = (x < opts.x ? "right " : "left ") + (y < opts.y ? "bottom" : "top");
+
+        const items = () => Array.from(menu.querySelectorAll(".ctx-item:not(:disabled)"));
+        return new Promise(resolve => {
+            const onDown = e => { if (!menu.contains(e.target)) done(null); };
+            const onKey = e => {
+                const list = items(), i = list.indexOf(document.activeElement);
+                if (e.key === "Escape") { e.preventDefault(); done(null, true); }
+                else if (e.key === "ArrowDown") { e.preventDefault(); (list[i + 1] || list[0]).focus(); }
+                else if (e.key === "ArrowUp") { e.preventDefault(); (list[i - 1] || list[list.length - 1]).focus(); }
+                else if (e.key === "Home") { e.preventDefault(); list[0].focus(); }
+                else if (e.key === "End") { e.preventDefault(); list[list.length - 1].focus(); }
+                else if (e.key === "Tab") done(null);
+            };
+            const onAway = () => done(null);
+            const onScroll = e => { if (!menu.contains(e.target)) done(null); };
+            function done(value, refocus) {
+                if (closeMenu !== done) return;
+                closeMenu = null;
+                document.removeEventListener("pointerdown", onDown, true);
+                document.removeEventListener("keydown", onKey, true);
+                window.removeEventListener("resize", onAway);
+                window.removeEventListener("blur", onAway);
+                window.removeEventListener("scroll", onScroll, true);
+                menu.remove();
+                if (refocus && opts.returnFocus) opts.returnFocus.focus();
+                resolve(value);
+            }
+            closeMenu = done;
+            menu.addEventListener("click", e => {
+                const btn = e.target.closest(".ctx-item");
+                if (btn && !btn.disabled) done(btn.getAttribute("data-menu-value"));
+            });
+            menu.addEventListener("contextmenu", e => e.preventDefault());
+            // posluchače až po doběhnutí události, která nabídku otevřela
+            setTimeout(() => {
+                if (closeMenu !== done) return;
+                document.addEventListener("pointerdown", onDown, true);
+                document.addEventListener("keydown", onKey, true);
+                window.addEventListener("resize", onAway);
+                window.addEventListener("blur", onAway);
+                window.addEventListener("scroll", onScroll, true);
+            }, 0);
+            const first = items()[0];
+            if (first) first.focus({ preventScroll: true });
+        });
+    }
+
     function confirmDialog(title, text, okLabel, danger) {
         return openDialog({
             title, body: `<p>${text}</p>`,
@@ -1472,51 +1561,30 @@
         });
     }
 
+    /** Nabídka ☰: záloha, export a tisk celého roku, načtení ze serveru. */
     async function manageDialog() {
         const y = currentYear();
-        const b = currentBudget();
-        const admin = store.isAdmin();
         const local = store.mode === "local";
-        const entries = [];
-        if (admin) {
-            entries.push(
-                { label: "Přidat rok…", value: "add-year" },
-                { label: "Přidat rozpočet…", value: "add-budget", disabled: !y },
-                { label: b ? "Přejmenovat rozpočet " + b.code + "…" : "Přejmenovat rozpočet", value: "rename-budget", disabled: !b },
-                { label: b ? "Duplikovat rozpočet " + b.code + "…" : "Duplikovat rozpočet", value: "duplicate-budget", disabled: !b },
-                { label: "Posunout rozpočet doleva", value: "budget-left", disabled: !b || !y || y.budgets[0] === b },
-                { label: "Posunout rozpočet doprava", value: "budget-right", disabled: !b || !y || y.budgets[y.budgets.length - 1] === b },
-                { sep: true });
-        }
-        entries.push({ label: "Exportovat zálohu (JSON)", value: "export" });
-        if (local) entries.push({ label: "Importovat zálohu…", value: "import" });
-        entries.push(
-            { label: b ? "Exportovat " + b.code + " do CSV (Excel)" : "Exportovat do CSV", value: "csv", disabled: !b },
-            { label: "Tisk / PDF", value: "print", disabled: !b });
-        if (!local) entries.push({ label: "Načíst znovu ze serveru", value: "refresh" });
-        if (admin) {
+        const yl = y ? " " + y.year : "";
+        const entries = [
+            { label: "Exportovat zálohu (JSON)", value: "export", icon: "download" },
+            { label: "Exportovat rok" + yl + " do Excelu", value: "xlsx", icon: "sheet", disabled: !y || !y.budgets.length },
+            { label: "Tisk / PDF – celý rok" + yl, value: "print", icon: "print", disabled: !y || !y.budgets.length }
+        ];
+        if (!local) entries.push({ label: "Načíst znovu ze serveru", value: "refresh", icon: "refresh" });
+        if (local) {
             entries.push({ sep: true },
-                { label: b ? "Smazat rozpočet " + b.code + "…" : "Smazat rozpočet", value: "delete-budget", danger: true, disabled: !b },
-                { label: y ? "Smazat rok " + y.year + "…" : "Smazat rok", value: "delete-year", danger: true, disabled: !y });
+                { label: "Importovat zálohu…", value: "import", icon: "upload" },
+                { label: "Obnovit ukázková data…", value: "reset", icon: "trash", danger: true });
         }
-        if (local) entries.push({ label: "Obnovit ukázková data…", value: "reset", danger: true });
-        const choice = await actionSheet("Nabídka", entries);
-        if (choice === "add-year") addYearDialog();
-        else if (choice === "add-budget") addBudgetDialog();
-        else if (choice === "rename-budget") renameBudgetDialog(b.code);
-        else if (choice === "duplicate-budget") duplicateBudgetDialog(b.code);
-        else if (choice === "budget-left" || choice === "budget-right") shiftBudget(b.code, choice === "budget-left" ? -1 : 1);
-        else if (choice === "export") exportJson();
-        else if (choice === "import") $("importFile").click();
-        else if (choice === "csv") exportCsv();
-        else if (choice === "print") window.print();
+        const r = $("menuBtn").getBoundingClientRect();
+        const choice = await popupMenu(entries, { x: r.right, y: r.bottom + 4, alignRight: true, returnFocus: $("menuBtn") });
+        if (choice === "export") exportJson();
+        else if (choice === "xlsx") exportYearXlsx();
+        else if (choice === "print") printYear();
         else if (choice === "refresh") runSafe("Načteno ze serveru", () => store.refresh());
-        else if (choice === "delete-budget") deleteBudgetDialog(b.code);
-        else if (choice === "delete-year") {
-            if (await confirmDialog("Smazat rok?", `Rok <b>${esc(y.year)}</b> bude odstraněn včetně ${y.budgets.length} rozpočtů a všech jejich dat.`, "Smazat", true)) {
-                runSafe("Smazán rok " + y.year, async () => { await store.deleteYear(y.year); ui.year = null; ensureSelection(); if (ui.year !== null) await store.loadYear(ui.year); });
-            }
-        } else if (choice === "reset") {
+        else if (choice === "import") $("importFile").click();
+        else if (choice === "reset") {
             if (await confirmDialog("Obnovit ukázková data?", "Všechna data v tomto prohlížeči se nahradí ukázkovými. Doporučujeme nejdřív exportovat zálohu.", "Nahradit", true)) {
                 runSafe("Obnovena ukázková data", async () => { await store.resetSample(); ui.year = null; });
             }
@@ -1528,41 +1596,36 @@
     function budgetByCode(code) { return M.getBudget(state(), ui.year, code); }
 
     /** Nabídka akcí rozpočtu: pravé tlačítko na záložce, na dotykovém displeji podržení prstu. */
-    async function budgetMenu(code) {
+    async function budgetMenu(code, pos) {
         const y = currentYear();
         const b = budgetByCode(code);
         if (!y || !b) return;
         const admin = store.isAdmin();
         const i = y.budgets.indexOf(b);
         const entries = [];
-        if (b.code !== ui.budget || ui.view !== "budget") entries.push({ label: "Otevřít", value: "open" });
+        if (b.code !== ui.budget || ui.view !== "budget") entries.push({ label: "Otevřít", value: "open", icon: "open" });
         if (admin) {
             entries.push(
-                { label: "Přejmenovat…", value: "rename" },
-                { label: "Duplikovat…", value: "duplicate" },
-                { label: "Posunout doleva", value: "left", disabled: i === 0 },
-                { label: "Posunout doprava", value: "right", disabled: i === y.budgets.length - 1 });
+                { label: "Přejmenovat…", value: "rename", icon: "edit" },
+                { label: "Duplikovat…", value: "duplicate", icon: "copy" },
+                { label: "Posunout doleva", value: "left", icon: "left", disabled: i === 0 },
+                { label: "Posunout doprava", value: "right", icon: "right", disabled: i === y.budgets.length - 1 });
         }
         if (entries.length) entries.push({ sep: true });
         entries.push(
-            { label: "Exportovat do CSV (Excel)", value: "csv" },
-            { label: "Tisk / PDF", value: "print" });
-        if (store.mode === "remote") {
-            if (admin) entries.push({ label: "Přístupy rolí…", value: "access" });
-            else entries.push({ label: "Váš přístup: " + store.roleLabel(b), value: "info", disabled: true });
-        }
-        if (admin) entries.push({ sep: true }, { label: "Smazat rozpočet…", value: "delete", danger: true });
+            { label: "Exportovat do Excelu", value: "xlsx", icon: "sheet" },
+            { label: "Tisk / PDF", value: "print", icon: "print" });
+        if (admin) entries.push({ sep: true }, { label: "Smazat rozpočet…", value: "delete", icon: "trash", danger: true });
 
-        const choice = await actionSheet(b.code + " – " + b.name, entries);
+        const choice = await popupMenu(entries, Object.assign({ label: "Rozpočet " + b.code }, pos));
         if (!choice) return;
         const open = () => { ui.budget = b.code; ui.view = "budget"; saveUi(); render(); };
         if (choice === "open") { open(); window.scrollTo({ top: 0 }); }
         else if (choice === "rename") renameBudgetDialog(b.code);
         else if (choice === "duplicate") duplicateBudgetDialog(b.code);
         else if (choice === "left" || choice === "right") shiftBudget(b.code, choice === "left" ? -1 : 1);
-        else if (choice === "csv") exportCsv(b);
+        else if (choice === "xlsx") exportXlsx([b], b.code + "_" + ui.year + ".xlsx");
         else if (choice === "print") { open(); setTimeout(() => window.print(), 50); }
-        else if (choice === "access") { ui.view = "admin"; saveUi(); render(); window.scrollTo({ top: 0 }); }
         else if (choice === "delete") deleteBudgetDialog(b.code);
     }
 
@@ -1718,11 +1781,47 @@
         }
     }
 
-    function exportCsv(budget) {
-        const b = budget || currentBudget();
-        if (!b) return;
-        // BOM, aby Excel správně poznal UTF-8 a češtinu
-        download(b.code + "_" + ui.year + ".csv", "﻿" + M.budgetToCsv(b), "text/csv;charset=utf-8");
+    function exportXlsx(budgets, filename) {
+        const bytes = window.XlsxWriter.build(budgets.map(b => M.budgetToSheet(b, ui.year)));
+        download(filename, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    }
+
+    /** Sešit Excel za aktuální rok: každý rozpočet (ke kterému má uživatel přístup) na vlastním listu. */
+    function exportYearXlsx() {
+        const y = currentYear();
+        if (!y || !y.budgets.length) return;
+        exportXlsx(y.budgets, "rozpocet_" + y.year + ".xlsx");
+        toast("Exportován rok " + y.year + " (" + y.budgets.length + " listů)");
+    }
+
+    /** Tisk / PDF celého roku: všechny rozpočty za sebou, každý od nové stránky. */
+    function printYear() {
+        const y = currentYear();
+        if (!y || !y.budgets.length) return;
+        const amount = n => esc(money(n));
+        const html = y.budgets.map(b => {
+            const names = (M.budgetToSheet(b).rows[1] || []).slice(6).map(c => c.v);
+            const s = M.budgetSummary(b);
+            let kind = null;
+            const rows = M.flattenBudget(b).map(r => {
+                let pre = "";
+                if (r.kind !== kind) { kind = r.kind; pre = `<tr class="p-kind"><td colspan="${6 + names.length}">${kind === "income" ? "Příjmy" : "Výdaje"}</td></tr>`; }
+                const ch = r.type === "chapter";
+                return pre + `<tr class="${ch ? "p-chapter" : "p-item"}"><td>${esc(r.number)}</td><td style="padding-left:${6 + (r.depth - 1) * 14}px">${esc(r.name)}</td>`
+                    + `<td class="num">${amount(r.allocated)}</td><td class="num">${amount(r.spent)}</td><td class="num">${amount(r.remaining)}</td><td>${esc(r.note)}</td>`
+                    + r.extra.map(v => `<td${typeof v === "number" ? ` class="num"` : ""}>${esc(typeof v === "number" ? fmt.format(v) : v)}</td>`).join("") + `</tr>`;
+            }).join("");
+            return `<section class="p-budget"><h2>${esc(b.code)} – ${esc(b.name)} <small>${esc(y.year)}</small></h2>
+                <p class="p-sum">Příjmy ${amount(s.income)} (přijato ${amount(s.received)}) · Naplánováno na výdaje ${amount(s.allocated)} · Vyčerpáno ${amount(s.spent)} · K rozdělení ${amount(s.unassigned)} · Zbývá dočerpat ${amount(s.remaining)}</p>
+                <table><thead><tr><th>Číslo</th><th>Název</th><th class="num">Naplánováno</th><th class="num">Vyčerpáno</th><th class="num">Zbývá</th><th>Poznámka</th>${names.map(n => `<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></section>`;
+        }).join("");
+        let el = $("printYear");
+        if (!el) { el = document.createElement("div"); el.id = "printYear"; document.body.appendChild(el); }
+        el.innerHTML = `<h1>Rozpočet ČSMP ${esc(y.year)}</h1>` + html;
+        document.body.classList.add("print-year");
+        const cleanup = () => { document.body.classList.remove("print-year"); el.innerHTML = ""; window.removeEventListener("afterprint", cleanup); };
+        window.addEventListener("afterprint", cleanup);
+        setTimeout(() => window.print(), 50);
     }
 
     function importJson(file) {
@@ -1763,16 +1862,18 @@
 
     function setupBudgetMenu() {
         const tabOf = t => t && t.closest ? t.closest('#budgetTabs [data-action="select-budget"]') : null;
-        const openFor = tab => {
-            if ($("dialog").open) return; // podržení na Androidu vyvolá i contextmenu – neotvírat dvakrát
-            budgetMenu(tab.getAttribute("data-code"));
+        const openFor = (tab, x, y) => {
+            if (closeMenu) return; // podržení na Androidu vyvolá i contextmenu – neotvírat dvakrát
+            if (x === undefined) { const r = tab.getBoundingClientRect(); x = r.left + 8; y = r.bottom; }
+            budgetMenu(tab.getAttribute("data-code"), { x, y, returnFocus: tab });
         };
         // pravé tlačítko myši, klávesa Menu / Shift+F10, na Androidu i podržení prstu
         document.addEventListener("contextmenu", e => {
             const tab = tabOf(e.target);
             if (!tab) return;
             e.preventDefault();
-            openFor(tab);
+            const fromKeyboard = e.clientX === 0 && e.clientY === 0 || e.button === -1;
+            openFor(tab, fromKeyboard ? undefined : e.clientX, fromKeyboard ? undefined : e.clientY);
         });
         // podržení prstu (iOS contextmenu nevyvolá)
         let timer = null, start = null;
@@ -1788,7 +1889,7 @@
                 suppressTabClick = true;
                 setTimeout(() => { suppressTabClick = false; }, 1500);
                 if (navigator.vibrate) { try { navigator.vibrate(10); } catch (_) { /* nepodstatné */ } }
-                openFor(tab);
+                openFor(tab, start.x, start.y);
             }, 550);
         }, { passive: true });
         document.addEventListener("touchmove", e => {

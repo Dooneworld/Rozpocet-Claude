@@ -861,6 +861,41 @@
         return lines.join("\r\n");
     }
 
+    /**
+     * List sešitu Excel za rozpočet (pro XlsxWriter): nadpis, záhlaví, výdaje a příjmy s kapitolami
+     * (tučně) a položkami (odsazení podle hloubky), na konci součty. Styly: 1 tučně, 2 částka, 3 tučná částka, 4 záhlaví.
+     */
+    function budgetToSheet(budget, year) {
+        const extraNames = csvColumnNames(budget);
+        const head = ["Číslo", "Název", "Naplánováno (Kč)", "Vyčerpáno (Kč)", "Zbývá (Kč)", "Poznámka"].concat(extraNames);
+        const rows = [
+            [{ v: budget.code + " – " + budget.name + (year ? " (" + year + ")" : ""), s: 1 }],
+            head.map(h => ({ v: h, s: 4 }))
+        ];
+        let kind = null;
+        flattenBudget(budget).forEach(r => {
+            if (r.kind !== kind) {
+                kind = r.kind;
+                rows.push([null, { v: kind === KIND.INCOME ? "PŘÍJMY" : "VÝDAJE", s: 1 }]);
+            }
+            const ch = r.type === "chapter";
+            const amount = n => ({ v: n, s: ch ? 3 : 2 });
+            rows.push([
+                { v: r.number, s: ch ? 1 : 0 },
+                { v: "    ".repeat(Math.max(0, r.depth - 1)) + (r.name || ""), s: ch ? 1 : 0 },
+                amount(r.allocated), amount(r.spent), amount(r.remaining),
+                r.note || ""
+            ].concat(r.extra.map(v => typeof v === "number" ? { v, s: ch ? 3 : 2 } : v)));
+        });
+        const s = budgetSummary(budget);
+        rows.push([]);
+        rows.push([null, { v: "Příjmy celkem", s: 1 }, { v: s.income, s: 3 }, { v: s.received, s: 3 }, { v: s.income - s.received, s: 3 }]);
+        rows.push([null, { v: "Výdaje celkem", s: 1 }, { v: s.allocated, s: 3 }, { v: s.spent, s: 3 }, { v: s.allocated - s.spent, s: 3 }]);
+        rows.push([null, { v: "K rozdělení (příjmy − naplánované výdaje)", s: 1 }, { v: s.unassigned, s: 3 }]);
+        rows.push([null, { v: "Zbývá dočerpat (příjmy − vyčerpané výdaje)", s: 1 }, null, null, { v: s.remaining, s: 3 }]);
+        return { name: budget.code, rows, freeze: 2, widths: [10, 48, 16, 16, 16, 30].concat(extraNames.map(() => 16)) };
+    }
+
     // ------------------------------------------------------------ ukázková data
 
     /** Ukázková struktura (smyšlené částky) pro první spuštění. */
@@ -905,7 +940,7 @@
         addYear, deleteYear, copyBudgetStructure, addBudget, moveBudget, renameBudget, duplicateBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets,
-        normalizeState, flattenBudget, budgetToCsv, sampleState
+        normalizeState, flattenBudget, budgetToCsv, budgetToSheet, sampleState
     };
 
     if (typeof module !== "undefined" && module.exports) module.exports = api;
