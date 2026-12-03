@@ -44,6 +44,17 @@
     const AMOUNT_COLUMNS = ["allocated", "spent", "remaining"];
     const KIND = { EXPENSE: "expense", INCOME: "income" };
 
+    /*
+     * Podrobná práva ke kapitole (podle hlavní kapitoly). Plná práva má správce rozpočtu,
+     * administrátor a režim jen v prohlížeči; žádná práva = jen čtení. hidden = skryté sloupce
+     * ("allocated", "spent", "remaining", "note" nebo id volitelného sloupce).
+     */
+    const RIGHT_KEYS = ["allocated", "spent", "extra", "note", "structure", "columns"];
+    const FULL_RIGHTS = Object.freeze({ allocated: true, spent: true, extra: true, note: true, structure: true, columns: true, hidden: new Set() });
+    const NO_RIGHTS = Object.freeze({ allocated: false, spent: false, extra: false, note: false, structure: false, columns: false, hidden: new Set() });
+    /** Smí uživatel v kapitole měnit aspoň něco u položek? */
+    function canEditAnyField(r) { return !!(r && (r.allocated || r.spent || r.extra || r.note || r.structure)); }
+
     function uid() {
         return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     }
@@ -813,13 +824,13 @@
             const own = info.root.columns || [];
             const cols = names.map(n => own.find(c => c.name.toLowerCase() === n.toLowerCase()) || null);
             rows.push({
-                type: "chapter", kind: info.kind, depth: info.depth, number: info.number, name: ch.name,
+                type: "chapter", kind: info.kind, depth: info.depth, number: info.number, name: ch.name, root: info.root.id,
                 allocated: t.allocated, spent: t.spent, remaining: t.remaining, note: "",
                 extra: cols.map(c => c && c.type === "number" ? chapterColumnSum(ch, c.id) : "")
             });
             ch.items.forEach((it, i) => {
                 rows.push({
-                    type: "item", kind: info.kind, depth: info.depth + 1, number: itemNumber(info, ch, i), name: it.name,
+                    type: "item", kind: info.kind, depth: info.depth + 1, number: itemNumber(info, ch, i), name: it.name, root: info.root.id,
                     allocated: it.allocated, spent: it.spent, remaining: it.allocated - it.spent, note: it.note,
                     extra: cols.map(c => {
                         if (!c) return "";
@@ -862,10 +873,28 @@
     }
 
     /**
+     * Kopie rozpočtu pro export bez sloupců a poznámek, které má uživatel skryté (hiddenOf(rootId) → Set
+     * id sloupců a klíčů allocated / spent / remaining / note). Skryté částky vynechá až budgetToSheet / tisk.
+     */
+    function maskBudget(budget, hiddenOf) {
+        const copy = deepClone(budget);
+        [KIND.EXPENSE, KIND.INCOME].forEach(kind => copy[kind].forEach(root => {
+            const hidden = hiddenOf(root.id);
+            if (!hidden || !hidden.size) return;
+            root.columns = (root.columns || []).filter(c => !hidden.has(c.id));
+            forEachItem(root, it => {
+                if (hidden.has("note")) it.note = "";
+                Object.keys(it.extra || {}).forEach(k => { if (hidden.has(k)) delete it.extra[k]; });
+            });
+        }));
+        return copy;
+    }
+
+    /**
      * List sešitu Excel za rozpočet (pro XlsxWriter): nadpis, záhlaví, výdaje a příjmy s kapitolami
      * (tučně) a položkami (odsazení podle hloubky), na konci součty. Styly: 1 tučně, 2 částka, 3 tučná částka, 4 záhlaví.
      */
-    function budgetToSheet(budget, year) {
+    function budgetToSheet(budget, year, hiddenOf) {
         const extraNames = csvColumnNames(budget);
         const head = ["Číslo", "Název", "Naplánováno (Kč)", "Vyčerpáno (Kč)", "Zbývá (Kč)", "Poznámka"].concat(extraNames);
         const rows = [
@@ -879,11 +908,12 @@
                 rows.push([null, { v: kind === KIND.INCOME ? "PŘÍJMY" : "VÝDAJE", s: 1 }]);
             }
             const ch = r.type === "chapter";
-            const amount = n => ({ v: n, s: ch ? 3 : 2 });
+            const hidden = hiddenOf ? hiddenOf(r.root) : null;
+            const amount = (k, n) => hidden && hidden.has(k) ? null : { v: n, s: ch ? 3 : 2 };
             rows.push([
                 { v: r.number, s: ch ? 1 : 0 },
                 { v: "    ".repeat(Math.max(0, r.depth - 1)) + (r.name || ""), s: ch ? 1 : 0 },
-                amount(r.allocated), amount(r.spent), amount(r.remaining),
+                amount("allocated", r.allocated), amount("spent", r.spent), amount("remaining", r.remaining),
                 r.note || ""
             ].concat(r.extra.map(v => typeof v === "number" ? { v, s: ch ? 3 : 2 } : v)));
         });
@@ -930,7 +960,7 @@
     }
 
     const api = {
-        SCHEMA_VERSION, KIND, COLUMN_TYPES, AMOUNT_COLUMNS,
+        SCHEMA_VERSION, KIND, COLUMN_TYPES, AMOUNT_COLUMNS, RIGHT_KEYS, FULL_RIGHTS, NO_RIGHTS, canEditAnyField,
         uid, deepClone, toNumber, isValidNumber,
         createState, createBudget, createChapter, createItem,
         getYear, getBudget, walkChapters, findChapter, findItem, itemNumber, isInSubtree, countSubtree,
@@ -940,7 +970,7 @@
         addYear, deleteYear, copyBudgetStructure, addBudget, moveBudget, renameBudget, duplicateBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets,
-        normalizeState, flattenBudget, budgetToCsv, budgetToSheet, sampleState
+        normalizeState, flattenBudget, budgetToCsv, budgetToSheet, maskBudget, sampleState
     };
 
     if (typeof module !== "undefined" && module.exports) module.exports = api;
