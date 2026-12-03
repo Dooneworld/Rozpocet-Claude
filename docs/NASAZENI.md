@@ -101,20 +101,30 @@ Supabase).
 3. Další lidi založte v Supabase (*Authentication → Users → Add user*, s **Auto Confirm User**)
    a pošlete jim adresu aplikace a dočasné heslo.
 4. V aplikaci na záložce **🛡 Administrace** (vidí ji jen administrátor):
-   - Sekce jsou v pořadí **Uživatelé a jejich role**, **Práva rolí k rozpočtům** a **Role**.
+   - Sekce jsou v pořadí **Uživatelé a jejich role**, **Práva rolí k rozpočtům**, **Podrobná práva v kapitolách** a **Role**.
    - **Role**: výchozí jsou *Administrátor*, *Manažer*, *Člen VV* a *Repre trenér*. Role můžete
      přidávat, přejmenovávat a mazat. Plný přístup ke všemu má jen role *Administrátor*
      (nelze ji smazat ani tento přístup dát jiné roli); ostatním rolím se nastavují práva níže.
    - **Práva rolí k rozpočtům**: u každé role a každého rozpočtu zvolte
      - **nic**: rozpočet vůbec nevidí,
      - **čtení**: vidí rozpočet, nic nemění,
-     - **úpravy**: přidává, upravuje, přesouvá a maže kapitoly a položky.
-     - **úpravy + sloupce**: navíc přidává, přejmenovává, maže a přehazuje sloupce kapitol
-       (administrátor smí vždy).
+     - **úpravy**: mění výdajové kapitoly podle podrobných práv (bez nastavení: přidává, upravuje,
+       přesouvá a maže položky a podkapitoly, mění naplánováno, poznámky a hodnoty sloupců),
+     - **správce rozpočtu**: smí v rozpočtu vše (administrátor smí vždy vše).
+
+     Příjmové kapitoly (včetně položek), vyčerpáno/čerpáno, zakládání, mazání a přesun hlavních
+     kapitol a pořadí sloupců částek mění **jen správce rozpočtu a administrátor**.
 
      Sloupec **Všechny** platí pro všechny rozpočty, i ty založené později. Práva se vážou na kód
      rozpočtu (např. REPRE), takže platí ve všech letech a po založení nového roku se nic nenastavuje.
      Výchozí nastavení: Manažer = úpravy všeho, Člen VV = čtení všeho, Repre trenér = úpravy REPRE.
+   - **Podrobná práva v kapitolách**: zvolte roli a rozpočet aktuálního roku a u každé hlavní kapitoly
+     zaškrtněte, co role s právem *úpravy* smí: *Naplánováno*, *Hodnoty sloupců*, *Poznámka*,
+     *Položky a podkapitoly* (přidat, smazat, přejmenovat, přesunout), *Spravovat sloupce* (přidat,
+     smazat, upravit a přehazovat volitelné sloupce kapitoly). Ve sloupci *Skryté sloupce* vyberte,
+     které sloupce role v kapitole neuvidí (platí i pro roli s právem *čtení*; hodnoty se jen nezobrazují).
+     Tlačítko *Výchozí* nastavení zruší. Nastavení patří rozpočtu daného roku; kopie roku ho přenese.
+     Všechna zápisová práva hlídá i databáze.
    - **Uživatelé a jejich role**: zaškrtněte každému jednu nebo více rolí. Při více rolích platí
      nejvyšší právo; sloupec *Výsledný přístup* ukazuje, co uživatel skutečně uvidí.
 

@@ -44,6 +44,17 @@
     const AMOUNT_COLUMNS = ["allocated", "spent", "remaining"];
     const KIND = { EXPENSE: "expense", INCOME: "income" };
 
+    /*
+     * Podrobná práva ke kapitole (podle hlavní kapitoly). Plná práva má správce rozpočtu,
+     * administrátor a režim jen v prohlížeči; žádná práva = jen čtení. hidden = skryté sloupce
+     * ("allocated", "spent", "remaining", "note" nebo id volitelného sloupce).
+     */
+    const RIGHT_KEYS = ["allocated", "spent", "extra", "note", "structure", "columns"];
+    const FULL_RIGHTS = Object.freeze({ allocated: true, spent: true, extra: true, note: true, structure: true, columns: true, hidden: new Set() });
+    const NO_RIGHTS = Object.freeze({ allocated: false, spent: false, extra: false, note: false, structure: false, columns: false, hidden: new Set() });
+    /** Smí uživatel v kapitole měnit aspoň něco u položek? */
+    function canEditAnyField(r) { return !!(r && (r.allocated || r.spent || r.extra || r.note || r.structure)); }
+
     function uid() {
         return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     }
@@ -895,7 +906,7 @@
     }
 
     const api = {
-        SCHEMA_VERSION, KIND, COLUMN_TYPES, AMOUNT_COLUMNS,
+        SCHEMA_VERSION, KIND, COLUMN_TYPES, AMOUNT_COLUMNS, RIGHT_KEYS, FULL_RIGHTS, NO_RIGHTS, canEditAnyField,
         uid, deepClone, toNumber, isValidNumber,
         createState, createBudget, createChapter, createItem,
         getYear, getBudget, walkChapters, findChapter, findItem, itemNumber, isInSubtree, countSubtree,
