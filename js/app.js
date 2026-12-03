@@ -642,20 +642,21 @@
             <p class="muted small admin-intro">Tuto záložku vidí jen administrátor. Uživatel může mít více rolí, platí nejvyšší z jejich práv. Změny se ukládají hned.</p>
 
             <div class="card admin-card">
-                <h3>Role</h3>
-                <ul class="role-rows">
-                ${d.roles.map(r => `
-                    <li class="role-row">
-                        <input type="text" class="role-name" value="${esc(r.name)}" maxlength="60" data-role-name="${esc(r.id)}" aria-label="Název role ${esc(r.name)}">
-                        <label class="check" title="Administrátor vidí a upravuje vše, včetně této záložky"><input type="checkbox" data-role-admin="${esc(r.id)}"${r.is_admin ? " checked" : ""}> administrátor</label>
-                        <span class="muted small role-count">${plural(userCount(r.id))}</span>
-                        <button type="button" class="icon-btn" data-action="delete-role" data-id="${esc(r.id)}" aria-label="Smazat roli ${esc(r.name)}" title="Smazat roli">✕</button>
-                    </li>`).join("")}
-                </ul>
-                <form class="role-add" id="roleAddForm">
-                    <input type="text" id="newRoleName" maxlength="60" placeholder="Nová role, např. Pokladník" aria-label="Název nové role" required>
-                    <button type="submit" class="btn btn-primary">+ Přidat roli</button>
-                </form>
+                <h3>Uživatelé a jejich role</h3>
+                <p class="muted small">Nové uživatele zakládáte v Supabase (Authentication → Users → Add user, s Auto Confirm User). Pak se tu objeví a zaškrtnete jim role.</p>
+                <div class="table-scroll">
+                <table class="matrix users">
+                    <thead><tr><th scope="col">Uživatel</th>${d.roles.map(r => `<th scope="col">${esc(r.name)}</th>`).join("")}<th scope="col">Výsledný přístup</th></tr></thead>
+                    <tbody>
+                    ${d.users.map(u => {
+                        const mine = rolesOfUser(u.user_id).map(r => r.id);
+                        return `<tr><th scope="row" class="user-cell">${esc(u.email)}${u.user_id === store.user.id ? ` <span class="muted">(vy)</span>` : ""}</th>
+                        ${d.roles.map(r => `<td class="center"><input type="checkbox" class="big-check" data-user-role="${esc(u.user_id)}" value="${esc(r.id)}"${mine.includes(r.id) ? " checked" : ""} aria-label="${esc(u.email)}: ${esc(r.name)}"></td>`).join("")}
+                        <td class="eff">${effText(u)}</td></tr>`;
+                    }).join("")}
+                    </tbody>
+                </table>
+                </div>
             </div>
 
             <div class="card admin-card">
@@ -676,21 +677,21 @@
             </div>
 
             <div class="card admin-card">
-                <h3>Uživatelé a jejich role</h3>
-                <p class="muted small">Nové uživatele zakládáte v Supabase (Authentication → Users → Add user, s Auto Confirm User). Pak se tu objeví a zaškrtnete jim role.</p>
-                <div class="table-scroll">
-                <table class="matrix users">
-                    <thead><tr><th scope="col">Uživatel</th>${d.roles.map(r => `<th scope="col">${esc(r.name)}</th>`).join("")}<th scope="col">Výsledný přístup</th></tr></thead>
-                    <tbody>
-                    ${d.users.map(u => {
-                        const mine = rolesOfUser(u.user_id).map(r => r.id);
-                        return `<tr><th scope="row" class="user-cell">${esc(u.email)}${u.user_id === store.user.id ? ` <span class="muted">(vy)</span>` : ""}</th>
-                        ${d.roles.map(r => `<td class="center"><input type="checkbox" class="big-check" data-user-role="${esc(u.user_id)}" value="${esc(r.id)}"${mine.includes(r.id) ? " checked" : ""} aria-label="${esc(u.email)}: ${esc(r.name)}"></td>`).join("")}
-                        <td class="eff">${effText(u)}</td></tr>`;
-                    }).join("")}
-                    </tbody>
-                </table>
-                </div>
+                <h3>Role</h3>
+                <p class="muted small">Plný přístup má jen role administrátora, ostatním rolím se práva nastavují výše.</p>
+                <ul class="role-rows">
+                ${d.roles.map(r => `
+                    <li class="role-row">
+                        <input type="text" class="role-name" value="${esc(r.name)}" maxlength="60" data-role-name="${esc(r.id)}" aria-label="Název role ${esc(r.name)}">
+                        ${r.is_admin ? `<span class="chip chip-admin" title="Administrátor vidí a upravuje vše, včetně této záložky">plný přístup</span>` : ""}
+                        <span class="muted small role-count">${plural(userCount(r.id))}</span>
+                        ${r.is_admin ? "" : `<button type="button" class="icon-btn" data-action="delete-role" data-id="${esc(r.id)}" aria-label="Smazat roli ${esc(r.name)}" title="Smazat roli">✕</button>`}
+                    </li>`).join("")}
+                </ul>
+                <form class="role-add" id="roleAddForm">
+                    <input type="text" id="newRoleName" maxlength="60" placeholder="Nová role, např. Pokladník" aria-label="Název nové role" required>
+                    <button type="submit" class="btn btn-primary">+ Přidat roli</button>
+                </form>
             </div>`;
 
         function accessCell(r, code, label) {
@@ -723,8 +724,6 @@
             const ids = [...$("adminView").querySelectorAll("input[data-user-role]")]
                 .filter(x => x.getAttribute("data-user-role") === userId && x.checked).map(x => x.value);
             adminChange("Role uživatele uloženy", () => store.setUserRoles(userId, ids));
-        } else if (t.hasAttribute("data-role-admin")) {
-            adminChange(t.checked ? "Role má plný přístup" : "Role už není administrátorská", () => store.setRoleAdmin(t.getAttribute("data-role-admin"), t.checked));
         } else if (t.hasAttribute("data-role-name")) {
             const role = adminData && adminData.roles.find(r => r.id === t.getAttribute("data-role-name"));
             if (role && t.value.trim() === role.name) return;

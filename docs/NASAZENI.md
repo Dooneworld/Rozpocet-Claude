@@ -101,8 +101,10 @@ Supabase).
 3. Další lidi založte v Supabase (*Authentication → Users → Add user*, s **Auto Confirm User**)
    a pošlete jim adresu aplikace a dočasné heslo.
 4. V aplikaci na záložce **🛡 Administrace** (vidí ji jen administrátor):
+   - Sekce jsou v pořadí **Uživatelé a jejich role**, **Práva rolí k rozpočtům** a **Role**.
    - **Role**: výchozí jsou *Administrátor*, *Manažer*, *Člen VV* a *Repre trenér*. Role můžete
-     přidávat, přejmenovávat a mazat; zaškrtnutím *administrátor* dostane role plný přístup ke všemu.
+     přidávat, přejmenovávat a mazat. Plný přístup ke všemu má jen role *Administrátor*
+     (nelze ji smazat ani tento přístup dát jiné roli); ostatním rolím se nastavují práva níže.
    - **Práva rolí k rozpočtům**: u každé role a každého rozpočtu zvolte
      - **nic**: rozpočet vůbec nevidí,
      - **čtení**: vidí rozpočet, nic nemění,
