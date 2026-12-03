@@ -128,6 +128,38 @@ test("nový rok zkopíruje strukturu s novými id a vynulovaným čerpáním", (
     assert.deepEqual(s.years.map(y => y.year), [2026, 2027, 2028]);
 });
 
+test("duplikace rozpočtu: nové id, nový kód, volba částek, pořadí", () => {
+    const { s, a } = fixture();
+    M.addBudget(s, 2026, "MLADEZ", "Mládež");
+    const copy = M.duplicateBudget(s, 2026, "SVAZ", 2026, " svaz2 ", "Kopie", "allocated");
+    assert.deepEqual(M.getYear(s, 2026).budgets.map(b => b.code), ["SVAZ", "SVAZ2", "MLADEZ"]);
+    assert.equal(copy.name, "Kopie");
+    const it = copy.expense[0].items[0];
+    assert.notEqual(it.id, a.id);
+    assert.equal(it.allocated, 1000);
+    assert.equal(it.spent, 0);
+    assert.equal(M.duplicateBudget(s, 2026, "SVAZ", 2026, "S3", "", "all").expense[0].items[0].spent, a.spent);
+    assert.equal(M.duplicateBudget(s, 2026, "SVAZ", 2026, "S4", "", "none").expense[0].items[0].allocated, 0);
+    // zdroj zůstal beze změny
+    assert.equal(M.getBudget(s, 2026, "SVAZ").expense[0].items[0].id, a.id);
+    assert.throws(() => M.duplicateBudget(s, 2026, "SVAZ", 2026, "MLADEZ"), /už v roce 2026 existuje/);
+    assert.throws(() => M.duplicateBudget(s, 2026, "SVAZ", 2026, "špatně"), /Kód rozpočtu/);
+    assert.throws(() => M.duplicateBudget(s, 2026, "SVAZ", 2030, "X"), /Cílový rok/);
+    M.addYear(s, 2027);
+    M.duplicateBudget(s, 2026, "SVAZ", 2027, "SVAZ", "");
+    assert.equal(M.getBudget(s, 2027, "SVAZ").name, "SVAZ");
+});
+
+test("přejmenování rozpočtu může změnit i kód", () => {
+    const { s } = fixture();
+    M.addBudget(s, 2026, "MLADEZ", "Mládež");
+    assert.equal(M.renameBudget(s, 2026, "SVAZ", "Svaz nový"), "SVAZ");
+    assert.equal(M.renameBudget(s, 2026, "SVAZ", "Svaz", "svaz_x"), "SVAZ_X");
+    assert.equal(M.getBudget(s, 2026, "SVAZ_X").name, "Svaz");
+    assert.throws(() => M.renameBudget(s, 2026, "SVAZ_X", "x", "MLADEZ"), /už v roce/);
+    assert.throws(() => M.renameBudget(s, 2026, "SVAZ_X", "x", "a b"), /Kód rozpočtu/);
+});
+
 test("normalizeState odmítne nesmysly a zachová data", () => {
     const { s } = fixture();
     const round = M.normalizeState(JSON.parse(JSON.stringify(s)));

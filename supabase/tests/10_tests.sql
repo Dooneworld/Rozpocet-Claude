@@ -411,3 +411,41 @@ do $$ begin assert (select sum(allocated) from items i join budgets b on b.id = 
 -- smazání roku smaže vše pod ním
 delete from years where year = 2028;
 do $$ begin assert not exists (select 1 from budgets where year = 2028); end $$;
+
+-- ---------------------------------------------------------------- duplikace rozpočtu (008)
+do $$
+declare
+    b26 uuid := (select id from budgets where year = 2026 and code = 'SVAZ');
+    d uuid;
+begin
+    d := duplicate_budget(b26, 2026, ' svaz_kopie ', 'Kopie svazu', 'all');
+    assert (select code from budgets where id = d) = 'SVAZ_KOPIE';
+    assert (select count(*) from chapters where budget_id = d) = (select count(*) from chapters where budget_id = b26);
+    assert (select count(*) from items where budget_id = d) = (select count(*) from items where budget_id = b26);
+    assert (select sum(spent) from items where budget_id = d) = (select sum(spent) from items where budget_id = b26), 'all = i čerpání';
+    assert not exists (select 1 from chapters c join chapters p on p.id = c.parent_id where c.budget_id = d and p.budget_id <> d);
+    assert (select extra from items where budget_id = d and name = 'Hrana')
+         = jsonb_build_object((select id from chapter_columns where budget_id = d and name = 'Číslo smlouvy')::text, 'S-1',
+                              (select id from chapter_columns where budget_id = d and name = 'Počet osob')::text, '3'), 'hodnoty na nové sloupce';
+    assert (select position from budgets where id = d) = (select position from budgets where id = b26) + 1, 'kopie hned za zdrojem';
+    assert (select array_agg(position order by position) from budgets where year = 2026)
+         = (select array_agg(g - 1) from generate_series(1, (select count(*)::int from budgets where year = 2026)) g), 'pořadí bez děr';
+    d := duplicate_budget(b26, 2027, 'SVAZ_B', '', 'none');
+    assert (select name from budgets where id = d) = 'SVAZ_B', 'prázdný název = kód';
+    assert (select sum(allocated) + sum(spent) from items where budget_id = d) = 0, 'none = vše vynulováno';
+    d := duplicate_budget(b26, 2027, 'SVAZ_C', 'C');
+    assert (select sum(spent) from items where budget_id = d) = 0, 'výchozí = vynulovat čerpání';
+    assert (select sum(allocated) from items where budget_id = d) = (select sum(allocated) from items where budget_id = b26);
+end $$;
+select expect_error($q$ select duplicate_budget((select id from budgets where year = 2026 and code = 'SVAZ'), 2026, 'SVAZ_KOPIE', 'x') $q$, 'RB400');
+select expect_error($q$ select duplicate_budget((select id from budgets where year = 2026 and code = 'SVAZ'), 2026, 'a b', 'x') $q$, 'RB400');
+select expect_error($q$ select duplicate_budget((select id from budgets where year = 2026 and code = 'SVAZ'), 2099, 'NOVY', 'x') $q$, 'RB400');
+select expect_error($q$ select duplicate_budget((select id from budgets where year = 2026 and code = 'SVAZ'), 2026, 'NOVY', 'x', 'vse') $q$, 'RB400');
+select expect_error($q$ select duplicate_budget(gen_random_uuid(), 2026, 'NOVY', 'x') $q$, 'RB409');
+-- změna kódu (přejmenování) smí jen administrátor
+update budgets set code = 'SVAZ_K2' where year = 2026 and code = 'SVAZ_KOPIE';
+do $$ begin assert exists (select 1 from budgets where year = 2026 and code = 'SVAZ_K2'); end $$;
+-- jen administrátor
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+select expect_error($q$ select duplicate_budget((select id from budgets where year = 2026 and code = 'SVAZ'), 2026, 'NOVY', 'x') $q$, '42501');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
