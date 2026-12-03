@@ -308,6 +308,20 @@ body.busy .busy-bar { opacity: 1; }
 
 /* jen čtení */
 body.read-only .kind-head .btn { display: none; }
+/* hlavní kapitoly zakládá jen správce rozpočtu a administrátor */
+body.no-root-edit .kind-head .btn { display: none; }
+/* skrytý sloupec částky: prázdná buňka, aby částky zůstaly pod sebou */
+.c-hidden { visibility: hidden; }
+.field input:disabled, .field textarea:disabled { opacity: .6; cursor: not-allowed; }
+
+/* podrobná práva v kapitolách (administrace) */
+.rights-pick { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 0; }
+.rights-pick label { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.rights-pick select { max-width: 100%; }
+.rights-note { margin: 4px 0 8px; }
+.matrix.rights tbody th { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.rights-hidden { display: flex; flex-wrap: wrap; gap: 4px 10px; min-width: 220px; }
+.chip-check { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; white-space: nowrap; }
 
 /* konflikt souběžné úpravy */
 .diff { width: 100%; border-collapse: collapse; font-size: 14px; margin: 8px 0; }

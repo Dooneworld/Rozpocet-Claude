@@ -54,7 +54,8 @@
         });
         this.state = M.createState();
         this.user = null;          // { id, email, isAdmin, roleNames }
-        this.access = {};          // budgetId → 'admin' | 'edit' | 'read'
+        this.access = {};          // budgetId → 'admin' | 'manage' | 'edit' | 'read'
+        this.rights = {};          // id hlavní kapitoly → podrobná práva (my_chapter_rights)
         this.loadedYear = null;
         this.listeners = [];
         this.channel = null;
@@ -129,15 +130,28 @@
             const a = this.access[budget.id];
             return this.isAdmin() || a === "edit" || a === "manage";
         },
-        /** Přidávat, mazat a přehazovat sloupce smí admin nebo role s právem „úpravy + sloupce“. */
-        canManageColumns(budget) {
+        /** Správce rozpočtu (nebo admin) smí v rozpočtu vše: hlavní kapitoly, příjmy, vyčerpáno, pořadí částek. */
+        canManageBudget(budget) {
             if (!budget) return false;
             return this.isAdmin() || this.access[budget.id] === "manage";
+        },
+        /**
+         * Podrobná práva ke kapitole podle její hlavní kapitoly (rootId):
+         * { allocated, spent, extra, note, structure, columns, hidden: Set }. Hlídá je i databáze.
+         */
+        chapterRights(budget, rootId) {
+            if (this.canManageBudget(budget)) return M.FULL_RIGHTS;
+            const r = this.rights[rootId];
+            if (!r) return M.NO_RIGHTS;
+            return {
+                allocated: !!r.allocated, spent: !!r.spent, extra: !!r.extra, note: !!r.note,
+                structure: !!r.structure, columns: !!r.columns, hidden: new Set(r.hidden || [])
+            };
         },
         roleLabel(budget) {
             if (this.isAdmin()) return "administrátor";
             const r = budget && this.access[budget.id];
-            return r === "manage" ? "úpravy + sloupce" : r === "edit" ? "úpravy" : r === "read" ? "jen čtení" : "bez přístupu";
+            return r === "manage" ? "správce rozpočtu" : r === "edit" ? "úpravy (podle kapitol)" : r === "read" ? "jen čtení" : "bez přístupu";
         },
 
         // ---------------------------------------------------------------- načítání
@@ -159,17 +173,21 @@
             year = Number(year);
             const budgets = await this._q(this.client.from("budgets").select("id, year, code, name, position, created_at").eq("year", year).order("position").order("created_at"));
             const ids = budgets.map(b => b.id);
-            let chapters = [], items = [], access = [], columns = [];
+            let chapters = [], items = [], access = [], columns = [], rights = [];
             if (ids.length) {
-                [chapters, items, access, columns] = await Promise.all([
+                [chapters, items, access, columns, rights] = await Promise.all([
                     this._q(this.client.from("chapters").select("*").in("budget_id", ids).order("position")),
                     this._q(this.client.from("items").select("*").in("budget_id", ids).order("position")),
                     this._q(this.client.rpc("my_budget_access", { p_year: year })),
-                    this._q(this.client.from("chapter_columns").select("id, chapter_id, budget_id, name, type, position, width").in("budget_id", ids).order("position"))
+                    this._q(this.client.from("chapter_columns").select("id, chapter_id, budget_id, name, type, position, width").in("budget_id", ids).order("position")),
+                    // bez migrace 008 funkce chybí: role s právem úprav pak nic nemění (databáze by to stejně nedovolila jinak než dřív)
+                    this._q(this.client.rpc("my_chapter_rights", { p_year: year }).then(r => r.error ? { data: [], error: null } : r))
                 ]);
             }
             this.access = {};
             (access || []).forEach(a => { this.access[a.budget_id] = a.access; });
+            this.rights = {};
+            (rights || []).forEach(r => { this.rights[r.chapter_id] = r; });
 
             const byId = new Map();
             const built = budgets.map(b => ({
@@ -217,7 +235,7 @@
                 }, 400);
             };
             this.channel = this.client.channel("rozpocet-zmeny");
-            ["items", "chapters", "budgets", "chapter_columns", "years", "roles", "role_permissions", "user_roles"].forEach(table => {
+            ["items", "chapters", "budgets", "chapter_columns", "years", "roles", "role_permissions", "user_roles", "role_chapter_rights"].forEach(table => {
                 this.channel.on("postgres_changes", { event: "*", schema: "public", table }, onChange);
             });
             this.channel.subscribe();
@@ -416,19 +434,20 @@
         // ---------------------------------------------------------------- administrace: role a práva
         /** Vše pro záložku Administrace jedním voláním. */
         async loadAdmin() {
-            const [users, roles, permissions, userRoles, budgets] = await Promise.all([
+            const [users, roles, permissions, userRoles, budgets, chapterRights] = await Promise.all([
                 this._q(this.client.from("app_users").select("user_id, email, display_name").order("email")),
                 this._q(this.client.from("roles").select("id, name, is_admin, position").order("position")),
                 this._q(this.client.from("role_permissions").select("role_id, budget_code, access")),
                 this._q(this.client.from("user_roles").select("user_id, role_id")),
-                this._q(this.client.from("budgets").select("code, name, year").order("year"))
+                this._q(this.client.from("budgets").select("code, name, year").order("year")),
+                this._q(this.client.from("role_chapter_rights").select("*"))
             ]);
             // kódy rozpočtů ze všech let (název z posledního roku) + kódy, které už mají práva
             const codes = new Map();
             budgets.forEach(b => codes.set(b.code, b.name));
             permissions.forEach(p => { if (p.budget_code !== "*" && !codes.has(p.budget_code)) codes.set(p.budget_code, ""); });
             const budgetCodes = [...codes.entries()].map(([code, name]) => ({ code, name })).sort((a, b) => a.code.localeCompare(b.code));
-            return { users, roles, permissions, userRoles, budgetCodes };
+            return { users, roles, permissions, userRoles, budgetCodes, chapterRights };
         },
         async _adminWrite(promise) {
             this.lastOwnWrite = Date.now();
@@ -457,6 +476,18 @@
             } else {
                 await this._adminWrite(this.client.from("role_permissions").upsert({ role_id: roleId, budget_code: budgetCode, access }));
             }
+        },
+        /** Podrobná práva role k hlavní kapitole; rights = null vrátí výchozí stav. */
+        async setChapterRights(roleId, chapterId, rights) {
+            if (!rights) {
+                await this._adminWrite(this.client.rpc("reset_chapter_rights", { p_role: roleId, p_chapter: chapterId }));
+                return;
+            }
+            await this._adminWrite(this.client.rpc("set_chapter_rights", {
+                p_role: roleId, p_chapter: chapterId, p_allocated: !!rights.allocated, p_extra: !!rights.extra,
+                p_note: !!rights.note, p_structure: !!rights.structure, p_columns: !!rights.columns,
+                p_hidden: [...(rights.hidden || [])]
+            }));
         },
         async setUserRoles(userId, roleIds) {
             await this._adminWrite(this.client.rpc("set_user_roles", { p_user: userId, p_roles: roleIds }));

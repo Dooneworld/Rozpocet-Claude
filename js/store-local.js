@@ -61,7 +61,8 @@
         // ---------------------------------------------------------------- oprávnění (lokálně vše)
         isAdmin() { return true; },
         canEdit() { return true; },
-        canManageColumns() { return true; },
+        canManageBudget() { return true; },
+        chapterRights() { return M.FULL_RIGHTS; },
         roleLabel() { return "vše (data v prohlížeči)"; },
 
         get canUndo() { return this.undoStack.length > 0; },
