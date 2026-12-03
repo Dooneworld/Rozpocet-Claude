@@ -12,7 +12,8 @@ $$;
 grant usage on schema auth to anon, authenticated;
 grant execute on function auth.uid() to anon, authenticated;
 grant usage on schema public to anon, authenticated;
-alter default privileges in schema public grant all on tables to anon, authenticated;
+-- Novější projekty Supabase NEDÁVAJÍ tabulkám v public práva anon/authenticated automaticky;
+-- stub to napodobuje, práva přiděluje až migrace 007.
 create publication supabase_realtime;
 
 -- pomocná funkce testů: očekává chybu s daným SQLSTATE
