@@ -124,8 +124,17 @@
         async moveBudget(year, code, index) {
             this._mutate("Změněno pořadí rozpočtů", () => M.moveBudget(this.state, year, code, index));
         },
-        async renameBudget(year, code, name) {
-            this._mutate("Rozpočet přejmenován", () => M.renameBudget(this.state, year, code, name));
+        async renameBudget(year, code, name, newCode) {
+            let next;
+            this._mutate("Rozpočet přejmenován", () => { next = M.renameBudget(this.state, year, code, name, newCode); });
+            return next;
+        },
+        async duplicateBudget(year, code, targetYear, newCode, newName, amounts) {
+            let created;
+            this._mutate("Zkopírován rozpočet " + code, () => {
+                created = M.duplicateBudget(this.state, year, code, targetYear, newCode, newName, amounts);
+            });
+            return created.code;
         },
         async deleteBudget(year, code) {
             this._mutate("Smazán rozpočet " + code, () => M.deleteBudget(this.state, year, code));

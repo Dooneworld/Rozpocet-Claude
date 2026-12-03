@@ -466,8 +466,7 @@
     function addBudget(state, year, code, name) {
         const y = getYear(state, year);
         if (!y) throw new Error("Rok neexistuje.");
-        code = normalizeCode(code);
-        if (!/^[A-Z0-9_]{1,20}$/.test(code)) throw new Error("Kód rozpočtu smí obsahovat jen písmena A–Z, číslice a podtržítko (max. 20 znaků).");
+        code = checkBudgetCode(code);
         if (y.budgets.some(b => b.code === code)) throw new Error("Rozpočet " + code + " už v roce " + y.year + " existuje.");
         const b = createBudget(code, String(name || "").trim() || code);
         y.budgets.push(b);
@@ -485,10 +484,46 @@
         y.budgets.splice(index, 0, b);
     }
 
-    function renameBudget(state, year, code, name) {
+    function checkBudgetCode(code) {
+        code = normalizeCode(code);
+        if (!/^[A-Z0-9_]{1,20}$/.test(code)) throw new Error("Kód rozpočtu smí obsahovat jen písmena A–Z, číslice a podtržítko (max. 20 znaků).");
+        return code;
+    }
+
+    /** Přejmenuje rozpočet; newCode (volitelně) změní i kód. Vrací (případně nový) kód. */
+    function renameBudget(state, year, code, name, newCode) {
+        const y = getYear(state, year);
         const b = getBudget(state, year, code);
         if (!b) throw new Error("Rozpočet neexistuje.");
+        let next = b.code;
+        if (newCode !== undefined && newCode !== null && normalizeCode(newCode) !== b.code) {
+            next = checkBudgetCode(newCode);
+            if (y.budgets.some(x => x.code === next)) throw new Error("Rozpočet " + next + " už v roce " + y.year + " existuje.");
+        }
+        b.code = next;
         b.name = String(name || "").trim() || b.code;
+        return next;
+    }
+
+    /**
+     * Zkopíruje rozpočet (kapitoly, podkapitoly, položky, vlastní sloupce) pod novým kódem do roku targetYear
+     * (stejného nebo jiného). amounts: "all" = zachovat naplánováno i vyčerpáno, "allocated" (výchozí) = vynulovat
+     * vyčerpáno, "none" = vynulovat všechny částky. Kopie se zařadí hned za zdroj (v jiném roce na konec).
+     */
+    function duplicateBudget(state, year, code, targetYear, newCode, newName, amounts) {
+        const src = getBudget(state, year, code);
+        if (!src) throw new Error("Rozpočet neexistuje.");
+        const ty = getYear(state, targetYear);
+        if (!ty) throw new Error("Cílový rok neexistuje.");
+        newCode = checkBudgetCode(newCode);
+        if (ty.budgets.some(b => b.code === newCode)) throw new Error("Rozpočet " + newCode + " už v roce " + ty.year + " existuje.");
+        const copy = copyBudgetStructure(src, amounts === "all" ? { keepAmounts: true } : { resetAllocated: amounts === "none" });
+        delete copy.id;
+        copy.code = newCode;
+        copy.name = String(newName || "").trim() || newCode;
+        const i = ty.year === Number(year) ? ty.budgets.indexOf(src) + 1 : ty.budgets.length;
+        ty.budgets.splice(i, 0, copy);
+        return copy;
     }
 
     function deleteBudget(state, year, code) {
@@ -878,7 +913,7 @@
         chapterTotals, kindTotals, budgetSummary, checkSpent, checkPlan, checkPlanMove, chapterColumnSum,
         COLUMN_WIDTH, COLUMN_WIDTH_MIN, COLUMN_WIDTH_MAX, columnWidth, widthOf,
         columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder, amountOrderOf,
-        addYear, deleteYear, copyBudgetStructure, addBudget, moveBudget, renameBudget, deleteBudget,
+        addYear, deleteYear, copyBudgetStructure, addBudget, moveBudget, renameBudget, duplicateBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets,
         normalizeState, flattenBudget, budgetToCsv, sampleState

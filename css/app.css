@@ -142,6 +142,8 @@ body {
     background: transparent; color: inherit; font: inherit; cursor: pointer; opacity: .8;
 }
 .tab.active { opacity: 1; border-bottom-color: currentColor; }
+/* podržení prstu otevře nabídku rozpočtu – bez systémové bubliny a výběru textu */
+.tab { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
 .tab[draggable="true"] { cursor: grab; }
 .tab.dragging { opacity: .4; }
 .tab.drop-before { box-shadow: inset 3px 0 0 currentColor; }
