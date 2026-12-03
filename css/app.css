@@ -292,6 +292,7 @@ body.item-dragging, body.item-dragging * { cursor: grabbing !important; user-sel
 .tree .row.drop-before { box-shadow: inset 0 3px 0 var(--accent); }
 .tree .row.drop-after { box-shadow: inset 0 -3px 0 var(--accent); }
 .tree .row.drop-into { box-shadow: inset 0 0 0 2px var(--accent); }
+body.item-dragging .tree > .chapter.no-drop { opacity: .45; }
 .tree .row.drop-denied { box-shadow: inset 0 0 0 2px var(--danger); cursor: no-drop; }
 .drag-ghost {
     position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; max-width: min(360px, 80vw);

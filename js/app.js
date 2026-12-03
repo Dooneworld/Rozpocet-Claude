@@ -1471,9 +1471,17 @@
         if (t) {
             ["drop-before", "drop-after", "drop-into", "drop-denied"].forEach(c => t.el.classList.toggle(c, c === t.cls));
         }
+        markNoDropChapters();
         // řádek přetahované položky (po překreslení při změně od jiného uživatele se značka obnoví)
         const src = document.querySelector(`.item-row[data-item="${CSS.escape(itemDrag.id)}"]`);
         if (src && !src.classList.contains("dragging")) src.classList.add("dragging");
+    }
+
+    /** Během tažení ztlumí hlavní kapitoly, do kterých uživatel nesmí přesouvat (vidí je, ale nemůže je měnit). */
+    function markNoDropChapters() {
+        document.querySelectorAll(".tree > .chapter[data-chapter]").forEach(el => {
+            el.classList.toggle("no-drop", !canEdit() || !rightsFor(el.getAttribute("data-chapter")).structure);
+        });
     }
 
     function moveItemGhost(x, y) {
@@ -1490,8 +1498,8 @@
         cancelAnimationFrame(d.raf);
         if (d.ghost) d.ghost.remove();
         document.body.classList.remove("item-dragging");
-        document.querySelectorAll(".tree .drop-before, .tree .drop-after, .tree .drop-into, .tree .drop-denied, .tree .dragging")
-            .forEach(el => el.classList.remove("drop-before", "drop-after", "drop-into", "drop-denied", "dragging"));
+        document.querySelectorAll(".tree .drop-before, .tree .drop-after, .tree .drop-into, .tree .drop-denied, .tree .dragging, .tree .no-drop")
+            .forEach(el => el.classList.remove("drop-before", "drop-after", "drop-into", "drop-denied", "dragging", "no-drop"));
         if (!t) return;
         if (t.denied) { toast("Do této kapitoly nemáte oprávnění přesouvat položky."); return; }
         const f = M.findItem(currentBudget(), d.id);
