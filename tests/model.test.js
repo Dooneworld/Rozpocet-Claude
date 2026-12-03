@@ -235,14 +235,33 @@ test("volitelné sloupce u hlavní kapitoly: přidání, hodnoty, součet, pořa
     assert.deepEqual(a.extra, { [t.id]: "S-1" });
 });
 
-test("přesuny mezi kapitolami převedou hodnoty sloupců podle názvu", () => {
-    const { b, c1, c2, a } = fixture();
+test("přesun položky: jiné sloupce cíle → prázdné hodnoty, stejné sloupce → hodnoty zachovány", () => {
+    const { b, c1, c2, a, bb } = fixture();
     const t1 = M.addColumn(b, c1.id, { name: "Termín" });
     const p1 = M.addColumn(b, c1.id, { name: "Místo" });
     const t2 = M.addColumn(b, c2.id, { name: "termín" });
     M.updateItem(b, a.id, { extra: { [t1.id]: "červen", [p1.id]: "Praha" } });
+    assert.deepEqual(M.moveItemLostColumns(b, a.id, c2.id).map(c => c.name), ["Termín", "Místo"]);
+    assert.deepEqual(M.moveItemLostColumns(b, bb.id, c2.id), [], "bez hodnot se nic neztratí");
+    assert.deepEqual(M.moveItemLostColumns(b, a.id, c1.id), [], "stejná kapitola");
     M.moveItem(b, a.id, c2.id);
-    assert.deepEqual(a.extra, { [t2.id]: "červen" }, "Místo v cílové kapitole není");
+    assert.deepEqual(a.extra, {}, "jiné sloupce: hodnoty prázdné");
+    // stejné sloupce (velikost písmen ani pořadí nehrají roli)
+    const p2 = M.addColumn(b, c2.id, { name: "MÍSTO" });
+    assert.ok(M.sameColumns(c1.columns, c2.columns));
+    assert.ok(!M.sameColumns(c1.columns, [{ name: "Termín" }, { name: "Místo", type: "number" }]), "jiný typ");
+    M.updateItem(b, a.id, { extra: { [t2.id]: "září", [p2.id]: "Brno" } });
+    assert.deepEqual(M.moveItemLostColumns(b, a.id, c1.id), []);
+    M.moveItem(b, a.id, c1.id, 0);
+    assert.deepEqual(a.extra, { [t1.id]: "září", [p1.id]: "Brno" });
+    assert.equal(c1.items[0], a);
+});
+
+test("přesun podkapitoly převede hodnoty sloupců podle názvu", () => {
+    const { b, c1, c2 } = fixture();
+    const t1 = M.addColumn(b, c1.id, { name: "Termín" });
+    M.addColumn(b, c1.id, { name: "Místo" });
+    const t2 = M.addColumn(b, c2.id, { name: "termín" });
     const sub = M.addChapter(b, null, c1.id, { name: "Pod" });
     const it = M.addItem(b, sub.id, { name: "X", allocated: 1, extra: { [t1.id]: "září" } });
     M.moveChapter(b, sub.id, { parentId: null, kind: "expense" });

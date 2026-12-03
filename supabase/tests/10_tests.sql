@@ -269,16 +269,27 @@ begin
 
     -- přesun položky do jiné hlavní kapitoly: hodnoty podle názvu sloupce
     declare
-        r2 uuid; pc uuid; moved uuid; e2 jsonb;
+        r2 uuid; pc uuid; moved uuid; e2 jsonb; r3 uuid; pc3 uuid; sc3 uuid;
     begin
         r2 := (add_chapter(b, 'expense', null, 'Akce')).id;
         assert (select amount_order from chapters where id = r2) = array['spent', 'allocated', 'remaining'], 'nová hlavní kapitola převezme pořadí';
         pc := (add_column(r2, 'počet OSOB', 'number')).id;
         moved := (add_item(c1, null, 'Přesouvaná', 0, 0, '', jsonb_build_object(k1::text, 'S-9', k2::text, '7'))).id;
+        -- jiné sloupce cíle → položka má sloupce cíle s prázdnými hodnotami (migrace 011)
         perform move_item(moved, null, r2, null);
-        assert (select extra from items where id = moved) = jsonb_build_object(pc::text, '7'), 'hodnota převzata podle názvu';
+        assert (select extra from items where id = moved) = '{}'::jsonb, 'jiné sloupce: hodnoty prázdné';
         perform move_item(moved, null, sub, null);
-        assert (select extra from items where id = moved) = jsonb_build_object(k2::text, '7'), 'zpět do podkapitoly';
+        assert (select extra from items where id = moved) = '{}'::jsonb, 'zpět do podkapitoly: hodnoty se neobnoví';
+        -- stejné sloupce (název bez ohledu na velikost písmen, typ, libovolné pořadí) → hodnoty zachovány
+        r3 := (add_chapter(b, 'expense', null, 'Akce se stejnými sloupci')).id;
+        pc3 := (add_column(r3, 'počet OSOB', 'number')).id;
+        sc3 := (add_column(r3, 'číslo smlouvy')).id;
+        perform update_item(moved, (select version from items where id = moved), 'Přesouvaná', 0, 0, '', jsonb_build_object(k1::text, 'S-9', k2::text, '7'));
+        perform move_item(moved, null, r3, null);
+        assert (select extra from items where id = moved) = jsonb_build_object(pc3::text, '7', sc3::text, 'S-9'), 'stejné sloupce: hodnoty zachovány';
+        perform move_item(moved, null, sub, null);
+        assert (select extra from items where id = moved) = jsonb_build_object(k1::text, 'S-9', k2::text, '7'), 'zpět se stejnými sloupci';
+        perform delete_chapter(r3, (select version from chapters where id = r3));
         -- podkapitola se stane hlavní: dostane kopii sloupců a pořadí
         perform update_item(moved, (select version from items where id = moved), 'Přesouvaná', 0, 0, '', jsonb_build_object(k1::text, 'S-9', k2::text, '7'));
         perform move_chapter(sub, null, null, null, null);
@@ -632,3 +643,29 @@ begin
     assert not exists (select 1 from role_chapter_rights where chapter_id = k1), 'práva podkapitoly odstraněna';
 end $$;
 delete from years where year = 2029;
+
+-- přesun položky do kapitoly s jinými sloupci smí i role bez práva měnit hodnoty sloupců (migrace 011):
+-- hodnoty se vyprázdní jako důsledek přesunu, ne úpravou
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+do $$
+declare
+    b uuid := (select id from budgets where year = 2026 and code = 'REPRE');
+    k4 uuid; k5 uuid; col uuid;
+begin
+    k4 := (add_chapter(b, 'expense', null, 'K4 přesun ze sloupců')).id;
+    k5 := (add_chapter(b, 'expense', null, 'K5 přesun do sloupců')).id;
+    col := (add_column(k4, 'Místo')).id;
+    perform add_column(k5, 'Místo');
+    perform add_column(k5, 'Termín');
+    perform add_item(k4, null, 'D1', 0, 0, '', jsonb_build_object(col::text, 'Praha'));
+    perform set_chapter_rights((select id from roles where name = 'Trenér'), k4, false, false, false, true, false, null);
+    perform set_chapter_rights((select id from roles where name = 'Trenér'), k5, false, false, false, true, false, null);
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
+do $$
+declare d1 uuid := (select id from items where name = 'D1');
+begin
+    perform move_item(d1, null, (select id from chapters where name = 'K5 přesun do sloupců'), null);
+    assert (select extra from items where id = d1) = '{}'::jsonb, 'jiné sloupce: prázdné hodnoty i bez práva k hodnotám';
+    assert (select chapter_id from items where id = d1) = (select id from chapters where name = 'K5 přesun do sloupců');
+end $$;
