@@ -10,6 +10,6 @@
  * NIKDY sem nevkládejte klíč „service_role“ / „secret“ ani heslo k databázi.
  */
 window.APP_CONFIG = {
-    supabaseUrl: "",
-    supabaseAnonKey: ""
+    supabaseUrl: "https://oudniizkiccgtrsdiieo.supabase.co",
+    supabaseAnonKey: "sb_publishable_eVhh9gFs4hXE6xYx3QWNvA_tT5dFr8S"
 };
