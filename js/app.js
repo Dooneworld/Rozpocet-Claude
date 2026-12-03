@@ -205,7 +205,7 @@
         const showAdmin = store.mode === "remote" && store.isAdmin();
         const reorder = store.isAdmin() && y && y.budgets.length > 1; // pořadí záložek mění administrátor přetažením
         const tabs = y ? y.budgets.map((b, i) =>
-            `<button type="button" role="tab" class="tab${onBudget && b.code === ui.budget ? " active" : ""}" aria-selected="${onBudget && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}"${reorder ? ` draggable="true" data-drag="budget" data-key="${esc(b.code)}" data-root="year-${y.year}" data-index="${i}" title="${esc(b.name)} – přetažením změníte pořadí"` : ""}>
+            `<button type="button" role="tab" class="tab${onBudget && b.code === ui.budget ? " active" : ""}" aria-selected="${onBudget && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}" aria-haspopup="menu" title="${esc(b.name)} – ${reorder ? "přetažením změníte pořadí, " : ""}pravým tlačítkem (na mobilu podržením) nabídka rozpočtu"${reorder ? ` draggable="true" data-drag="budget" data-key="${esc(b.code)}" data-root="year-${y.year}" data-index="${i}"` : ""}>
                 <span class="tab-code">${esc(b.code)}</span><span class="tab-name">${esc(b.name)}</span></button>`).join("") : "";
         $("budgetTabs").innerHTML = tabs
             + (y && store.isAdmin() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
@@ -1483,6 +1483,7 @@
                 { label: "Přidat rok…", value: "add-year" },
                 { label: "Přidat rozpočet…", value: "add-budget", disabled: !y },
                 { label: b ? "Přejmenovat rozpočet " + b.code + "…" : "Přejmenovat rozpočet", value: "rename-budget", disabled: !b },
+                { label: b ? "Duplikovat rozpočet " + b.code + "…" : "Duplikovat rozpočet", value: "duplicate-budget", disabled: !b },
                 { label: "Posunout rozpočet doleva", value: "budget-left", disabled: !b || !y || y.budgets[0] === b },
                 { label: "Posunout rozpočet doprava", value: "budget-right", disabled: !b || !y || y.budgets[y.budgets.length - 1] === b },
                 { sep: true });
@@ -1502,21 +1503,16 @@
         const choice = await actionSheet("Nabídka", entries);
         if (choice === "add-year") addYearDialog();
         else if (choice === "add-budget") addBudgetDialog();
-        else if (choice === "rename-budget") renameBudgetDialog();
-        else if (choice === "budget-left" || choice === "budget-right") {
-            const i = y.budgets.indexOf(b);
-            runSafe("Změněno pořadí rozpočtů", () => store.moveBudget(y.year, b.code, i + (choice === "budget-left" ? -1 : 1)));
-        }
+        else if (choice === "rename-budget") renameBudgetDialog(b.code);
+        else if (choice === "duplicate-budget") duplicateBudgetDialog(b.code);
+        else if (choice === "budget-left" || choice === "budget-right") shiftBudget(b.code, choice === "budget-left" ? -1 : 1);
         else if (choice === "export") exportJson();
         else if (choice === "import") $("importFile").click();
         else if (choice === "csv") exportCsv();
         else if (choice === "print") window.print();
         else if (choice === "refresh") runSafe("Načteno ze serveru", () => store.refresh());
-        else if (choice === "delete-budget") {
-            if (await confirmDialog("Smazat rozpočet?", `Rozpočet <b>${esc(b.code)} – ${esc(b.name)}</b> v roce ${esc(ui.year)} bude odstraněn i se všemi kapitolami a položkami.`, "Smazat", true)) {
-                runSafe("Smazán rozpočet " + b.code, () => store.deleteBudget(ui.year, b.code));
-            }
-        } else if (choice === "delete-year") {
+        else if (choice === "delete-budget") deleteBudgetDialog(b.code);
+        else if (choice === "delete-year") {
             if (await confirmDialog("Smazat rok?", `Rok <b>${esc(y.year)}</b> bude odstraněn včetně ${y.budgets.length} rozpočtů a všech jejich dat.`, "Smazat", true)) {
                 runSafe("Smazán rok " + y.year, async () => { await store.deleteYear(y.year); ui.year = null; ensureSelection(); if (ui.year !== null) await store.loadYear(ui.year); });
             }
@@ -1527,15 +1523,143 @@
         }
     }
 
-    function renameBudgetDialog() {
-        const b = currentBudget();
+    // ------------------------------------------------------------ akce rozpočtu (kontextové menu záložky)
+
+    function budgetByCode(code) { return M.getBudget(state(), ui.year, code); }
+
+    /** Nabídka akcí rozpočtu: pravé tlačítko na záložce, na dotykovém displeji podržení prstu. */
+    async function budgetMenu(code) {
+        const y = currentYear();
+        const b = budgetByCode(code);
+        if (!y || !b) return;
+        const admin = store.isAdmin();
+        const i = y.budgets.indexOf(b);
+        const entries = [];
+        if (b.code !== ui.budget || ui.view !== "budget") entries.push({ label: "Otevřít", value: "open" });
+        if (admin) {
+            entries.push(
+                { label: "Přejmenovat…", value: "rename" },
+                { label: "Duplikovat…", value: "duplicate" },
+                { label: "Posunout doleva", value: "left", disabled: i === 0 },
+                { label: "Posunout doprava", value: "right", disabled: i === y.budgets.length - 1 });
+        }
+        if (entries.length) entries.push({ sep: true });
+        entries.push(
+            { label: "Exportovat do CSV (Excel)", value: "csv" },
+            { label: "Tisk / PDF", value: "print" });
+        if (store.mode === "remote") {
+            if (admin) entries.push({ label: "Přístupy rolí…", value: "access" });
+            else entries.push({ label: "Váš přístup: " + store.roleLabel(b), value: "info", disabled: true });
+        }
+        if (admin) entries.push({ sep: true }, { label: "Smazat rozpočet…", value: "delete", danger: true });
+
+        const choice = await actionSheet(b.code + " – " + b.name, entries);
+        if (!choice) return;
+        const open = () => { ui.budget = b.code; ui.view = "budget"; saveUi(); render(); };
+        if (choice === "open") { open(); window.scrollTo({ top: 0 }); }
+        else if (choice === "rename") renameBudgetDialog(b.code);
+        else if (choice === "duplicate") duplicateBudgetDialog(b.code);
+        else if (choice === "left" || choice === "right") shiftBudget(b.code, choice === "left" ? -1 : 1);
+        else if (choice === "csv") exportCsv(b);
+        else if (choice === "print") { open(); setTimeout(() => window.print(), 50); }
+        else if (choice === "access") { ui.view = "admin"; saveUi(); render(); window.scrollTo({ top: 0 }); }
+        else if (choice === "delete") deleteBudgetDialog(b.code);
+    }
+
+    function shiftBudget(code, delta) {
+        const y = currentYear();
+        const i = y ? y.budgets.findIndex(x => x.code === code) : -1;
+        if (i < 0) return;
+        runSafe("Změněno pořadí rozpočtů", () => store.moveBudget(y.year, code, i + delta));
+    }
+
+    function renameBudgetDialog(code) {
+        const b = budgetByCode(code || ui.budget);
+        if (!b) return;
+        const year = ui.year;
         openDialog({
             title: "Přejmenovat rozpočet " + b.code,
-            body: field("name", "Název", b.name, { required: true, maxlength: 100 }),
+            body: field("name", "Název", b.name, { required: true, maxlength: 100 })
+                + field("code", "Kód (A–Z, číslice, _)", b.code, { required: true, maxlength: 20 })
+                + (store.mode === "remote" ? `<p class="muted small">Práva rolí jsou vázaná na kód rozpočtu. Po změně kódu je zkontrolujte v Administraci.</p>` : ""),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
-                await run("Rozpočet přejmenován", () => store.renameBudget(ui.year, b.code, v.name));
+                const old = b.code;
+                await run("Rozpočet přejmenován", async () => {
+                    const next = await store.renameBudget(year, old, v.name, v.code);
+                    if (next && ui.budget === old) ui.budget = next;
+                });
+            }
+        });
+    }
+
+    /** Navrhne volný kód pro kopii: KOD_2, KOD_3, … (max. 20 znaků). */
+    function suggestCopyCode(code, year) {
+        const y = M.getYear(state(), year);
+        const taken = new Set(y ? y.budgets.map(b => b.code) : []);
+        if (!taken.has(code)) return code;
+        for (let n = 2; n < 1000; n++) {
+            const suffix = "_" + n;
+            const c = code.slice(0, 20 - suffix.length) + suffix;
+            if (!taken.has(c)) return c;
+        }
+        return "";
+    }
+
+    function duplicateBudgetDialog(code) {
+        const b = budgetByCode(code || ui.budget);
+        if (!b) return;
+        const srcYear = ui.year;
+        const years = state().years.map(y => y.year);
+        const yearOpts = years.map(y => `<option value="${y}"${y === srcYear ? " selected" : ""}>${y}</option>`).join("");
+        openDialog({
+            title: "Duplikovat rozpočet " + b.code,
+            body: field("code", "Kód kopie (A–Z, číslice, _)", suggestCopyCode(b.code, srcYear), { required: true, maxlength: 20 })
+                + field("name", "Název", (b.name + " (kopie)").slice(0, 100), { maxlength: 100 })
+                + `<label class="field"><span>Do roku</span><select name="year">${yearOpts}</select></label>
+                   <label class="field"><span>Částky</span><select name="amounts">
+                     <option value="allocated">Zachovat naplánované částky, vynulovat čerpání</option>
+                     <option value="all">Zachovat naplánováno i vyčerpáno</option>
+                     <option value="none">Vynulovat všechny částky</option></select></label>`
+                + `<p class="muted small">Zkopírují se kapitoly, podkapitoly, položky, poznámky i vlastní sloupce.`
+                + (store.mode === "remote" ? ` Práva rolí se řídí kódem, takže kopii s novým kódem zatím uvidí jen administrátor a role s přístupem ke všem rozpočtům.` : "")
+                + `</p>`,
+            actions: [{ label: "Zrušit", value: "cancel" }, { label: "Duplikovat", value: "ok", cls: "btn-primary" }],
+            onSubmit: async (_, form) => {
+                const v = formValues(form);
+                const target = Number(v.year);
+                await run("Zkopírován rozpočet " + b.code, async () => {
+                    const created = await store.duplicateBudget(srcYear, b.code, target, v.code, v.name, v.amounts);
+                    ui.year = target;
+                    ui.budget = created;
+                    ui.view = "budget";
+                    if (target !== srcYear) await store.loadYear(target);
+                });
+            }
+        });
+        // při změně cílového roku navrhne kód volný v tom roce
+        const form = $("dialogForm");
+        form.elements.year.addEventListener("change", e => {
+            const input = form.elements.code;
+            input.value = suggestCopyCode(b.code, Number(e.target.value)) || input.value;
+        });
+    }
+
+    function deleteBudgetDialog(code) {
+        const b = budgetByCode(code || ui.budget);
+        if (!b) return;
+        const year = ui.year;
+        openDialog({
+            title: "Smazat rozpočet?",
+            body: `<p>Rozpočet <b>${esc(b.code)} – ${esc(b.name)}</b> v roce ${esc(year)} bude odstraněn i se všemi kapitolami a položkami.`
+                + (store.mode === "local" ? " Akci lze vrátit tlačítkem Zpět." : " Akci nelze vrátit (obnova jen ze zálohy).") + `</p>`
+                + field("confirm", "Pro potvrzení napište kód " + b.code, "", { required: true, maxlength: 20, autocomplete: "off" }),
+            actions: [{ label: "Zrušit", value: "cancel" }, { label: "Smazat", value: "ok", cls: "btn-danger" }],
+            onSubmit: async (_, form) => {
+                const v = formValues(form);
+                if (String(v.confirm || "").toUpperCase() !== b.code) throw new Error("Kód nesouhlasí – rozpočet nebyl smazán.");
+                await run("Smazán rozpočet " + b.code, () => store.deleteBudget(year, b.code));
             }
         });
     }
@@ -1594,8 +1718,9 @@
         }
     }
 
-    function exportCsv() {
-        const b = currentBudget();
+    function exportCsv(budget) {
+        const b = budget || currentBudget();
+        if (!b) return;
         // BOM, aby Excel správně poznal UTF-8 a češtinu
         download(b.code + "_" + ui.year + ".csv", "﻿" + M.budgetToCsv(b), "text/csv;charset=utf-8");
     }
@@ -1632,9 +1757,54 @@
 
     // ------------------------------------------------------------ události
 
+    // ------------------------------------------------------------ kontextové menu záložky rozpočtu
+
+    let suppressTabClick = false; // po podržení prstu nepřepínat rozpočet uvolněním
+
+    function setupBudgetMenu() {
+        const tabOf = t => t && t.closest ? t.closest('#budgetTabs [data-action="select-budget"]') : null;
+        const openFor = tab => {
+            if ($("dialog").open) return; // podržení na Androidu vyvolá i contextmenu – neotvírat dvakrát
+            budgetMenu(tab.getAttribute("data-code"));
+        };
+        // pravé tlačítko myši, klávesa Menu / Shift+F10, na Androidu i podržení prstu
+        document.addEventListener("contextmenu", e => {
+            const tab = tabOf(e.target);
+            if (!tab) return;
+            e.preventDefault();
+            openFor(tab);
+        });
+        // podržení prstu (iOS contextmenu nevyvolá)
+        let timer = null, start = null;
+        const cancel = () => { clearTimeout(timer); timer = null; };
+        document.addEventListener("touchstart", e => {
+            suppressTabClick = false; // nový dotyk – případný „klik“ po minulém podržení už nepřijde
+            const tab = tabOf(e.target);
+            if (!tab || e.touches.length !== 1) { cancel(); return; }
+            start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            cancel();
+            timer = setTimeout(() => {
+                timer = null;
+                suppressTabClick = true;
+                setTimeout(() => { suppressTabClick = false; }, 1500);
+                if (navigator.vibrate) { try { navigator.vibrate(10); } catch (_) { /* nepodstatné */ } }
+                openFor(tab);
+            }, 550);
+        }, { passive: true });
+        document.addEventListener("touchmove", e => {
+            if (!timer || !start) return;
+            const t = e.touches[0];
+            if (Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10) cancel();
+        }, { passive: true });
+        document.addEventListener("touchend", cancel, { passive: true });
+        document.addEventListener("touchcancel", cancel, { passive: true });
+        document.addEventListener("dragstart", cancel);
+    }
+
     function onClick(e) {
         const el = e.target.closest("[data-action]");
         if (!el) return;
+        if (suppressTabClick && el.getAttribute("data-action") === "select-budget") { suppressTabClick = false; return; }
         const action = el.getAttribute("data-action");
         const id = el.getAttribute("data-id");
         switch (action) {
@@ -1683,6 +1853,7 @@
         if (savedMeta) meta = Object.assign(meta, savedMeta);
 
         document.addEventListener("click", onClick);
+        setupBudgetMenu();
         setupDialog();
         setupColumnDrag();
         $("authForm").addEventListener("submit", onLogin);

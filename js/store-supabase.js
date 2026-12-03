@@ -295,9 +295,24 @@
             if (!b) return;
             await this._rpc("move_budget", { p_budget: b.id, p_index: index });
         },
-        async renameBudget(year, code, name) {
+        async renameBudget(year, code, name, newCode) {
             const b = M.getBudget(this.state, year, code);
-            await this._write(this.client.from("budgets").update({ name: String(name || "").trim() || code }).eq("id", b.id));
+            if (!b) throw new Error("Rozpočet mezitím smazal jiný uživatel.");
+            // stejná kontrola kódu a jmen jako lokálně (hláška hned, rozhoduje databáze)
+            const next = M.renameBudget(M.deepClone(this.state), year, code, name, newCode);
+            await this._write(this.client.from("budgets").update({ code: next, name: String(name || "").trim() || next }).eq("id", b.id));
+            return next;
+        },
+        async duplicateBudget(year, code, targetYear, newCode, newName, amounts) {
+            const b = M.getBudget(this.state, year, code);
+            if (!b) throw new Error("Rozpočet mezitím smazal jiný uživatel.");
+            newCode = String(newCode || "").trim().toUpperCase();
+            if (!/^[A-Z0-9_]{1,20}$/.test(newCode)) throw new Error("Kód rozpočtu smí obsahovat jen písmena A–Z, číslice a podtržítko (max. 20 znaků).");
+            await this._rpc("duplicate_budget", {
+                p_budget: b.id, p_year: Number(targetYear), p_code: newCode,
+                p_name: String(newName || "").trim() || newCode, p_amounts: amounts || "allocated"
+            });
+            return newCode;
         },
         async deleteBudget(year, code) {
             const b = M.getBudget(this.state, year, code);
