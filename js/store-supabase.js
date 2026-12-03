@@ -447,9 +447,6 @@
             if (!name) throw new Error("Název role nesmí být prázdný.");
             await this._adminWrite(this.client.from("roles").update({ name }).eq("id", id));
         },
-        async setRoleAdmin(id, isAdmin) {
-            await this._adminWrite(this.client.from("roles").update({ is_admin: !!isAdmin }).eq("id", id));
-        },
         async deleteRole(id) {
             await this._adminWrite(this.client.from("roles").delete().eq("id", id));
         },
