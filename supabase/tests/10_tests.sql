@@ -26,7 +26,7 @@ select expect_error($q$ insert into budgets (year, code, name) values (2026, 'ba
 insert into roles (name, position) values ('Správce svazu', 4), ('Čtenář svazu', 5);
 select expect_error($q$ insert into roles (name) values (' správce SVAZU ') $q$, '23505'); -- název bez ohledu na velikost
 insert into role_permissions (role_id, budget_code, access)
-    select id, 'SVAZ', 'manage' from roles where name = 'Správce svazu' -- správce rozpočtu (migrace 008)
+    select id, 'SVAZ', 'manage' from roles where name = 'Správce svazu' -- správce rozpočtu (migrace 009)
     union all select id, 'SVAZ', 'read' from roles where name = 'Čtenář svazu';
 select expect_error($q$ insert into role_permissions (role_id, budget_code, access) select id, 'svaz', 'read' from roles limit 1 $q$, '23514');
 select expect_error($q$ insert into role_permissions (role_id, budget_code, access) select id, 'X', 'write' from roles limit 1 $q$, '23514');
@@ -337,7 +337,7 @@ declare s uuid := (select id from budgets where code = 'SVAZ'); r uuid := (selec
 begin
     assert (select count(*) from budgets) = 2, 'trenér vidí REPRE a SVAZ, ne MLADEZ';
     assert budget_access(r) = 'edit' and budget_access(s) = 'read';
-    -- hlavní kapitolu zakládá jen správce rozpočtu (migrace 008)
+    -- hlavní kapitolu zakládá jen správce rozpočtu (migrace 009)
     perform expect_error(format('select add_chapter(%L, %L, null, %L)', r, 'expense', 'Soustředění'), '42501');
     perform expect_error(format('select add_chapter(%L, %L, null, %L)', s, 'expense', 'x'), '42501');
 end $$;
@@ -416,7 +416,7 @@ do $$ begin assert (select sum(allocated) from items i join budgets b on b.id = 
 delete from years where year = 2028;
 do $$ begin assert not exists (select 1 from budgets where year = 2028); end $$;
 
--- ---------------------------------------------------------------- podrobná práva po kapitolách (migrace 008)
+-- ---------------------------------------------------------------- podrobná práva po kapitolách (migrace 009)
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 insert into roles (name, position) values ('Trenér', 6), ('Trenér čtení', 7);
 insert into role_permissions (role_id, budget_code, access)

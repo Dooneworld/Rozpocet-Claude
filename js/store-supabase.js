@@ -180,7 +180,7 @@
                     this._q(this.client.from("items").select("*").in("budget_id", ids).order("position")),
                     this._q(this.client.rpc("my_budget_access", { p_year: year })),
                     this._q(this.client.from("chapter_columns").select("id, chapter_id, budget_id, name, type, position, width").in("budget_id", ids).order("position")),
-                    // bez migrace 008 funkce chybí: role s právem úprav pak nic nemění (databáze by to stejně nedovolila jinak než dřív)
+                    // bez migrace 009 funkce chybí: role s právem úprav pak nic nemění (databáze by to stejně nedovolila jinak než dřív)
                     this._q(this.client.rpc("my_chapter_rights", { p_year: year }).then(r => r.error ? { data: [], error: null } : r))
                 ]);
             }

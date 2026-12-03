@@ -1,7 +1,7 @@
 -- =============================================================================
--- Rozpočet ČSMP – migrace 008: správce rozpočtu a podrobná práva rolí po kapitolách.
+-- Rozpočet ČSMP – migrace 009: správce rozpočtu a podrobná práva rolí po kapitolách.
 --
--- Spusťte jednou v Supabase → SQL Editor (po 007_prava_k_tabulkam.sql).
+-- Spusťte jednou v Supabase → SQL Editor (po 008_duplikace_rozpoctu.sql).
 --
 -- Úrovně práva role k rozpočtu (role_permissions.access) zůstávají, mění se jejich význam:
 --   'manage' = SPRÁVCE ROZPOČTU: smí v rozpočtu vše (dříve „úpravy + sloupce“),
