@@ -451,6 +451,7 @@ test("historie změn: viditelnost podle skrytých sloupců a práva k čerpání
     assert.equal(M.historyVisible(e("extra:col2"), rights(["col1"], "none")), true);
     assert.equal(M.historyVisible({ entity: "item", action: "insert" }, rights(["allocated", "spent", "note"], "none")), true);
     assert.equal(M.historyVisible(e("allocated"), null), true, "bez práv (správce) vidí vše");
+    assert.equal(M.historyVisible({ entity: "column", entity_id: "col1", action: "insert" }, rights(["col1"], "none")), false, "skrytý sloupec ani jeho změny");
 });
 
 test("historie změn: pole formuláře, do kterého jde hodnotu vrátit", () => {

@@ -453,7 +453,7 @@
             opts = opts || {};
             const limit = opts.limit || 50;
             let q = this.client.from("change_log")
-                .select("id, at, budget_id, user_id, user_label, entity, entity_id, entity_name, chapter_id, root_id, kind, action, field, detail, old_value, new_value, budgets(code, year, name)")
+                .select("id, at, budget_id, user_id, user_label, entity, entity_id, entity_name, entity_number, chapter_id, root_id, kind, action, field, detail, old_value, new_value, budgets(code, year, name)")
                 .order("id", { ascending: false }).limit(limit + 1);
             if (opts.budgetId) q = q.eq("budget_id", opts.budgetId);
             if (opts.entityId) q = q.eq("entity_id", opts.entityId);
