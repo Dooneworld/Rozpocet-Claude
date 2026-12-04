@@ -98,10 +98,12 @@ Supabase).
 
 1. Otevřete `https://<název>.pages.dev` a přihlaste se svým účtem.
 2. **☰ → Přidat rok** a **☰ → Přidat rozpočet** (např. REPRE, MLADEZ, SVAZ).
-3. Další lidi založte v Supabase (*Authentication → Users → Add user*, s **Auto Confirm User**)
-   a pošlete jim adresu aplikace a dočasné heslo.
+3. Další lidi založte přímo v aplikaci: **🛡 Administrace → Uživatelé → Nový uživatel** (potřebuje
+   serverovou funkci z kroku [5a](#5a-zakládání-účtů-v-aplikaci-serverová-funkce)). Bez ní je lze založit
+   v Supabase (*Authentication → Users → Add user*, s **Auto Confirm User**).
 4. V aplikaci na záložce **🛡 Administrace** (vidí ji jen administrátor):
-   - Sekce jsou v pořadí **Uživatelé a jejich role**, **Práva rolí k rozpočtům**, **Podrobná práva v kapitolách** a **Role**.
+   - Administrace má záložky **Uživatelé** (nový uživatel, role uživatelů, dočasné heslo, zablokování),
+     **Oprávnění** (práva rolí k rozpočtům a podrobná práva v kapitolách) a **Role**.
    - **Role**: výchozí jsou *Administrátor*, *Manažer*, *Člen VV* a *Repre trenér*. Role můžete
      přidávat, přejmenovávat a mazat. Plný přístup ke všemu má jen role *Administrátor*
      (nelze ji smazat ani tento přístup dát jiné roli); ostatním rolím se nastavují práva níže.
@@ -133,6 +135,36 @@ Supabase).
 
    Roky a rozpočty zakládá a maže jen administrátor. Databáze nedovolí odebrat posledního
    administrátora (ani smazáním jeho účtu v Supabase), aby se do aplikace dalo vždy dostat.
+
+## 5a. Zakládání účtů v aplikaci (serverová funkce)
+
+Založit účet nebo nastavit heslo jinému uživateli smí jen „tajný“ klíč projektu, který nesmí do
+prohlížeče. Proto to dělá malá **serverová funkce Supabase** (Edge Function, na Free plánu zdarma:
+500 000 volání měsíčně). Potvrzovací e-maily se neposílají – účet je potvrzený hned.
+
+1. V Supabase → **SQL Editor** spusťte migraci
+   [`supabase/migrations/017_sprava_uzivatelu.sql`](../supabase/migrations/017_sprava_uzivatelu.sql) (pokud ještě neběžela).
+2. Vlevo **Edge Functions → Deploy a new function → Via Editor**.
+3. Smažte ukázkový kód a vložte **celý** obsah souboru
+   [`supabase/functions/admin-users/index.ts`](../supabase/functions/admin-users/index.ts).
+4. Jako název funkce zadejte přesně **`admin-users`** a klikněte **Deploy function** (trvá asi půl minuty).
+5. V detailu funkce (**Details** / nastavení funkce) **vypněte ověřování JWT** (přepínač *Verify JWT* /
+   *Enforce JWT verification*) a uložte. Funkce si přihlášení a roli administrátora ověřuje sama;
+   s novými klíči (`sb_publishable_…`) by brána Supabase volání z aplikace jinak odmítla.
+   Tajný klíč se nikam nekopíruje, Supabase ho funkci předává sám.
+6. V aplikaci: **🛡 Administrace → Uživatelé**:
+   - **Nový uživatel**: e-mail, jméno (nepovinné), dočasné heslo (aplikace ho vygeneruje, lze přepsat)
+     a role. Po založení aplikace ukáže údaje k předání (tlačítko *Kopírovat*). Uživatel si po prvním
+     přihlášení musí zvolit vlastní heslo.
+   - **⋯ u uživatele**: *Upravit jméno*, *Nastavit dočasné heslo* (zapomenuté heslo; staré přestane platit)
+     a *Zablokovat* / *Odblokovat*. Zablokovaný se nepřihlásí a hned ztratí přístup ke všem rozpočtům;
+     účet, role i historie změn zůstávají. Sebe ani posledního aktivního administrátora zablokovat nelze.
+   - Sloupec **Stav** ukazuje *zablokován*, *dočasné heslo* (uživatel si ho ještě nezměnil) a poslední přihlášení.
+
+Svoje heslo si každý mění v **⚙ Nastavení → Změnit heslo** (zadá současné a nové heslo).
+
+Aktualizace funkce: otevřete ji v **Edge Functions**, vložte nový obsah souboru a **Deploy updates**.
+Kdo používá Supabase CLI: `supabase functions deploy admin-users --no-verify-jwt`.
 
 ## 6. Zálohy zdarma (GitHub Actions)
 
