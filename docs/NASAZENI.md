@@ -156,7 +156,8 @@ prohlížeče. Proto to dělá malá **serverová funkce Supabase** (Edge Functi
    - **Nový uživatel**: e-mail, jméno (nepovinné), dočasné heslo (aplikace ho vygeneruje, lze přepsat)
      a role. Po založení aplikace ukáže údaje k předání (tlačítko *Kopírovat*). Uživatel si po prvním
      přihlášení musí zvolit vlastní heslo.
-   - **⋯ u uživatele**: *Upravit jméno*, *Nastavit dočasné heslo* (zapomenuté heslo; staré přestane platit)
+   - **Zobrazované jméno** se doplňuje přímo v tabulce uživatelů (sloupec *Zobrazované jméno*, uloží se po opuštění pole).
+   - **⋯ u uživatele**: *Nastavit dočasné heslo* (zapomenuté heslo; staré přestane platit)
      a *Zablokovat* / *Odblokovat*. Zablokovaný se nepřihlásí a hned ztratí přístup ke všem rozpočtům;
      účet, role i historie změn zůstávají. Sebe ani posledního aktivního administrátora zablokovat nelze.
    - Sloupec **Stav** ukazuje *zablokován*, *dočasné heslo* (uživatel si ho ještě nezměnil) a poslední přihlášení.

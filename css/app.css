@@ -417,14 +417,21 @@ select.acc-none { color: var(--muted); }
 .admin-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 700; }
 .admin-tab:hover { color: var(--text); }
 .user-add { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 12px; align-items: end; }
-.user-add .field:has(.role-checks) { grid-column: 1 / -1; }
+.role-pick { grid-column: 1 / -1; border: 0; margin: 0 0 12px; padding: 0; min-width: 0; }
+.role-pick legend { font-size: 13px; color: var(--muted); font-weight: 600; padding: 0; margin-bottom: 6px; }
 .pw-row { display: flex; gap: 6px; }
 .pw-row input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .field .pw-row { font-size: inherit; color: inherit; font-weight: normal; }
-.role-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 4px 0; }
-.role-checks .chip-check { font-weight: normal; color: var(--text); font-size: 14px; }
+.role-checks { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.role-checks .chip-check { gap: 8px; font-size: 15px; color: var(--text); min-height: 32px; cursor: pointer; }
+.role-checks input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--primary); }
+.user-name { width: 100%; min-width: 150px; min-height: 36px; font: inherit; font-size: 14px; padding: 4px 8px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text); }
+.user-name:hover { border-color: var(--border); }
+.user-name:focus { border-color: var(--border); background: var(--bg); outline: 2px solid var(--accent); outline-offset: 1px; }
+.user-name::placeholder { color: var(--muted); font-style: italic; }
 .user-add-actions { grid-column: 1 / -1; margin-bottom: 4px; }
 .user-status { min-width: 150px; }
+.matrix .eff .chip, .user-status .chip { white-space: nowrap; display: inline-block; }
 .chip-blocked { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
 .chip-temp { background: var(--warn-bg); color: var(--warn-text); border-color: transparent; }
 .matrix tr.is-blocked th, .matrix tr.is-blocked td { opacity: .6; }

@@ -715,7 +715,7 @@
                     <label class="field"><span>E-mail</span><input type="email" name="email" required maxlength="200" autocomplete="off" placeholder="jmeno@example.cz"></label>
                     <label class="field"><span>Jméno (nepovinné)</span><input type="text" name="name" maxlength="100" autocomplete="off"></label>
                     <label class="field"><span>Dočasné heslo</span><span class="pw-row"><input type="text" name="password" required minlength="8" maxlength="72" autocomplete="off" spellcheck="false" value="${esc(tempPassword())}"><button type="button" class="btn btn-ghost btn-sm" data-action="gen-password" title="Vygenerovat jiné heslo">Jiné</button></span></label>
-                    <div class="field"><span>Role</span><div class="role-checks">${roleChecks}</div></div>
+                    <fieldset class="role-pick"><legend>Role</legend><div class="role-checks">${roleChecks}</div></fieldset>
                     <div class="user-add-actions"><button type="submit" class="btn btn-primary">+ Založit účet</button></div>
                 </form>
             </div>` : `
@@ -728,15 +728,16 @@
                 <h3>Uživatelé a jejich role</h3>
                 <div class="table-scroll">
                 <table class="matrix users">
-                    <thead><tr><th scope="col">Uživatel</th>${managed ? `<th scope="col">Stav</th>` : ""}${d.roles.map(r => `<th scope="col">${esc(r.name)}</th>`).join("")}<th scope="col">Výsledný přístup</th>${managed ? `<th scope="col" aria-label="Akce"></th>` : ""}</tr></thead>
+                    <thead><tr><th scope="col">Uživatel</th><th scope="col">Zobrazované jméno</th>${managed ? `<th scope="col">Stav</th>` : ""}${d.roles.map(r => `<th scope="col">${esc(r.name)}</th>`).join("")}<th scope="col">Výsledný přístup</th>${managed ? `<th scope="col" aria-label="Akce"></th>` : ""}</tr></thead>
                     <tbody>
                     ${sorted.map(u => {
                         const mine = rolesOfUser(u.user_id).map(r => r.id);
-                        return `<tr${u.blocked_at ? ` class="is-blocked"` : ""}><th scope="row" class="user-cell" title="${esc(u.email)}">${u.display_name ? `${esc(u.display_name)}<br><span class="muted small">${esc(u.email)}</span>` : esc(u.email)}${u.user_id === store.user.id ? ` <span class="muted">(vy)</span>` : ""}</th>
+                        return `<tr${u.blocked_at ? ` class="is-blocked"` : ""}><th scope="row" class="user-cell" title="${esc(u.email)}">${esc(u.email)}${u.user_id === store.user.id ? ` <span class="muted">(vy)</span>` : ""}</th>
+                        <td><input type="text" class="user-name" value="${esc(u.display_name || "")}" maxlength="100" placeholder="doplnit jméno" data-user-name="${esc(u.user_id)}" aria-label="Zobrazované jméno: ${esc(u.email)}"></td>
                         ${managed ? `<td class="user-status">${status(u)}</td>` : ""}
                         ${d.roles.map(r => `<td class="center"><input type="checkbox" class="big-check" data-user-role="${esc(u.user_id)}" value="${esc(r.id)}"${mine.includes(r.id) ? " checked" : ""} aria-label="${esc(u.email)}: ${esc(r.name)}"></td>`).join("")}
                         <td class="eff">${u.blocked_at ? `<span class="muted">nic (zablokován)</span>` : effText(u)}</td>
-                        ${managed ? `<td><button type="button" class="icon-btn" data-action="user-menu" data-id="${esc(u.user_id)}" aria-label="Akce uživatele ${esc(u.email)}" title="Jméno, dočasné heslo, zablokování">⋯</button></td>` : ""}</tr>`;
+                        ${managed ? `<td><button type="button" class="icon-btn" data-action="user-menu" data-id="${esc(u.user_id)}" aria-label="Akce uživatele ${esc(u.email)}" title="Dočasné heslo, zablokování">⋯</button></td>` : ""}</tr>`;
                     }).join("")}
                     </tbody>
                 </table>
@@ -853,24 +854,12 @@
         if (!u) return;
         const self = u.user_id === store.user.id;
         const entries = [
-            { label: "Upravit jméno…", value: "name" },
             { label: "Nastavit dočasné heslo…", value: "password", disabled: !!u.blocked_at },
             { sep: true },
             u.blocked_at ? { label: "Odblokovat", value: "unblock" } : { label: "Zablokovat…", value: "block", danger: true, disabled: self }
         ];
         const choice = await actionSheet(userLabel(u), entries);
-        if (choice === "name") {
-            openDialog({
-                title: "Jméno uživatele",
-                body: `<p class="muted small">${esc(u.email)}</p>` + field("name", "Jméno", u.display_name || "", { maxlength: 100 }),
-                actions: [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
-                onSubmit: async (_, form) => {
-                    await store.setDisplayName(u.user_id, formValues(form).name);
-                    toast("Jméno uloženo");
-                    render();
-                }
-            });
-        } else if (choice === "password") {
+        if (choice === "password") {
             openDialog({
                 title: "Nové dočasné heslo",
                 body: `<p class="muted small">Pro <b>${esc(userLabel(u))}</b>. Dosavadní heslo přestane platit a uživatel si po přihlášení zvolí vlastní.</p>`
@@ -1003,6 +992,10 @@
             const ids = [...$("adminView").querySelectorAll("input[data-user-role]")]
                 .filter(x => x.getAttribute("data-user-role") === userId && x.checked).map(x => x.value);
             adminChange("Role uživatele uloženy", () => store.setUserRoles(userId, ids));
+        } else if (t.hasAttribute("data-user-name")) {
+            const u = adminData && adminData.users.find(x => x.user_id === t.getAttribute("data-user-name"));
+            if (u && t.value.trim() === (u.display_name || "")) return;
+            adminChange("Jméno uloženo", () => store.setDisplayName(t.getAttribute("data-user-name"), t.value));
         } else if (t.hasAttribute("data-role-name")) {
             const role = adminData && adminData.roles.find(r => r.id === t.getAttribute("data-role-name"));
             if (role && t.value.trim() === role.name) return;
