@@ -669,3 +669,146 @@ begin
     assert (select extra from items where id = d1) = '{}'::jsonb, 'jiné sloupce: prázdné hodnoty i bez práva k hodnotám';
     assert (select chapter_id from items where id = d1) = (select id from chapters where name = 'K5 přesun do sloupců');
 end $$;
+
+-- ---------------------------------------------------------------- čerpání po zdrojích (migrace 012)
+reset role;
+insert into auth.users (id, email) values
+    ('00000000-0000-0000-0000-0000000000f1', 'pokladnik@example.org'),
+    ('00000000-0000-0000-0000-0000000000f2', 'kontrolor@example.org'),
+    ('00000000-0000-0000-0000-0000000000f3', 'divak@example.org');
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+do $$
+declare
+    b uuid;
+    inc uuid; exp uuid; s1 uuid; s2 uuid; x uuid; y uuid;
+    r_pok uuid; r_kon uuid; r_div uuid;
+begin
+    insert into budgets (year, code, name) values (2026, 'ZDROJE', 'Zdroje') returning id into b;
+    inc := (add_chapter(b, 'income', null, 'Z příjmy')).id;
+    exp := (add_chapter(b, 'expense', null, 'Z výdaje')).id;
+    s1 := (add_item(inc, null, 'Z dotace', 1000, 100)).id;   -- 100 = dosavadní ručně zadané čerpáno
+    s2 := (add_item(inc, null, 'Z kraj', 500, 0)).id;
+    x := (add_item(exp, null, 'Z mzdy', 800, 50)).id;        -- 50 = dosavadní čerpáno bez určení zdroje
+    y := (add_item(exp, null, 'Z nájem', 100, 0)).id;
+    insert into roles (name, position) values ('Pokladník', 10), ('Kontrolor', 11), ('Divák', 12);
+    r_pok := (select id from roles where name = 'Pokladník');
+    r_kon := (select id from roles where name = 'Kontrolor');
+    r_div := (select id from roles where name = 'Divák');
+    insert into role_permissions (role_id, budget_code, access) values
+        (r_pok, 'ZDROJE', 'edit'), (r_kon, 'ZDROJE', 'read'), (r_div, 'ZDROJE', 'edit');
+    perform set_chapter_rights(r_pok, exp, false, false, false, false, false, null, 'edit');
+    perform set_chapter_rights(r_kon, exp, null, null, null, null, null, null, 'edit'); -- čtení → jen vidí
+    perform set_user_roles('00000000-0000-0000-0000-0000000000f1', array[r_pok]);
+    perform set_user_roles('00000000-0000-0000-0000-0000000000f2', array[r_kon]);
+    perform set_user_roles('00000000-0000-0000-0000-0000000000f3', array[r_div]);
+    assert (select spending from role_chapter_rights where role_id = r_pok and chapter_id = exp) = 'edit';
+    -- set_chapter_rights bez p_spending (starší aplikace) právo ponechá
+    perform set_chapter_rights(r_pok, exp, false, false, false, false, false, null);
+    assert (select spending from role_chapter_rights where role_id = r_pok and chapter_id = exp) = 'edit';
+    perform expect_error(format('select set_chapter_rights(%L, %L, null, null, null, null, null, null, %L)', r_pok, exp, 'vse'), 'RB400');
+
+    -- administrátor rozdělí čerpání: 200 z dotace, 100 z kraje, 50 zůstává bez určení zdroje
+    perform save_item(x, (select version from items where id = x), 'Z mzdy', 800, 350, '', '{}',
+                      jsonb_build_object(s1::text, 200, s2::text, 100));
+    assert (select spent from items where id = x) = 350;
+    assert (select spent from items where id = s1) = 300, 'zdroj: ruční 100 + čerpání výdajů 200';
+    assert (select spent from items where id = s2) = 100;
+    assert (select count(*) from item_spending where item_id = x) = 2;
+    -- kontroly
+    perform expect_error(format('select save_item(%L, %s, %L, 800, 200, %L, %L, %L)', x, (select version from items where id = x),
+        'Z mzdy', '', '{}', jsonb_build_object(s1::text, 200, s2::text, 100)), 'RB400'); -- čerpáno < součet zdrojů
+    perform expect_error(format('select save_item(%L, %s, %L, 800, 900, %L, %L, %L)', x, (select version from items where id = x),
+        'Z mzdy', '', '{}', jsonb_build_object(s1::text, 900)), 'RB400'); -- čerpáno > naplánováno
+    perform expect_error(format('select save_item(%L, %s, %L, 800, 400, %L, %L, %L)', x, (select version from items where id = x),
+        'Z mzdy', '', '{}', jsonb_build_object(y::text, 50)), 'RB409'); -- zdrojem je jen příjmová položka
+    perform expect_error(format('select save_item(%L, %s, %L, 800, 350, %L, %L, %L)', x, (select version from items where id = x) - 1,
+        'Z mzdy', '', '{}', jsonb_build_object(s1::text, 200)), 'RB409'); -- stará verze
+    perform expect_error(format('update items set spent = 100 where id = %L', s1), 'RB400'); -- příjem pod čerpání výdajů
+    perform expect_error(format('select delete_item(%L, %s)', s1, (select version from items where id = s1)), '23503');
+    perform expect_error(format('select move_item(%L, null, %L, null)', x, inc), 'RB400');
+    perform expect_error(format('select move_item(%L, null, %L, null)', s1, exp), 'RB400');
+    assert (select spent from items where id = s1) = 300, 'nic se nezměnilo';
+end $$;
+
+-- pokladník: rozpad vidí a mění, jinak v kapitole nic
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000f1', false);
+do $$
+declare
+    x uuid := (select id from items where name = 'Z mzdy');
+    s1 uuid := (select id from items where name = 'Z dotace');
+    s2 uuid := (select id from items where name = 'Z kraj');
+    r record; v int;
+begin
+    select * into r from my_chapter_rights(2026) where chapter_id = (select id from chapters where name = 'Z výdaje');
+    assert r.spending = 'edit' and r.spent and not r.allocated, 'pokladník: čerpání ano, naplánováno ne';
+    select * into r from my_chapter_rights(2026) where chapter_id = (select id from chapters where name = 'Z příjmy');
+    assert r.spending = 'none' and not r.spent, 'příjmy jen správce';
+    assert (select count(*) from item_spending) = 2, 'pokladník rozpad vidí';
+    v := (select version from items where id = x);
+    -- přerozdělení se stejným součtem zvýší verzi položky
+    perform save_item(x, v, 'Z mzdy', 800, 350, '', '{}', jsonb_build_object(s1::text, 250, s2::text, 50));
+    assert (select version from items where id = x) > v, 'změna rozpadu = nová verze';
+    assert (select spent from items where id = s1) = 350 and (select spent from items where id = s2) = 50;
+    perform save_item(x, (select version from items where id = x), 'Z mzdy', 800, 300, '', '{}', jsonb_build_object(s1::text, 250));
+    assert (select spent from items where id = x) = 300;
+    assert (select spent from items where id = s2) = 0;
+    perform expect_error(format('select save_item(%L, %s, %L, 900, 300, %L, %L, %L)', x, (select version from items where id = x),
+        'Z mzdy', '', '{}', jsonb_build_object(s1::text, 250)), '42501'); -- naplánováno nesmí
+    perform expect_error(format('select update_item(%L, %s, %L, 800, 200, %L, %L)', x, (select version from items where id = x),
+        'Z mzdy', '', '{}'), 'RB400'); -- čerpáno pod součet zdrojů
+    perform expect_error(format('insert into item_spending (item_id, source_id, budget_id, amount) values (%L, %L, %L, 1)',
+        x, s2, (select budget_id from items where id = x)), '42501'); -- přímý zápis jen přes save_item
+end $$;
+
+-- kontrolor (čtení + právo k čerpání): vidí, nemění
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000f2', false);
+do $$
+declare
+    x uuid := (select id from items where name = 'Z mzdy');
+    s1 uuid := (select id from items where name = 'Z dotace');
+begin
+    assert (select spending from my_chapter_rights(2026) where chapter_id = (select id from chapters where name = 'Z výdaje')) = 'view';
+    assert (select count(*) from item_spending) = 1, 'kontrolor rozpad vidí';
+    perform expect_error(format('select save_item(%L, %s, %L, 800, 300, %L, %L, %L)', x, (select version from items where id = x),
+        'Z mzdy', '', '{}', jsonb_build_object(s1::text, 200)), '42501');
+end $$;
+
+-- divák (úpravy bez práva k čerpání): vidí jen součty
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-0000000000f3', false);
+do $$
+declare
+    x uuid := (select id from items where name = 'Z mzdy');
+    s1 uuid := (select id from items where name = 'Z dotace');
+begin
+    assert (select spending from my_chapter_rights(2026) where chapter_id = (select id from chapters where name = 'Z výdaje')) = 'none';
+    assert (select count(*) from item_spending) = 0, 'divák rozpad nevidí';
+    assert (select spent from items where id = x) = 300, 'součet vidí';
+    -- běžná úprava bez rozpadu projde a rozpad nezmění
+    perform update_item(x, (select version from items where id = x), 'Z mzdy', 800, 300, 'pozn', '{}');
+    perform expect_error(format('select save_item(%L, %s, %L, 800, 300, %L, %L, %L)', x, (select version from items where id = x),
+        'Z mzdy', 'pozn', '{}', '{}'), '42501'); -- smazání rozpadu
+    perform expect_error(format('select update_item(%L, %s, %L, 800, 290, %L, %L)', x, (select version from items where id = x),
+        'Z mzdy', 'pozn', '{}'), '42501'); -- čerpáno nesmí
+end $$;
+
+-- kopie rozpočtu se zachováním částek zkopíruje rozpad, součty zdrojů se nezdvojí; smazání výdaje vrátí čerpání zdroje
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+do $$
+declare
+    b uuid := (select id from budgets where year = 2026 and code = 'ZDROJE');
+    nb uuid;
+    x uuid := (select id from items where name = 'Z mzdy' and budget_id = (select id from budgets where year = 2026 and code = 'ZDROJE'));
+    s1 uuid := (select id from items where name = 'Z dotace' and budget_id = (select id from budgets where year = 2026 and code = 'ZDROJE'));
+begin
+    nb := duplicate_budget(b, 2026, 'ZDROJE2', 'Kopie', 'all');
+    assert (select count(*) from item_spending where budget_id = nb) = 1;
+    assert (select spent from items where budget_id = nb and name = 'Z dotace') = 350, 'zdroj v kopii nezdvojen';
+    assert (select s.source_id from item_spending s where s.budget_id = nb)
+         = (select id from items where budget_id = nb and name = 'Z dotace'), 'kopie odkazuje na nový zdroj';
+    nb := duplicate_budget(b, 2026, 'ZDROJE3', 'Kopie', 'allocated');
+    assert (select count(*) from item_spending where budget_id = nb) = 0;
+    perform delete_item(x, (select version from items where id = x));
+    assert (select spent from items where id = s1) = 100, 'smazání výdaje vrátí čerpání zdroje';
+    delete from budgets where code in ('ZDROJE', 'ZDROJE2', 'ZDROJE3'); -- celý rozpočet i se zdroji smazat jde
+end $$;

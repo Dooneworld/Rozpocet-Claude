@@ -110,7 +110,7 @@
     function currentYear() { return M.getYear(state(), ui.year); }
     function currentBudget() { return M.getBudget(state(), ui.year, ui.budget); }
     function canEdit() { return store.canEdit(currentBudget()); }
-    /** Správce rozpočtu a admin (lokálně vždy): hlavní kapitoly, příjmy, vyčerpáno, pořadí částek. */
+    /** Správce rozpočtu a admin (lokálně vždy): hlavní kapitoly, příjmy, čerpáno, pořadí částek. */
     function canManageBudget() { const b = currentBudget(); return !!b && store.canManageBudget(b); }
     /** Podrobná práva ke kapitole (podle její hlavní kapitoly); hlídá je i databáze. */
     function rightsFor(chapterId) {
@@ -263,7 +263,7 @@
                 ${shareBar(s.unassigned, s.income, true)}
             </div>
             <div class="card stat">
-                <div class="stat-label">Vyčerpáno</div>
+                <div class="stat-label">Čerpáno</div>
                 <div class="stat-value">${money(s.spent)}</div>
                 <div class="stat-sub">${pct(s.spent)}</div>
                 ${shareBar(s.spent, s.income)}
@@ -350,7 +350,7 @@
     const fmtNum = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 4 });
 
     const AMOUNT_LABEL = {
-        expense: { allocated: "Naplánováno", spent: "Vyčerpáno", remaining: "Zbývá" },
+        expense: { allocated: "Naplánováno", spent: "Čerpáno", remaining: "Zbývá" },
         income: { allocated: "Přiděleno", spent: "Čerpáno", remaining: "Zbývá" }
     };
     const amountOrderOf = root => M.isAmountOrder(root.amountOrder) ? root.amountOrder : M.AMOUNT_COLUMNS;
@@ -472,7 +472,7 @@
         </div>`;
     }
 
-    /** Oddělovač a tři buňky částek v pořadí rozpočtu; když je vyčerpáno 100 % (zbývá 0), jsou zelené. */
+    /** Oddělovač a tři buňky částek v pořadí rozpočtu; když je čerpáno 100 % (zbývá 0), jsou zelené. */
     function amountCells(root, kind, allocated, spent, hidden) {
         const rem = allocated - spent;
         const done = allocated > 0 && spent >= allocated - 1e-9 ? " done" : "";
@@ -539,13 +539,14 @@
     function renderItem(b, it, number, info, rights, cols) {
         const name = esc(it.name) || '<em class="muted">(bez názvu)</em>';
         const edit = M.canEditAnyField(rights);
+        const open = edit || (info.kind === "expense" && M.canViewSpending(rights)); // detail jen k nahlédnutí
         const move = canEdit() && rights.structure;
         return `
             <div class="row item-row${info.kind === "expense" && it.spent > it.allocated ? " is-over" : ""}${move ? " can-move" : ""}" data-item="${esc(it.id)}">
                 ${move ? `<span class="grip" data-grip="${esc(it.id)}" title="Přetažením přesunete položku (i do jiné kapitoly)" aria-hidden="true"></span>` : ""}
                 <span class="c-num">${esc(number)}</span>
                 <span class="c-name">
-                    ${edit ? `<button type="button" class="link name" data-action="edit-item" data-id="${esc(it.id)}" title="${esc(it.name)}">${name}</button>` : `<span class="name" title="${esc(it.name)}">${name}</span>`}
+                    ${open ? `<button type="button" class="link name" data-action="edit-item" data-id="${esc(it.id)}" title="${esc(it.name)}">${name}</button>` : `<span class="name" title="${esc(it.name)}">${name}</span>`}
                     ${it.note && !rights.hidden.has("note") ? `<span class="note" title="${esc(it.note)}">${esc(it.note)}</span>` : ""}
                 </span>
                 ${extraCells(cols, it, null)}
@@ -611,6 +612,7 @@
         ["columns", "Spravovat sloupce", "Přidávat, mazat, upravovat a přehazovat volitelné sloupce kapitoly"]
     ];
     const RIGHT_DEFAULTS = { allocated: true, extra: true, note: true, structure: true, columns: false };
+    const SPENDING_OPTIONS = [["none", "nevidí"], ["view", "vidí"], ["edit", "mění"]];
     let adminSeq = 0;
 
     /** Načte role, práva a uživatele a vykreslí záložku Administrace. */
@@ -697,7 +699,7 @@
             <div class="card admin-card">
                 <h3>Práva rolí k rozpočtům</h3>
                 <p class="muted small"><b>nic</b> = rozpočet nevidí · <b>čtení</b> = vidí, nic nemění · <b>úpravy</b> = mění výdajové kapitoly podle podrobných práv níže (bez nastavení: položky, podkapitoly, naplánováno, poznámky a hodnoty sloupců) · <b>správce rozpočtu</b> = smí v rozpočtu vše.
-                Příjmové kapitoly, vyčerpáno, hlavní kapitoly a pořadí částek mění jen správce rozpočtu a administrátor.
+                Příjmové kapitoly, čerpáno, hlavní kapitoly a pořadí částek mění jen správce rozpočtu a administrátor (čerpání po zdrojích i role s tímto podrobným právem).
                 Práva platí pro rozpočet daného kódu ve všech letech; sloupec <b>Všechny</b> i pro rozpočty založené později.</p>
                 <div class="table-scroll">
                 <table class="matrix">
@@ -764,7 +766,8 @@
             <div class="card admin-card">
                 <h3>Podrobná práva v kapitolách</h3>
                 <p class="muted small">Co smí role s právem <b>úpravy</b> v jednotlivých hlavních kapitolách (platí i pro jejich podkapitoly) a které sloupce nevidí.
-                Bez nastavení platí výchozí stav (vše kromě správy sloupců, nic skryté). Příjmy a vyčerpáno mění vždy jen správce rozpočtu a administrátor.
+                Bez nastavení platí výchozí stav (vše kromě správy sloupců a čerpání po zdrojích, nic skryté). Příjmy mění vždy jen správce rozpočtu a administrátor.
+                <b>Čerpání po zdrojích</b>: <i>nevidí</i> = role vidí jen součet ve sloupci Čerpáno, <i>vidí</i> = v okně položky vidí čerpání z jednotlivých zdrojů (příjmových položek), <i>mění</i> = může ho i zadávat (jen s právem úpravy, u práva čtení platí jako <i>vidí</i>).
                 Nastavení patří rozpočtu roku ${esc(ui.year)}; při založení dalšího roku kopií se přenese. Skryté sloupce se jen nezobrazují.</p>
                 <div class="rights-pick">
                     <label>Role <select id="rightsRole">${roles.map(r => `<option value="${esc(r.id)}"${r.id === rightsSel.role ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select></label>
@@ -773,7 +776,7 @@
                 <p class="small rights-note">${esc(note)}</p>
                 <div class="table-scroll">
                 <table class="matrix rights">
-                    <thead><tr><th scope="col">Kapitola</th>${RIGHT_COLUMNS.map(([, l, t]) => `<th scope="col" title="${esc(t)}">${esc(l)}</th>`).join("")}<th scope="col">Skryté sloupce</th><th scope="col"></th></tr></thead>
+                    <thead><tr><th scope="col">Kapitola</th>${RIGHT_COLUMNS.map(([, l, t]) => `<th scope="col" title="${esc(t)}">${esc(l)}</th>`).join("")}<th scope="col" title="Čerpání z jednotlivých zdrojů (příjmových položek) v okně položky">Čerpání po zdrojích</th><th scope="col">Skryté sloupce</th><th scope="col"></th></tr></thead>
                     <tbody>
                     ${roots.map(({ ch, kind }, i) => {
                         const row = rowOf(ch);
@@ -786,6 +789,9 @@
                             ${RIGHT_COLUMNS.map(([k, l]) => kind === "income"
                                 ? `<td class="center muted small" title="Příjmy mění jen správce rozpočtu">–</td>`
                                 : `<td class="center"><input type="checkbox" class="big-check" data-cr-chapter="${cid}" data-cr-key="${k}"${val(k) ? " checked" : ""} aria-label="${esc(ch.name)}: ${esc(l)}"></td>`).join("")}
+                            ${kind === "income" ? `<td class="center muted small" title="Čerpání po zdrojích se zadává u výdajů">–</td>`
+                                : `<td class="center"><select data-cr-chapter="${cid}" data-cr-spending aria-label="${esc(ch.name)}: čerpání po zdrojích">${SPENDING_OPTIONS.map(([v, l]) =>
+                                    `<option value="${v}"${(row ? row.spending || "none" : "none") === v ? " selected" : ""}>${l}</option>`).join("")}</select></td>`}
                             <td class="rights-hidden">${hiddenOpts(ch, kind).map(([k, l]) => `<label class="chip-check"><input type="checkbox" data-cr-chapter="${cid}" data-cr-hidden="${esc(k)}"${hidden.has(k) ? " checked" : ""}> ${esc(l)}</label>`).join("")}</td>
                             <td>${row ? `<button type="button" class="btn btn-ghost btn-sm" data-action="rights-reset" data-id="${cid}" data-role="${rid}">Výchozí</button>` : ""}</td>
                         </tr>`;
@@ -801,8 +807,10 @@
         const boxes = [...$("adminView").querySelectorAll("input[data-cr-chapter]")].filter(x => x.getAttribute("data-cr-chapter") === chapterId);
         const rights = { allocated: false, extra: false, note: false, structure: false, columns: false, hidden: [] };
         const row = adminData.chapterRights.find(x => x.role_id === rightsSel.role && x.chapter_id === chapterId);
+        rights.spending = row ? row.spending || "none" : "none";
         boxes.forEach(x => {
-            if (x.hasAttribute("data-cr-key")) rights[x.getAttribute("data-cr-key")] = x.checked;
+            if (x.hasAttribute("data-cr-spending")) rights.spending = x.value;
+            else if (x.hasAttribute("data-cr-key")) rights[x.getAttribute("data-cr-key")] = x.checked;
             else if (x.checked) rights.hidden.push(x.getAttribute("data-cr-hidden"));
         });
         // příjmy nemají zaškrtávátka: ponechat uložené hodnoty (stejně se neuplatní)
@@ -1180,7 +1188,7 @@
         });
     }
 
-    const ITEM_FIELDS = [["name", "Název"], ["allocated", "Naplánováno"], ["spent", "Vyčerpáno"], ["note", "Poznámka"]];
+    const ITEM_FIELDS = [["name", "Název"], ["allocated", "Naplánováno"], ["spent", "Čerpáno"], ["note", "Poznámka"], ["sources", "Čerpání podle zdrojů"]];
     const CHAPTER_FIELDS = [["name", "Název"]];
 
     /** Pole položky včetně vlastních sloupců její hlavní kapitoly (hodnota sloupce = pole „x_<id>“). */
@@ -1190,6 +1198,7 @@
 
     function flatItem(it) {
         const o = { name: it.name, allocated: it.allocated, spent: it.spent, note: it.note, version: it.version, updatedAt: it.updatedAt };
+        if (it.sources !== undefined) o.sources = Object.assign({}, it.sources);
         Object.keys(it.extra || {}).forEach(k => { o["x_" + k] = it.extra[k]; });
         return o;
     }
@@ -1201,11 +1210,21 @@
             const v = flat["x_" + c.id];
             if (v !== undefined && v !== null && String(v).trim() !== "") extra[c.id] = String(v).trim();
         });
-        return { name: flat.name, allocated: flat.allocated, spent: flat.spent, note: flat.note, extra };
+        const data = { name: flat.name, allocated: flat.allocated, spent: flat.spent, note: flat.note, extra };
+        if (flat.sources !== undefined) data.sources = flat.sources; // bez rozpadu se čerpání po zdrojích nemění
+        return data;
     }
     const isAmount = k => k === "allocated" || k === "spent";
-    const norm = (k, v) => isAmount(k) ? M.toNumber(v) : String(v === null || v === undefined ? "" : v);
-    const show = (k, v) => isAmount(k) ? money(M.toNumber(v)) : String(v || "");
+    /** Čerpání po zdrojích jako porovnatelný text a jako čitelný seznam. */
+    const sourcesKey = v => v ? JSON.stringify(Object.keys(v).filter(k => M.toNumber(v[k])).sort().map(k => [k, M.toNumber(v[k])])) : "";
+    function sourcesText(v) {
+        const b = currentBudget();
+        const names = new Map((b ? M.sourceList(b) : []).map(x => [x.id, x.number + " " + x.name]));
+        const parts = Object.keys(v || {}).filter(k => M.toNumber(v[k])).map(k => (names.get(k) || "zdroj") + ": " + money(M.toNumber(v[k])));
+        return parts.join(", ") || "žádné";
+    }
+    const norm = (k, v) => k === "sources" ? sourcesKey(v) : isAmount(k) ? M.toNumber(v) : String(v === null || v === undefined ? "" : v);
+    const show = (k, v) => k === "sources" ? sourcesText(v) : isAmount(k) ? money(M.toNumber(v)) : String(v || "");
 
     /**
      * Sloučení souběžných úprav: vezme aktuální stav z databáze a přepíše jen pole, která uživatel
@@ -1238,7 +1257,11 @@
         const cols = f ? f.chapterInfo.root.columns || [] : [];
         const flatErr = { current: err.current ? flatItem(err.current) : null };
         return resolveConflict("Položku", itemFields(cols), flatErr, original, values,
-            (data, version) => store.updateItem(currentBudget(), itemId, toItemData(data, cols), version));
+            (data, version) => {
+                // rozpad čerpání se posílá jen tehdy, když ho uživatel v okně měnil (jinak se nemění)
+                if (values.sources === undefined) delete data.sources;
+                return store.updateItem(currentBudget(), itemId, toItemData(data, cols), version);
+            });
     }
 
     function handleChapterConflict(err, chapterId, values, original) {
@@ -1257,26 +1280,113 @@
     // ------------------------------------------------------------ akce: položky
 
     /**
+     * Ukázat v okně položky čerpání po zdrojích? Jen u výdajů, s právem k zobrazení a když jsou data načtená
+     * (u nové položky jen s právem čerpání měnit).
+     */
+    function showsSources(item, kind, rights) {
+        if (kind !== "expense" || rights.hidden.has("spent") || !M.canViewSpending(rights)) return false;
+        return item ? item.sources !== undefined : rights.spending === "edit";
+    }
+
+    const amt = n => n ? String(n).replace(".", ",") : "";
+    const round2 = n => Math.round(n * 100) / 100;
+
+    /** Pole čerpáno: { pair: pole vedle naplánováno, block: blok pod ním }. */
+    function spentFields(item, kind, r, label) {
+        if (r.hidden.has("spent")) return { pair: "", block: "" };
+        const b = currentBudget();
+        if (showsSources(item, kind, r)) {
+            const list = M.sourceList(b);
+            const srcs = (item && item.sources) || {};
+            const other = item ? round2(item.spent - M.sourcesSum(item)) : 0;
+            const dis = r.spending !== "edit";
+            const rows = list.map(x => field("src_" + x.id, x.number + " " + (x.name || "(bez názvu)"), amt(srcs[x.id]), { number: true, placeholder: "0", disabled: dis }));
+            if (other || !list.length) rows.push(field("src_other", "Bez určení zdroje", amt(other), { number: true, placeholder: "0", disabled: dis }));
+            return {
+                pair: "",
+                block: `<fieldset class="sources"><legend>Čerpáno podle zdrojů (Kč)</legend>
+                    <div class="field-grid">${rows.join("")}</div>
+                    <p class="sources-total">Čerpáno celkem: <b data-sources-total>${money(item ? item.spent : 0)}</b></p>
+                    ${list.length ? "" : `<p class="hint">Rozpočet zatím nemá žádnou příjmovou položku (zdroj financování).</p>`}
+                    ${dis ? `<p class="hint">Čerpání po zdrojích smí v této kapitole měnit jen správce rozpočtu, administrátor nebo role s tímto právem.</p>` : ""}
+                </fieldset>`
+            };
+        }
+        if (kind === "income" && item && r.spent) {
+            const usage = M.sourceUsage(b)[item.id] || 0;
+            if (usage) {
+                return {
+                    pair: field("spent_other", "Čerpáno mimo výdaje (Kč)", amt(round2(item.spent - usage)), { number: true, placeholder: "0" }),
+                    block: `<p class="hint">Z tohoto zdroje se ve výdajích rozpočtu čerpá ${esc(money(usage))}; čerpáno celkem ${esc(money(item.spent))}.</p>`
+                };
+            }
+        }
+        return { pair: field("spent", label, item ? amt(item.spent) : "", { number: true, placeholder: "0", disabled: !r.spent }), block: "" };
+    }
+
+    /** Hodnoty polí čerpání z formuláře převede na spent (+ sources u čerpání po zdrojích). */
+    function applySpentFields(v, item, kind, rights) {
+        const bad = x => x !== undefined && x !== "" && (!M.isValidNumber(x) || M.toNumber(x) < 0);
+        if (showsSources(item, kind, rights)) {
+            const list = M.sourceList(currentBudget());
+            if (rights.spending === "edit") {
+                if (list.some(x => bad(v["src_" + x.id])) || bad(v.src_other)) throw new Error("Čerpání ze zdroje musí být nezáporné číslo (např. 12 500 nebo 1250,50).");
+                const sources = {};
+                list.forEach(x => { const n = M.toNumber(v["src_" + x.id]); if (n) sources[x.id] = n; });
+                const other = v.src_other !== undefined ? M.toNumber(v.src_other) : (item ? item.spent - M.sourcesSum(item) : 0);
+                v.sources = M.cleanSources(sources);
+                v.spent = round2(other + M.sourcesSum({ sources: v.sources }));
+            } else {
+                delete v.spent;
+            }
+            list.forEach(x => { delete v["src_" + x.id]; });
+            delete v.src_other;
+        } else if (v.spent_other !== undefined) {
+            if (bad(v.spent_other)) throw new Error("Čerpáno musí být nezáporné číslo.");
+            const usage = M.sourceUsage(currentBudget())[item.id] || 0;
+            v.spent = round2(M.toNumber(v.spent_other) + usage);
+            delete v.spent_other;
+        }
+        return v;
+    }
+
+    /** V otevřeném okně položky průběžně sčítá čerpání po zdrojích. */
+    function wireSourcesTotal() {
+        const total = document.querySelector("#dialogBody [data-sources-total]");
+        if (!total) return;
+        const body = $("dialogBody");
+        const update = () => {
+            let sum = 0, ok = true;
+            body.querySelectorAll("input[name^='src_']").forEach(x => {
+                if (!M.isValidNumber(x.value)) ok = false; else sum += M.toNumber(x.value);
+            });
+            total.textContent = ok ? money(round2(sum)) : "–";
+        };
+        body.addEventListener("input", e => { if (e.target.name && e.target.name.startsWith("src_")) update(); });
+    }
+
+    /**
      * Formulář položky podle práv: pole, která uživatel nesmí měnit, jsou zamčená; skryté sloupce
      * ve formuláři nejsou (jejich hodnoty doplní lockedValues z původní položky).
      */
     function itemForm(item, cols, kind, rights) {
         const r = rights || M.FULL_RIGHTS;
-        const a = kind === "income" ? ["Přiděleno (Kč)", "Čerpáno (Kč)"] : ["Naplánováno (Kč)", "Vyčerpáno (Kč)"];
-        const amt = n => n ? String(n).replace(".", ",") : "";
+        const a = kind === "income" ? ["Přiděleno (Kč)", "Čerpáno (Kč)"] : ["Naplánováno (Kč)", "Čerpáno (Kč)"];
         const visible = cols.filter(c => !r.hidden.has(c.id));
+        const spent = spentFields(item, kind, r, a[1]);
         const amounts = [
             r.hidden.has("allocated") ? "" : field("allocated", a[0], item ? amt(item.allocated) : "", { number: true, placeholder: "0", disabled: !r.allocated }),
-            r.hidden.has("spent") ? "" : field("spent", a[1], item ? amt(item.spent) : "", { number: true, placeholder: "0", disabled: !r.spent })
+            spent.pair
         ].filter(Boolean);
         const locked = !r.allocated || !r.spent || !r.note || !r.extra || !r.structure;
         return field("name", "Název položky", item ? item.name : "", { required: true, maxlength: 300, disabled: !r.structure })
             + (amounts.length ? `<div class="field-pair">${amounts.join("")}</div>` : "")
-            + (kind === "expense" && r.allocated && r.spent ? `<p class="hint">Vyčerpáno nesmí být vyšší než naplánováno.</p>` : "")
+            + spent.block
+            + (kind === "expense" && r.allocated && r.spent ? `<p class="hint">Čerpáno nesmí být vyšší než naplánováno.</p>` : "")
             + (r.hidden.has("note") ? "" : field("note", "Poznámka", item ? item.note : "", { textarea: true, disabled: !r.note }))
             + (visible.length ? `<div class="field-grid">${visible.map(c => field("x_" + c.id, c.name + (c.type === "number" ? " (číslo)" : ""),
                 item ? item.extra[c.id] || "" : "", { maxlength: 200, number: c.type === "number", disabled: !r.extra })).join("")}</div>` : "")
-            + (locked ? `<p class="hint">Zamčená pole smí v této kapitole měnit jen správce rozpočtu nebo administrátor.</p>` : "")
+            + (locked && M.canEditAnyField(r) ? `<p class="hint">Zamčená pole smí v této kapitole měnit jen správce rozpočtu nebo administrátor.</p>` : "")
             + (item && item.updatedAt && store.mode === "remote" ? `<p class="muted small">Naposledy změněno ${esc(fmtTime(item.updatedAt))}</p>` : "");
     }
 
@@ -1289,6 +1399,7 @@
         keep("spent", rights.spent, rights.hidden.has("spent"));
         keep("note", rights.note, rights.hidden.has("note"));
         cols.forEach(c => keep("x_" + c.id, rights.extra, rights.hidden.has(c.id)));
+        if (!(rights.spending === "edit" && !rights.hidden.has("spent"))) delete v.sources;
         return v;
     }
 
@@ -1309,16 +1420,18 @@
         const cols = f.root.columns || [];
         const rights = store.chapterRights(b, f.root.id);
         if (!rights.structure) return;
+        const r = Object.assign({}, rights, { structure: true });
         openDialog({
             title: "Nová položka v kapitole " + f.number,
-            body: itemForm(null, cols, f.kind, Object.assign({}, rights, { structure: true })),
+            body: itemForm(null, cols, f.kind, r),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Přidat", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
-                const v = lockedValues(formValues(form), null, cols, Object.assign({}, rights, { structure: true }));
+                const v = lockedValues(applySpentFields(formValues(form), null, f.kind, r), null, cols, r);
                 validateItemValues(v, cols, f.kind);
                 await run("Přidána položka „" + v.name + "“", () => store.addItem(currentBudget(), chapterId, toItemData(v, cols), position));
             }
         });
+        wireSourcesTotal();
     }
 
     function editItemDialog(itemId) {
@@ -1330,13 +1443,15 @@
         const kind = f.chapterInfo.kind;
         const cols = f.chapterInfo.root.columns || [];
         const rights = store.chapterRights(b, f.chapterInfo.root.id);
-        if (!M.canEditAnyField(rights)) return;
+        const readOnly = !M.canEditAnyField(rights);
+        if (readOnly && !(kind === "expense" && M.canViewSpending(rights))) return;
         openDialog({
             title: "Položka " + M.itemNumber(f.chapterInfo, f.chapter, f.index),
             body: itemForm(f.item, cols, kind, rights),
-            actions: [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
-            onSubmit: async (_, form) => {
-                const v = lockedValues(formValues(form), f.item, cols, rights);
+            actions: readOnly ? [{ label: "Zavřít", value: "cancel" }]
+                : [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
+            onSubmit: readOnly ? null : async (_, form) => {
+                const v = lockedValues(applySpentFields(formValues(form), f.item, kind, rights), f.item, cols, rights);
                 validateItemValues(v, cols, kind);
                 try {
                     await run("Upravena položka „" + v.name + "“", () => store.updateItem(currentBudget(), itemId, toItemData(v, cols), version));
@@ -1346,6 +1461,7 @@
                 }
             }
         });
+        wireSourcesTotal();
         editing = { kind: "item", id: itemId, version };
     }
 
@@ -1375,7 +1491,7 @@
                     await run("Smazána položka „" + (f.item.name || num) + "“", () => store.deleteItem(currentBudget(), itemId, version));
                 } catch (e) {
                     if (isConflict(e) && e.current) {
-                        if (await confirmDialog("Položka byla mezitím změněna", `Položku mezitím upravil jiný uživatel (nyní: ${esc(e.current.name)}, naplánováno ${esc(money(e.current.allocated))}, vyčerpáno ${esc(money(e.current.spent))}). Přesto ji smazat?`, "Přesto smazat", true)) {
+                        if (await confirmDialog("Položka byla mezitím změněna", `Položku mezitím upravil jiný uživatel (nyní: ${esc(e.current.name)}, naplánováno ${esc(money(e.current.allocated))}, čerpáno ${esc(money(e.current.spent))}). Přesto ji smazat?`, "Přesto smazat", true)) {
                             await runSafe("Smazána položka", () => store.deleteItem(currentBudget(), itemId, e.current.version));
                         }
                     } else {
@@ -2021,7 +2137,7 @@
                 + `<label class="field"><span>Do roku</span><select name="year">${yearOpts}</select></label>
                    <label class="field"><span>Částky</span><select name="amounts">
                      <option value="allocated">Zachovat naplánované částky, vynulovat čerpání</option>
-                     <option value="all">Zachovat naplánováno i vyčerpáno</option>
+                     <option value="all">Zachovat naplánováno i čerpáno</option>
                      <option value="none">Vynulovat všechny částky</option></select></label>`
                 + `<p class="muted small">Zkopírují se kapitoly, podkapitoly, položky, poznámky i vlastní sloupce.`
                 + (store.mode === "remote" ? ` Práva rolí se řídí kódem, takže kopii s novým kódem zatím uvidí jen administrátor a role s přístupem ke všem rozpočtům.` : "")
@@ -2159,8 +2275,8 @@
                     + r.extra.map(v => `<td${typeof v === "number" ? ` class="num"` : ""}>${esc(typeof v === "number" ? fmt.format(v) : v)}</td>`).join("") + `</tr>`;
             }).join("");
             return `<section class="p-budget"><h2>${esc(b.code)} – ${esc(b.name)} <small>${esc(y.year)}</small></h2>
-                <p class="p-sum">Příjmy ${amount(s.income)} (přijato ${amount(s.received)}) · Naplánováno na výdaje ${amount(s.allocated)} · Vyčerpáno ${amount(s.spent)} · K rozdělení ${amount(s.unassigned)} · Zbývá dočerpat ${amount(s.remaining)}</p>
-                <table><thead><tr><th>Číslo</th><th>Název</th><th class="num">Naplánováno</th><th class="num">Vyčerpáno</th><th class="num">Zbývá</th><th>Poznámka</th>${names.map(n => `<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></section>`;
+                <p class="p-sum">Příjmy ${amount(s.income)} (přijato ${amount(s.received)}) · Naplánováno na výdaje ${amount(s.allocated)} · Čerpáno ${amount(s.spent)} · K rozdělení ${amount(s.unassigned)} · Zbývá dočerpat ${amount(s.remaining)}</p>
+                <table><thead><tr><th>Číslo</th><th>Název</th><th class="num">Naplánováno</th><th class="num">Čerpáno</th><th class="num">Zbývá</th><th>Poznámka</th>${names.map(n => `<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></section>`;
         }).join("");
         let el = $("printYear");
         if (!el) { el = document.createElement("div"); el.id = "printYear"; document.body.appendChild(el); }
