@@ -96,6 +96,18 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
+<!-- Panel 🔔: novinky, historie změn a aktivita uživatelů (databázový režim) -->
+<div id="bellBackdrop" class="bell-backdrop" hidden></div>
+<aside id="bellPanel" class="bell-panel" role="dialog" aria-labelledby="bellTitle" hidden>
+    <div class="bell-head">
+        <h3 id="bellTitle">Novinky</h3>
+        <button id="bellRefresh" type="button" class="btn btn-ghost btn-sm" title="Načíst znovu" aria-label="Načíst znovu">↻</button>
+        <button id="bellClose" type="button" class="btn btn-ghost btn-sm" title="Zavřít" aria-label="Zavřít">✕</button>
+    </div>
+    <div id="bellList" class="bell-list"></div>
+    <nav id="bellTabs" class="bell-tabs" role="tablist" aria-label="Záložky historie"></nav>
+</aside>
+
 <script src="js/config.js"></script>
 <script src="js/vendor/supabase-2.119.0.js"></script>
 <script src="js/model.js"></script>

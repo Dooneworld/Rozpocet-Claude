@@ -18,6 +18,11 @@
 -- Skryté sloupce (podrobná práva) skrývá aplikace stejně jako v tabulce.
 -- Zapisovat do historie nemůže nikdo (jen triggery); historie se smaže se smazáním rozpočtu.
 -- Vrácení hodnoty je běžná úprava položky (platí všechna práva a kontroly), proto nová funkce není potřeba.
+--
+-- Panel 🔔 v aplikaci:
+--   * Novinky = změny od posledního spuštění aplikace uživatelem (app_users.last_opened_at,
+--     funkce app_opened() ho při spuštění posune a vrátí předchozí hodnotu),
+--   * Uživatelé = kdy se kdo naposledy přihlásil a spustil aplikaci (user_activity(), jen administrátor).
 -- =============================================================================
 
 create table public.change_log (
@@ -218,6 +223,39 @@ end $$;
 
 create trigger chapters_log after insert or update or delete on public.chapters
     for each row execute function public.tg_log_chapter();
+
+-- ----------------------------------------------------------------- poslední spuštění a aktivita uživatelů
+
+alter table public.app_users add column if not exists last_opened_at timestamptz;
+
+-- Zavolá aplikace při spuštění: uloží čas spuštění a vrátí předchozí (od té doby jsou „Novinky“).
+create function public.app_opened() returns timestamptz
+language plpgsql security definer set search_path = public as $$
+declare
+    v_prev timestamptz;
+begin
+    if auth.uid() is null then return null; end if;
+    select last_opened_at into v_prev from app_users where user_id = auth.uid();
+    update app_users set last_opened_at = now() where user_id = auth.uid();
+    return v_prev;
+end $$;
+
+-- Aktivita uživatelů (jen administrátor): poslední přihlášení (Supabase Auth) a poslední spuštění aplikace.
+create function public.user_activity()
+returns table (user_id uuid, email text, display_name text, last_sign_in_at timestamptz, last_opened_at timestamptz)
+language plpgsql stable security definer set search_path = public as $$
+begin
+    if not public.is_admin() then
+        raise exception 'Aktivitu uživatelů vidí jen administrátor.' using errcode = '42501';
+    end if;
+    return query
+    select a.user_id, a.email, a.display_name, u.last_sign_in_at, a.last_opened_at
+    from app_users a left join auth.users u on u.id = a.user_id
+    order by greatest(coalesce(u.last_sign_in_at, '-infinity'), coalesce(a.last_opened_at, '-infinity')) desc, a.email;
+end $$;
+
+revoke execute on function public.app_opened(), public.user_activity() from public, anon;
+grant execute on function public.app_opened(), public.user_activity() to authenticated;
 
 revoke execute on function public._log(uuid, text, uuid, text, uuid, uuid, text, text, text, text, jsonb, jsonb),
     public._log_user_label(), public._log_new_budget(uuid),

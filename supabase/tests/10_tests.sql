@@ -939,3 +939,18 @@ begin
     delete from budgets where id in (b, nb);
     assert not exists (select 1 from change_log where budget_id in (b, nb));
 end $$;
+
+-- poslední spuštění aplikace a aktivita uživatelů (migrace 015)
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+do $$ begin
+    assert app_opened() is null, 'první spuštění';
+    assert app_opened() is not null, 'druhé spuštění vrátí čas prvního';
+    perform expect_error('select * from user_activity()', '42501'); -- jen administrátor
+    update app_users set last_opened_at = null where true; -- přímý zápis RLS nepustí (jen administrátor)
+    assert (select last_opened_at from app_users where email = 'ctenar@example.org') is not null;
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+do $$ begin
+    assert (select last_opened_at from user_activity() where email = 'ctenar@example.org') is not null;
+    assert (select count(*) from user_activity()) = (select count(*) from app_users);
+end $$;

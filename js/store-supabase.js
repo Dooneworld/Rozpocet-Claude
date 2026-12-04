@@ -57,6 +57,10 @@
         this.user = null;          // { id, email, isAdmin, roleNames }
         this.access = {};          // budgetId → 'admin' | 'manage' | 'edit' | 'read'
         this.rights = {};          // id hlavní kapitoly → podrobná práva (my_chapter_rights)
+        this.histAccess = {};      // práva k rozpočtům jiných roků (jen pro historii změn)
+        this.histRights = {};
+        this.histYears = new Set();
+        this.lastOpened = null;    // předchozí spuštění aplikace (od té doby jsou „Novinky“)
         this.loadedYear = null;
         this.listeners = [];
         this.channel = null;
@@ -109,6 +113,10 @@
             this.user = { id: authUser.id, email: authUser.email, isAdmin: false, roleNames: [] };
             await this._loadMe();
             await this._loadYears();
+            // čas předchozího spuštění (bez migrace 015 funkce chybí – historie pak není)
+            const opened = await this.client.rpc("app_opened");
+            this.historyReady = !opened.error;
+            this.lastOpened = opened.error ? null : opened.data;
             this._subscribe();
         },
 
@@ -128,13 +136,13 @@
         isAdmin() { return !!(this.user && this.user.isAdmin); },
         canEdit(budget) {
             if (!budget) return false;
-            const a = this.access[budget.id];
+            const a = this._accessOf(budget.id);
             return this.isAdmin() || a === "edit" || a === "manage";
         },
         /** Správce rozpočtu (nebo admin) smí v rozpočtu vše: hlavní kapitoly, příjmy, vyčerpáno, pořadí částek. */
         canManageBudget(budget) {
             if (!budget) return false;
-            return this.isAdmin() || this.access[budget.id] === "manage";
+            return this.isAdmin() || this._accessOf(budget.id) === "manage";
         },
         /**
          * Podrobná práva ke kapitole podle její hlavní kapitoly (rootId):
@@ -142,7 +150,7 @@
          */
         chapterRights(budget, rootId) {
             if (this.canManageBudget(budget)) return M.FULL_RIGHTS;
-            const r = this.rights[rootId];
+            const r = this.rights[rootId] || this.histRights[rootId];
             if (!r) return M.NO_RIGHTS;
             return {
                 allocated: !!r.allocated, spent: !!r.spent, extra: !!r.extra, note: !!r.note,
@@ -151,6 +159,7 @@
                 hidden: new Set(r.hidden || [])
             };
         },
+        _accessOf(budgetId) { return this.access[budgetId] || this.histAccess[budgetId]; },
         roleLabel(budget) {
             if (this.isAdmin()) return "administrátor";
             const r = budget && this.access[budget.id];
@@ -231,6 +240,7 @@
         },
 
         async refresh() {
+            this.histAccess = {}; this.histRights = {}; this.histYears = new Set();
             await this._loadMe();
             await this._loadYears();
             if (this.loadedYear !== null) await this.loadYear(this.loadedYear);
@@ -432,18 +442,23 @@
             }
         },
         // ---------------------------------------------------------------- historie změn (migrace 015)
+        get hasHistory() { return !!this.historyReady; },
         /**
-         * Záznamy historie rozpočtu od nejnovějšího. opts: { entityId (jen jedna položka / kapitola),
-         * before (id záznamu, od kterého načíst starší), limit }. Záznamy o čerpání po zdrojích vydá
-         * databáze jen tomu, kdo smí rozpad vidět; skryté sloupce odfiltruje aplikace.
+         * Záznamy historie od nejnovějšího. opts: { budgetId (jen jeden rozpočet), entityId, since (ISO čas,
+         * jen novější), notMine (bez vlastních změn), before (id, od kterého načíst starší), limit }.
+         * Záznamy o čerpání po zdrojích vydá databáze jen tomu, kdo smí rozpad vidět; skryté sloupce
+         * odfiltruje aplikace (k tomu se dočtou práva i pro rozpočty jiných roků).
          */
-        async loadHistory(budgetId, opts) {
+        async loadHistory(opts) {
             opts = opts || {};
             const limit = opts.limit || 50;
             let q = this.client.from("change_log")
-                .select("id, at, user_id, user_label, entity, entity_id, entity_name, chapter_id, root_id, kind, action, field, detail, old_value, new_value")
-                .eq("budget_id", budgetId).order("id", { ascending: false }).limit(limit + 1);
+                .select("id, at, budget_id, user_id, user_label, entity, entity_id, entity_name, chapter_id, root_id, kind, action, field, detail, old_value, new_value, budgets(code, year, name)")
+                .order("id", { ascending: false }).limit(limit + 1);
+            if (opts.budgetId) q = q.eq("budget_id", opts.budgetId);
             if (opts.entityId) q = q.eq("entity_id", opts.entityId);
+            if (opts.since) q = q.gt("at", opts.since);
+            if (opts.notMine && this.user) q = q.or("user_id.is.null,user_id.neq." + this.user.id);
             if (opts.before) q = q.lt("id", opts.before);
             const { data, error } = await q;
             if (error) {
@@ -453,7 +468,25 @@
                 throw friendlyError(error);
             }
             const rows = data || [];
+            const years = new Set(rows.map(r => r.budgets && r.budgets.year).filter(y => y && y !== this.loadedYear && !this.histYears.has(y)));
+            for (const y of years) await this._loadRightsOf(y);
             return { entries: rows.slice(0, limit), more: rows.length > limit };
+        },
+
+        /** Práva k rozpočtům jiného roku (aby historie skryla, co uživatel v tabulce nevidí). */
+        async _loadRightsOf(year) {
+            const [access, rights] = await Promise.all([
+                this._q(this.client.rpc("my_budget_access", { p_year: year })),
+                this._q(this.client.rpc("my_chapter_rights", { p_year: year }).then(r => r.error ? { data: [], error: null } : r))
+            ]);
+            (access || []).forEach(a => { this.histAccess[a.budget_id] = a.access; });
+            (rights || []).forEach(r => { this.histRights[r.chapter_id] = r; });
+            this.histYears.add(year);
+        },
+
+        /** Aktivita uživatelů: poslední přihlášení a spuštění aplikace (jen administrátor). */
+        async userActivity() {
+            return this._q(this.client.rpc("user_activity"));
         },
 
         async deleteItem(b, id, version) {
