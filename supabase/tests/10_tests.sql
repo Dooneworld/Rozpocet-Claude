@@ -164,10 +164,9 @@ begin
     it := (add_item(c1, null, 'Hrana', 100, 100)).id; -- rovno je v pořádku
     v := (select version from items where id = it);
     perform expect_error(format('select update_item(%L, %s, %L, 50, 100, %L, %L)', it, v, 'Hrana', '', '{}'), 'RB400');
-    -- příjmy: přijato nad plán smí
+    -- příjmy: čerpáno se ručně nezadává, je to součet čerpání výdajů ze zdroje (migrace 013)
     ii := (add_item(inc, null, 'Dar', 0, 500)).id;
-    perform expect_error(format('select move_item(%L, null, %L, null)', ii, c1), 'RB400');
-    assert (select chapter_id from items where id = ii) = inc, 'přesun se neprovedl';
+    assert (select spent from items where id = ii) = 0, 'čerpáno příjmu = součet z výdajů';
     -- přímý zápis obejitím funkcí taky neprojde
     perform expect_error(format('update items set spent = 101 where id = %L', it), 'RB400');
 
@@ -687,7 +686,7 @@ begin
     insert into budgets (year, code, name) values (2026, 'ZDROJE', 'Zdroje') returning id into b;
     inc := (add_chapter(b, 'income', null, 'Z příjmy')).id;
     exp := (add_chapter(b, 'expense', null, 'Z výdaje')).id;
-    s1 := (add_item(inc, null, 'Z dotace', 1000, 100)).id;   -- 100 = dosavadní ručně zadané čerpáno
+    s1 := (add_item(inc, null, 'Z dotace', 1000, 100)).id;   -- ruční čerpáno u příjmu se nahradí součtem z výdajů (013)
     s2 := (add_item(inc, null, 'Z kraj', 500, 0)).id;
     x := (add_item(exp, null, 'Z mzdy', 800, 50)).id;        -- 50 = dosavadní čerpáno bez určení zdroje
     y := (add_item(exp, null, 'Z nájem', 100, 0)).id;
@@ -712,7 +711,7 @@ begin
     perform save_item(x, (select version from items where id = x), 'Z mzdy', 800, 350, '', '{}',
                       jsonb_build_object(s1::text, 200, s2::text, 100));
     assert (select spent from items where id = x) = 350;
-    assert (select spent from items where id = s1) = 300, 'zdroj: ruční 100 + čerpání výdajů 200';
+    assert (select spent from items where id = s1) = 200, 'zdroj: součet čerpání výdajů';
     assert (select spent from items where id = s2) = 100;
     assert (select count(*) from item_spending where item_id = x) = 2;
     -- kontroly
@@ -724,11 +723,12 @@ begin
         'Z mzdy', '', '{}', jsonb_build_object(y::text, 50)), 'RB409'); -- zdrojem je jen příjmová položka
     perform expect_error(format('select save_item(%L, %s, %L, 800, 350, %L, %L, %L)', x, (select version from items where id = x) - 1,
         'Z mzdy', '', '{}', jsonb_build_object(s1::text, 200)), 'RB409'); -- stará verze
-    perform expect_error(format('update items set spent = 100 where id = %L', s1), 'RB400'); -- příjem pod čerpání výdajů
+    update items set spent = 100 where id = s1; -- ruční zápis u příjmu se nahradí součtem z výdajů
+    assert (select spent from items where id = s1) = 200, 'čerpáno příjmu nejde přepsat';
     perform expect_error(format('select delete_item(%L, %s)', s1, (select version from items where id = s1)), '23503');
     perform expect_error(format('select move_item(%L, null, %L, null)', x, inc), 'RB400');
     perform expect_error(format('select move_item(%L, null, %L, null)', s1, exp), 'RB400');
-    assert (select spent from items where id = s1) = 300, 'nic se nezměnilo';
+    assert (select spent from items where id = s1) = 200, 'nic se nezměnilo';
 end $$;
 
 -- pokladník: rozpad vidí a mění, jinak v kapitole nic
@@ -749,7 +749,7 @@ begin
     -- přerozdělení se stejným součtem zvýší verzi položky
     perform save_item(x, v, 'Z mzdy', 800, 350, '', '{}', jsonb_build_object(s1::text, 250, s2::text, 50));
     assert (select version from items where id = x) > v, 'změna rozpadu = nová verze';
-    assert (select spent from items where id = s1) = 350 and (select spent from items where id = s2) = 50;
+    assert (select spent from items where id = s1) = 250 and (select spent from items where id = s2) = 50;
     perform save_item(x, (select version from items where id = x), 'Z mzdy', 800, 300, '', '{}', jsonb_build_object(s1::text, 250));
     assert (select spent from items where id = x) = 300;
     assert (select spent from items where id = s2) = 0;
@@ -803,12 +803,25 @@ declare
 begin
     nb := duplicate_budget(b, 2026, 'ZDROJE2', 'Kopie', 'all');
     assert (select count(*) from item_spending where budget_id = nb) = 1;
-    assert (select spent from items where budget_id = nb and name = 'Z dotace') = 350, 'zdroj v kopii nezdvojen';
+    assert (select spent from items where budget_id = nb and name = 'Z dotace') = 250, 'zdroj v kopii = součet z výdajů';
     assert (select s.source_id from item_spending s where s.budget_id = nb)
          = (select id from items where budget_id = nb and name = 'Z dotace'), 'kopie odkazuje na nový zdroj';
     nb := duplicate_budget(b, 2026, 'ZDROJE3', 'Kopie', 'allocated');
     assert (select count(*) from item_spending where budget_id = nb) = 0;
     perform delete_item(x, (select version from items where id = x));
-    assert (select spent from items where id = s1) = 100, 'smazání výdaje vrátí čerpání zdroje';
+    assert (select spent from items where id = s1) = 0, 'smazání výdaje vrátí čerpání zdroje';
     delete from budgets where code in ('ZDROJE', 'ZDROJE2', 'ZDROJE3'); -- celý rozpočet i se zdroji smazat jde
+end $$;
+
+-- kapitola přesunutá z výdajů do příjmů: čerpáno jejích položek = součet z výdajů (0) (migrace 013)
+do $$
+declare
+    b uuid := (select id from budgets where year = 2026 and code = 'REPRE');
+    k uuid; it uuid;
+begin
+    k := (add_chapter(b, 'expense', null, 'Z výdajů do příjmů')).id;
+    it := (add_item(k, null, 'Vratka', 30, 30)).id;
+    perform move_chapter(k, null, null, 'income', null);
+    assert (select spent from items where id = it) = 0, 'v příjmech čerpáno = součet z výdajů';
+    perform delete_chapter(k, (select version from chapters where id = k));
 end $$;
