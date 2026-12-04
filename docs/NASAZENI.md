@@ -55,7 +55,7 @@ Odhadovaný čas: 30–45 minut.
 > bezplatném plánu chodí **jen na adresy členů týmu projektu** a nejvýš **2 zprávy za hodinu**.
 > Pozvánky a obnovu hesla e-mailem by šlo zapnout až s vlastním SMTP serverem (např. Brevo má
 > bezplatný tarif). Bez toho: administrátor založí účet s dočasným heslem a uživatel si ho po
-> přihlášení změní v **⚙ Nastavení → Změnit heslo**. Zapomenuté heslo nastaví administrátor
+> přihlášení změní v **☰ → Nastavení → Změnit heslo**. Zapomenuté heslo nastaví administrátor
 > v Supabase: *Authentication → Users → uživatel → Reset password* (nebo smazat a založit znovu).
 
 ## 3. Propojení aplikace s databází
@@ -162,7 +162,7 @@ prohlížeče. Proto to dělá malá **serverová funkce Supabase** (Edge Functi
      účet, role i historie změn zůstávají. Sebe ani posledního aktivního administrátora zablokovat nelze.
    - Sloupec **Stav** ukazuje *zablokován*, *dočasné heslo* (uživatel si ho ještě nezměnil) a poslední přihlášení.
 
-Svoje heslo si každý mění v **⚙ Nastavení → Změnit heslo** (zadá současné a nové heslo).
+Svoje heslo si každý mění v **☰ → Nastavení → Změnit heslo** (zadá současné a nové heslo).
 
 Aktualizace funkce: otevřete ji v **Edge Functions**, vložte nový obsah souboru a **Deploy updates**.
 Kdo používá Supabase CLI: `supabase functions deploy admin-users --no-verify-jwt`.
