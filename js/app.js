@@ -1470,15 +1470,23 @@
         editing = { kind: "item", id: itemId, version };
     }
 
-    // ------------------------------------------------------------ historie změn: panel 🔔 (databázový režim)
+    // ------------------------------------------------------------ historie změn: panel historie (databázový režim)
 
     const hasHistory = () => !!store.hasHistory;
     const BELL_TABS = [
-        { id: "new", label: "Novinky", icon: "🔔" },
-        { id: "budget", label: "Rozpočet", icon: "📄" },
-        { id: "all", label: "Vše", icon: "🕘" },
-        { id: "users", label: "Uživatelé", icon: "👥", admin: true }
+        { id: "new", label: "Novinky", icon: "new" },
+        { id: "budget", label: "Rozpočet", icon: "budget" },
+        { id: "all", label: "Vše", icon: "history" },
+        { id: "users", label: "Uživatelé", icon: "users", admin: true }
     ];
+    // jednoduché obrysové ikony (barva podle textu)
+    const LINE_ICONS = {
+        history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
+        new: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+        budget: '<path d="M6 3h9l3 3v15H6z"/><path d="M9 10h6M9 14h6M9 18h4"/>',
+        users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.9.8 3.1 2.5 3.5 5.2"/>'
+    };
+    const lineIcon = (name, cls) => `<svg class="${cls || "line-icon"}" viewBox="0 0 24 24" aria-hidden="true">${LINE_ICONS[name]}</svg>`;
     // stav panelu; Novinky jsou připravené i pro pozdější upozornění (jiný zdroj záznamů, stejný seznam)
     const bell = { open: false, tab: "new", budgetCode: null, lists: {}, unread: 0, seen: false };
 
@@ -1521,21 +1529,35 @@
     }
 
     /** Text záznamu: u které položky / kapitoly a co se stalo. */
+    /** Text záznamu: „Upravena položka 1.2 Název · Naplánováno: 100 Kč → 200 Kč“ apod. */
     function historyText(e, b) {
-        const isItem = e.entity === "item";
-        const f = b ? (isItem ? M.findItem(b, e.entity_id) : M.findChapter(b, e.entity_id)) : null;
-        const num = f ? (isItem ? M.itemNumber(f.chapterInfo, f.chapter, f.index) : f.number) : "";
-        const name = f ? (isItem ? f.item.name : f.chapter.name) : e.entity_name;
-        const gone = b && !f ? ` <span class="muted">(už neexistuje)</span>` : "";
-        const subject = `<b>${esc((isItem ? "" : "Kapitola ") + (num ? num + " " : "") + (name || "(bez názvu)"))}</b>${gone}: `;
-        const what = isItem ? "položka" : "kapitola";
-        if (e.action === "insert") return subject + esc("přidána " + what);
-        if (e.action === "delete") return subject + esc("smazána " + what);
-        if (e.action === "move") {
-            const nm = v => v && v.name ? "„" + v.name + "“" : v && v.kind === "income" ? "příjmy" : "výdaje (hlavní kapitola)";
-            return subject + esc("přesunuta z " + nm(e.old_value) + " do " + nm(e.new_value));
+        const strong = t => `<b>${esc(t)}</b>`;
+        const label = (num, name) => (num ? num + " " : "") + (name || "(bez názvu)");
+        const changeOf = () => esc(historyValue(e, e.old_value)) + " → " + esc(historyValue(e, e.new_value));
+        const place = v => v && v.name ? "„" + label(v.number, v.name) + "“" : v && v.kind === "income" ? "příjmy" : "výdaje (hlavní kapitola)";
+        if (e.entity === "column") {
+            const fc = b ? M.findChapter(b, e.chapter_id) : null;
+            const ch = strong(label(fc ? fc.number : e.entity_number, fc ? fc.chapter.name : e.detail));
+            const colName = "„" + (e.entity_name || "") + "“";
+            if (e.action === "insert") return esc("Přidán sloupec " + colName + " v kapitole ") + ch;
+            if (e.action === "delete") return esc("Smazán sloupec " + colName + " v kapitole ") + ch;
+            if (e.field === "type") {
+                const t = v => v === "number" ? "číslo" : "text";
+                return esc("Změněn typ sloupce " + colName + " v kapitole ") + ch + esc(": " + t(e.old_value) + " → " + t(e.new_value));
+            }
+            return esc("Přejmenován sloupec v kapitole ") + ch + ": " + changeOf();
         }
-        return subject + esc(historyFieldLabel(e, b)) + ": " + esc(historyValue(e, e.old_value)) + " → " + esc(historyValue(e, e.new_value));
+        const isItem = e.entity === "item";
+        const f = b && e.action !== "delete" ? (isItem ? M.findItem(b, e.entity_id) : M.findChapter(b, e.entity_id)) : null;
+        const num = f ? (isItem ? M.itemNumber(f.chapterInfo, f.chapter, f.index) : f.number) : e.entity_number;
+        const name = f ? (isItem ? f.item.name : f.chapter.name) : e.entity_name;
+        const subject = strong(label(num, name)) + (b && !f && e.action !== "delete" ? ` <span class="muted">(už neexistuje)</span>` : "");
+        const what = isItem ? "položka" : "kapitola";
+        if (e.action === "insert") return esc("Přidána " + what + " ") + subject;
+        if (e.action === "delete") return esc("Smazána " + what + " ") + subject;
+        if (e.action === "move") return esc("Přesunuta " + what + " ") + subject + esc(" z " + place(e.old_value) + " do " + place(e.new_value));
+        if (!isItem) return esc("Přejmenována kapitola ") + subject + ": " + changeOf();
+        return esc("Upravena položka ") + subject + " · " + esc(historyFieldLabel(e, b)) + ": " + changeOf();
     }
 
     function historyMeta(e, withBudget) {
@@ -1546,7 +1568,10 @@
 
     /** Odfiltruje záznamy, které uživatel podle podrobných práv nevidí (skryté sloupce, čerpání po zdrojích). */
     function visibleHistory(entries) {
-        return entries.filter(e => M.historyVisible(e, e.root_id ? store.chapterRights({ id: e.budget_id }, e.root_id) : null));
+        const vis = entries.filter(e => M.historyVisible(e, e.root_id ? store.chapterRights({ id: e.budget_id }, e.root_id) : null));
+        // změna čerpání ze zdroje mění i celkové čerpáno – kdo vidí zdroje, uvidí jen změnu zdroje (stejná úprava = stejný čas)
+        const bySource = new Set(vis.filter(e => (e.field || "").startsWith("source:")).map(e => e.entity_id + "|" + e.at));
+        return vis.filter(e => !(e.field === "spent" && bySource.has(e.entity_id + "|" + e.at)));
     }
 
     /**
@@ -1617,7 +1642,7 @@
         if (!hasHistory()) return "";
         const n = bell.seen ? 0 : bell.unread;
         return `<button type="button" class="tab tab-bell${bell.open ? " active" : ""}" data-action="open-bell" aria-label="Historie a novinky${n ? " (" + n + " nových)" : ""}" title="Historie změn a novinky" aria-expanded="${bell.open}">
-            <span class="tab-code">🔔${n ? `<span class="bell-badge">${n > 99 ? "99+" : n}</span>` : ""}</span><span class="tab-name">historie</span></button>`;
+            <span class="tab-code">${lineIcon("history")}${n ? `<span class="bell-badge">${n > 99 ? "99+" : n}</span>` : ""}</span><span class="tab-name">historie</span></button>`;
     }
 
     /** Načte (nebo doplní starší) záznamy záložky panelu. */
@@ -1692,7 +1717,7 @@
         $("bellTitle").textContent = tabs.find(t => t.id === bell.tab).label;
         $("bellList").innerHTML = bellListHtml(bell.tab);
         $("bellTabs").innerHTML = tabs.map(t => `<button type="button" role="tab" class="bell-tab${t.id === bell.tab ? " active" : ""}" aria-selected="${t.id === bell.tab}" data-bell-tab="${t.id}">
-            <span aria-hidden="true">${t.icon}</span><span>${esc(t.label)}</span>${t.id === "new" && bell.unread && !bell.seen ? `<span class="bell-badge">${bell.unread > 99 ? "99+" : bell.unread}</span>` : ""}</button>`).join("");
+            ${lineIcon(t.icon)}<span>${esc(t.label)}</span>${t.id === "new" && bell.unread && !bell.seen ? `<span class="bell-badge">${bell.unread > 99 ? "99+" : bell.unread}</span>` : ""}</button>`).join("");
     }
 
     function openBell(tab, budgetCode) {

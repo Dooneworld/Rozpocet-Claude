@@ -600,7 +600,8 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 
 .tab-bell { margin-left: auto; justify-content: center; align-items: center; }
 .tab-admin + .tab-bell, .tab-bell + .tab-settings { margin-left: 0; }
-.tab-bell .tab-code { position: relative; font-size: 18px; }
+.tab-bell .tab-code { position: relative; display: flex; }
+.line-icon { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .bell-badge {
     display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; margin-left: 2px;
     background: #d64545; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; vertical-align: top;
@@ -623,7 +624,7 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 56px; padding: 6px 2px;
     background: none; border: 0; border-top: 3px solid transparent; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; position: relative;
 }
-.bell-tab span:first-child { font-size: 18px; }
+.bell-tab .line-icon { width: 20px; height: 20px; }
 .bell-tab.active { color: var(--accent); border-top-color: var(--accent); font-weight: 700; }
 .bell-tab .bell-badge { position: absolute; top: 4px; left: calc(50% + 8px); }
 .history-items { list-style: none; margin: 0 0 8px; padding: 0; }

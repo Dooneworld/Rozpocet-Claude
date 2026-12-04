@@ -1164,6 +1164,7 @@
 
     /** Sloupec tabulky, kterého se záznam historie týká ('allocated' | 'spent' | 'note' | id sloupce), nebo null. */
     function historyColumn(entry) {
+        if (entry && entry.entity === "column") return entry.entity_id; // změna samotného sloupce
         const f = entry && entry.field;
         if (!f) return null;
         if (f === "allocated" || f === "spent" || f === "note") return f;

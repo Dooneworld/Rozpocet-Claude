@@ -917,10 +917,10 @@ begin
     assert exists (select 1 from change_log where entity_id = it and action = 'move' and old_value ->> 'name' = 'H výdaje' and new_value ->> 'name' = 'H pod');
     assert not exists (select 1 from change_log where entity_id = it and action = 'update' and field like 'extra:%' and id > (
         select max(id) from change_log where entity_id = it and action = 'move' )), 'přesun v hlavní kapitole sloupce nemění';
-    -- smazání sloupce hodnoty v historii nezmění
+    -- smazání sloupce: jen záznam o sloupci (migrace 016), ne vyprázdnění hodnot u položek
     n := (select count(*) from change_log where budget_id = b);
     perform delete_column(col);
-    assert (select count(*) from change_log where budget_id = b) = n;
+    assert (select count(*) from change_log where budget_id = b) = n + 1;
     -- kapitoly
     perform update_chapter(sub, (select version from chapters where id = sub), 'H podkapitola');
     assert exists (select 1 from change_log where entity_id = sub and field = 'name' and old_value = '"H pod"' and new_value = '"H podkapitola"');
@@ -953,4 +953,41 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a
 do $$ begin
     assert (select last_opened_at from user_activity() where email = 'ctenar@example.org') is not null;
     assert (select count(*) from user_activity()) = (select count(*) from app_users);
+end $$;
+
+-- historie: čísla položek a kapitol, změny sloupců (migrace 016)
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+insert into budgets (year, code, name) values (2026, 'HIST3', 'Historie 3');
+do $$
+declare
+    b uuid := (select id from budgets where year = 2026 and code = 'HIST3');
+    k uuid; k2 uuid; sub uuid; col uuid; a uuid; x uuid;
+begin
+    perform add_item((add_chapter(b, 'income', null, 'Příjmy')).id, null, 'Dotace', 1000, 0);
+    k := (add_chapter(b, 'expense', null, 'První')).id;
+    k2 := (add_chapter(b, 'expense', null, 'Druhá')).id;
+    a := (add_item(k2, null, 'A', 0, 0)).id;
+    x := (add_item(k2, null, 'B', 0, 0)).id;
+    sub := (add_chapter(b, 'expense', k2, 'Pod')).id;
+    assert (select entity_number from change_log where entity_id = x and action = 'insert') = '2.2';
+    assert (select entity_number from change_log where entity_id = sub and action = 'insert') = '2.3', 'podkapitola za položkami';
+    perform update_item(x, (select version from items where id = x), 'B', 10, 0, '', '{}');
+    assert (select entity_number from change_log where entity_id = x and field = 'allocated') = '2.2';
+    perform delete_item(a, (select version from items where id = a));
+    assert (select entity_number from change_log where entity_id = a and action = 'delete') = '2.1', 'číslo před smazáním';
+    perform delete_chapter(sub, (select version from chapters where id = sub));
+    assert (select entity_number from change_log where entity_id = sub and action = 'delete') = '2.2', 'B je teď 2.1, podkapitola byla 2.2';
+    -- sloupce
+    col := (add_column(k2, 'Termín', 'text')).id;
+    assert exists (select 1 from change_log where entity = 'column' and entity_id = col and action = 'insert'
+                   and entity_number = '2' and detail = 'Druhá' and root_id = k2);
+    perform update_column(col, 'Datum', 'text');
+    assert exists (select 1 from change_log where entity_id = col and field = 'name' and old_value = '"Termín"' and new_value = '"Datum"');
+    perform update_column(col, 'Datum', 'number');
+    assert exists (select 1 from change_log where entity_id = col and field = 'type' and new_value = '"number"');
+    perform delete_column(col);
+    assert exists (select 1 from change_log where entity_id = col and action = 'delete' and old_value = '"Datum"');
+    perform delete_chapter(k, (select version from chapters where id = k));
+    assert (select entity_number from change_log where entity_id = k and action = 'delete') = '1';
+    delete from budgets where id = b;
 end $$;
