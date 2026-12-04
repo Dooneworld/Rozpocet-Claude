@@ -991,3 +991,44 @@ begin
     assert (select entity_number from change_log where entity_id = k and action = 'delete') = '1';
     delete from budgets where id = b;
 end $$;
+
+-- správa účtů: blokování, dočasné heslo (migrace 017)
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+do $$
+declare
+    svaz uuid := (select id from budgets where year = 2026 and code = 'SVAZ');
+begin
+    -- sebe ani posledního aktivního administrátora zablokovat nelze
+    perform expect_error($q$ select admin_set_blocked('00000000-0000-0000-0000-00000000000a', true) $q$, 'RB400');
+    perform expect_error($q$ select admin_set_blocked('00000000-0000-0000-0000-0000000000ff', true) $q$, 'RB400');
+    -- dočasné heslo: povinná změna, jméno a role
+    perform admin_prepare_user('00000000-0000-0000-0000-00000000000d', ' Cizí Člověk ', array(select id from roles where name = 'Čtenář svazu'));
+    assert (select must_change_password and display_name = 'Cizí Člověk' from app_users where email = 'cizi@example.org');
+    assert exists (select 1 from user_roles ur join roles r on r.id = ur.role_id where ur.user_id = '00000000-0000-0000-0000-00000000000d' and r.name = 'Čtenář svazu');
+    perform admin_prepare_user('00000000-0000-0000-0000-00000000000d', null, null); -- jméno ani role nemění
+    assert (select display_name = 'Cizí Člověk' from app_users where email = 'cizi@example.org');
+    assert (select count(*) from user_roles where user_id = '00000000-0000-0000-0000-00000000000d') = 1;
+    -- zablokovaný správce okamžitě ztratí přístup
+    perform admin_set_blocked('00000000-0000-0000-0000-00000000000b', true);
+    assert (select blocked_at is not null from user_activity() where email = 'spravce@example.org');
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+    assert is_blocked() and budget_access(svaz) is null and not exists (select 1 from budgets), 'zablokovaný nic nevidí';
+    perform expect_error($q$ select admin_set_blocked('00000000-0000-0000-0000-00000000000c', true) $q$, '42501');
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000d', false);
+    perform expect_error($q$ select admin_prepare_user('00000000-0000-0000-0000-00000000000c') $q$, '42501');
+    perform password_changed();
+    assert (select not must_change_password from app_users where user_id = auth.uid());
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+    perform admin_set_blocked('00000000-0000-0000-0000-00000000000b', false);
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+    assert budget_access(svaz) = 'manage', 'po odblokování práva zpět';
+    -- zablokovaný administrátor není administrátor; poslední aktivní admin zůstane
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+    perform set_user_roles('00000000-0000-0000-0000-00000000000d', array(select id from roles where is_admin));
+    perform admin_set_blocked('00000000-0000-0000-0000-00000000000d', true);
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000d', false);
+    assert not is_admin();
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+    perform admin_set_blocked('00000000-0000-0000-0000-00000000000d', false);
+    perform set_user_roles('00000000-0000-0000-0000-00000000000d', '{}');
+end $$;

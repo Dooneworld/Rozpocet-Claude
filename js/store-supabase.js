@@ -91,6 +91,7 @@
             if (error) {
                 if (/invalid login credentials/i.test(error.message)) throw new Error("Neplatný e-mail nebo heslo.");
                 if (/email not confirmed/i.test(error.message)) throw new Error("E-mail účtu není potvrzený. Požádejte administrátora.");
+                if (/banned/i.test(error.message)) throw new Error("Účet je zablokovaný. Obraťte se na administrátora.");
                 throw friendlyError(error);
             }
             await this._afterSignIn(data.user);
@@ -104,9 +105,20 @@
             this.state = M.createState();
         },
 
-        async changePassword(password) {
+        /** Změna vlastního hesla; currentPassword (je-li zadané) se nejdřív ověří přihlášením. */
+        async changePassword(password, currentPassword) {
+            if (currentPassword !== undefined) {
+                const { error } = await this.client.auth.signInWithPassword({ email: this.user.email, password: currentPassword });
+                if (error) throw new Error(/invalid login credentials/i.test(error.message) ? "Současné heslo není správné." : friendlyError(error).message);
+            }
             const { error } = await this.client.auth.updateUser({ password });
-            if (error) throw new Error(/should be at least|weak/i.test(error.message) ? "Heslo je příliš slabé (alespoň 8 znaků)." : error.message);
+            if (error) {
+                if (/different from the old/i.test(error.message)) throw new Error("Nové heslo musí být jiné než dosavadní.");
+                if (/should be at least|weak|characters/i.test(error.message)) throw new Error("Heslo je příliš slabé (alespoň 8 znaků, podle nastavení i písmena a číslice).");
+                throw new Error(error.message);
+            }
+            await this.client.rpc("password_changed"); // bez migrace 017 funkce chybí – nevadí
+            if (this.user) this.user.mustChangePassword = false;
         },
 
         async _afterSignIn(authUser) {
@@ -128,6 +140,10 @@
                 this._q(this.client.from("roles").select("id, name, position").order("position"))
             ]);
             const ids = new Set(mine.map(r => r.role_id));
+            // stav účtu (migrace 017; bez ní sloupce chybí a nic se nevynucuje)
+            const me = await this.client.from("app_users").select("must_change_password, blocked_at").eq("user_id", this.user.id).maybeSingle();
+            this.user.mustChangePassword = !me.error && !!(me.data && me.data.must_change_password);
+            this.user.blocked = !me.error && !!(me.data && me.data.blocked_at);
             this.user.isAdmin = admin === true;
             this.user.roleNames = roles.filter(r => ids.has(r.id)).map(r => r.name);
         },
@@ -546,7 +562,10 @@
         /** Vše pro záložku Administrace jedním voláním. */
         async loadAdmin() {
             const [users, roles, permissions, userRoles, budgets, chapterRights] = await Promise.all([
-                this._q(this.client.from("app_users").select("user_id, email, display_name").order("email")),
+                // user_activity přidá poslední přihlášení a stav účtu (migrace 017); starší schéma jen základ
+                this.client.rpc("user_activity").then(r => r.error || !r.data || !r.data.length || !("blocked_at" in r.data[0])
+                    ? this._q(this.client.from("app_users").select("user_id, email, display_name").order("email"))
+                    : r.data.slice().sort((a, b) => a.email.localeCompare(b.email))),
                 this._q(this.client.from("roles").select("id, name, is_admin, position").order("position")),
                 this._q(this.client.from("role_permissions").select("role_id, budget_code, access")),
                 this._q(this.client.from("user_roles").select("user_id, role_id")),
@@ -600,6 +619,30 @@
                 p_hidden: [...(rights.hidden || [])],
                 p_spending: M.SPENDING_LEVELS.indexOf(rights.spending) >= 0 ? rights.spending : "none"
             }));
+        },
+        async setDisplayName(userId, name) {
+            await this._adminWrite(this.client.from("app_users").update({ display_name: String(name || "").trim().slice(0, 100) }).eq("user_id", userId));
+        },
+        /**
+         * Správa účtů přes serverovou funkci admin-users (supabase/functions/admin-users):
+         * action "create" { email, password, displayName, roles } | "set-password" { userId, password } | "block" / "unblock" { userId }.
+         */
+        async manageUser(action, payload) {
+            this.lastOwnWrite = Date.now();
+            const { data, error } = await this.client.functions.invoke("admin-users", { body: Object.assign({ action }, payload) });
+            if (error) {
+                const res = error.context;
+                let msg = "";
+                if (res && typeof res.json === "function") {
+                    if (res.status === 404) msg = "Serverová funkce admin-users není v Supabase nasazená (docs/NASAZENI.md, krok 5a).";
+                    else msg = await res.json().then(j => j && j.error, () => "") || "";
+                }
+                if (!msg && /Failed to send|fetch/i.test(error.message || "")) msg = "Serverová funkce admin-users neodpovídá. Je nasazená (docs/NASAZENI.md, krok 5a)?";
+                throw new Error(msg || error.message || "Operace se nezdařila.");
+            }
+            await this.refresh();
+            this.lastOwnWrite = Date.now();
+            return data || {};
         },
         async setUserRoles(userId, roleIds) {
             await this._adminWrite(this.client.rpc("set_user_roles", { p_user: userId, p_roles: roleIds }));

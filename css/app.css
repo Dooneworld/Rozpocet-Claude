@@ -407,6 +407,30 @@ select.acc { min-height: 36px; font: inherit; font-size: 14px; padding: 4px 6px;
 select.acc-none { color: var(--muted); }
 .chip-admin { background: var(--primary); color: var(--primary-text); }
 
+/* administrace: záložky a správa uživatelů */
+.admin-tabs { display: flex; gap: 4px; margin: 8px 0 12px; border-bottom: 1px solid var(--border); overflow-x: auto; }
+.admin-tab {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 6px 14px; margin-bottom: -1px;
+    background: none; border: 0; border-bottom: 3px solid transparent; font: inherit; font-size: 15px; color: var(--muted); cursor: pointer; white-space: nowrap;
+}
+.admin-tab .line-icon { width: 18px; height: 18px; }
+.admin-tab.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 700; }
+.admin-tab:hover { color: var(--text); }
+.user-add { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 0 12px; align-items: end; }
+.user-add .field:has(.role-checks) { grid-column: 1 / -1; }
+.pw-row { display: flex; gap: 6px; }
+.pw-row input { flex: 1; min-width: 0; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.field .pw-row { font-size: inherit; color: inherit; font-weight: normal; }
+.role-checks { display: flex; flex-wrap: wrap; gap: 6px 14px; padding: 4px 0; }
+.role-checks .chip-check { font-weight: normal; color: var(--text); font-size: 14px; }
+.user-add-actions { grid-column: 1 / -1; margin-bottom: 4px; }
+.user-status { min-width: 150px; }
+.chip-blocked { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
+.chip-temp { background: var(--warn-bg); color: var(--warn-text); border-color: transparent; }
+.matrix tr.is-blocked th, .matrix tr.is-blocked td { opacity: .6; }
+.matrix tr.is-blocked td.user-status { opacity: 1; }
+.cred-text { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--text); resize: none; }
+
 .foot { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 8px 16px 32px; font-size: 13px; color: var(--muted); }
 .foot p { margin: 4px 0; }
 

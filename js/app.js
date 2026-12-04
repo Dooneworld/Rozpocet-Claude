@@ -28,7 +28,7 @@
     const config = window.APP_CONFIG || {};
     const remote = !!(config.supabaseUrl && config.supabaseAnonKey);
     let store;
-    let ui = { year: null, budget: null, view: "budget", collapsed: {}, search: "" };
+    let ui = { year: null, budget: null, view: "budget", adminTab: "users", collapsed: {}, search: "" };
     let settings = { theme: "system" };
     let meta = { lastExport: null, changesSinceExport: 0 };
     let editing = null; // { kind: "item"|"chapter", id, version } – otevřený formulář úprav
@@ -663,11 +663,31 @@
             ${ACCESS_OPTIONS.map(([val, l]) => `<option value="${val}"${v === val ? " selected" : ""}>${l}</option>`).join("")}</select>`;
     }
 
+    const ADMIN_TABS = [
+        { id: "users", label: "Uživatelé", icon: "users" },
+        { id: "permissions", label: "Oprávnění", icon: "shield" },
+        { id: "roles", label: "Role", icon: "tag" }
+    ];
+
+    const userLabel = u => u.display_name ? `${u.display_name} (${u.email})` : u.email;
+
     function drawAdmin() {
+        if (!ADMIN_TABS.some(t => t.id === ui.adminTab)) ui.adminTab = ADMIN_TABS[0].id;
+        const tabs = `<div class="admin-tabs" role="tablist" aria-label="Části administrace">${ADMIN_TABS.map(t =>
+            `<button type="button" role="tab" class="admin-tab${t.id === ui.adminTab ? " active" : ""}" aria-selected="${t.id === ui.adminTab}" data-action="admin-tab" data-id="${t.id}">${lineIcon(t.icon)}<span>${esc(t.label)}</span></button>`).join("")}</div>`;
+        const body = ui.adminTab === "permissions" ? drawAdminPermissions() : ui.adminTab === "roles" ? drawAdminRoles() : drawAdminUsers();
+        $("adminView").innerHTML = `
+            <h2>Administrace</h2>
+            ${tabs}
+            <div class="admin-panel" role="tabpanel">${body}</div>`;
+    }
+
+    function plural(n) { return n === 1 ? "1 uživatel" : n >= 2 && n <= 4 ? n + " uživatelé" : n + " uživatelů"; }
+
+    /** Záložka Uživatelé: založení účtu, role, stav účtu (dočasné heslo, zablokování). */
+    function drawAdminUsers() {
         const d = adminData;
-        const codes = d.budgetCodes;
-        const userCount = id => d.userRoles.filter(x => x.role_id === id).length;
-        const plural = n => n === 1 ? "1 uživatel" : n >= 2 && n <= 4 ? n + " uživatelé" : n + " uživatelů";
+        const managed = d.users.length && "blocked_at" in d.users[0]; // migrace 017 je spuštěná
         const effText = u => {
             const e = effectiveAccess(u.user_id);
             if (e === "admin") return `<span class="chip chip-admin">vše (administrátor)</span>`;
@@ -675,28 +695,60 @@
             if (!keys.length) return `<span class="muted">nic</span>`;
             return keys.map(k => `<span class="chip acc-${e[k]}"><b>${esc(k)}</b> ${ACCESS_LABEL[e[k]] || e[k]}</span>`).join(" ");
         };
-        $("adminView").innerHTML = `
-            <h2>Administrace</h2>
-            <p class="muted small admin-intro">Tuto záložku vidí jen administrátor. Uživatel může mít více rolí, platí nejvyšší z jejich práv. Změny se ukládají hned.</p>
+        const status = u => {
+            if (!managed) return "";
+            if (u.blocked_at) return `<span class="chip chip-blocked" title="Zablokován ${esc(fmtTime(u.blocked_at))}">zablokován</span>`;
+            const out = [];
+            if (u.must_change_password) out.push(`<span class="chip chip-temp" title="Uživatel se ještě nepřihlásil a nezměnil dočasné heslo">dočasné heslo</span>`);
+            out.push(`<span class="muted small">${u.last_sign_in_at ? "přihlášen " + esc(fmtTime(u.last_sign_in_at)) : "zatím nepřihlášen"}</span>`);
+            return out.join(" ");
+        };
+        const roleChecks = d.roles.map(r => `<label class="chip-check"><input type="checkbox" name="role" value="${esc(r.id)}"> ${esc(r.name)}</label>`).join("");
+        const sorted = d.users.slice().sort((x, y) => (x.blocked_at ? 1 : 0) - (y.blocked_at ? 1 : 0) || x.email.localeCompare(y.email));
+        return `
+            <p class="muted small admin-intro">Uživatel může mít více rolí, platí nejvyšší z jejich práv. Změny se ukládají hned.</p>
+            ${managed ? `
+            <div class="card admin-card">
+                <h3>Nový uživatel</h3>
+                <p class="muted small">Účet se založí hned, bez potvrzovacího e-mailu. Uživateli předejte e-mail a dočasné heslo; po prvním přihlášení si zvolí vlastní.</p>
+                <form id="userAddForm" class="user-add" autocomplete="off">
+                    <label class="field"><span>E-mail</span><input type="email" name="email" required maxlength="200" autocomplete="off" placeholder="jmeno@example.cz"></label>
+                    <label class="field"><span>Jméno (nepovinné)</span><input type="text" name="name" maxlength="100" autocomplete="off"></label>
+                    <label class="field"><span>Dočasné heslo</span><span class="pw-row"><input type="text" name="password" required minlength="8" maxlength="72" autocomplete="off" spellcheck="false" value="${esc(tempPassword())}"><button type="button" class="btn btn-ghost btn-sm" data-action="gen-password" title="Vygenerovat jiné heslo">Jiné</button></span></label>
+                    <div class="field"><span>Role</span><div class="role-checks">${roleChecks}</div></div>
+                    <div class="user-add-actions"><button type="submit" class="btn btn-primary">+ Založit účet</button></div>
+                </form>
+            </div>` : `
+            <div class="card admin-card">
+                <h3>Nový uživatel</h3>
+                <p class="muted small">Zakládání účtů v aplikaci potřebuje migraci <code>017_sprava_uzivatelu.sql</code> a serverovou funkci <code>admin-users</code> (docs/NASAZENI.md, krok 5a). Do té doby se účty zakládají v Supabase (Authentication → Users → Add user, s Auto Confirm User).</p>
+            </div>`}
 
             <div class="card admin-card">
                 <h3>Uživatelé a jejich role</h3>
-                <p class="muted small">Nové uživatele zakládáte v Supabase (Authentication → Users → Add user, s Auto Confirm User). Pak se tu objeví a zaškrtnete jim role.</p>
                 <div class="table-scroll">
                 <table class="matrix users">
-                    <thead><tr><th scope="col">Uživatel</th>${d.roles.map(r => `<th scope="col">${esc(r.name)}</th>`).join("")}<th scope="col">Výsledný přístup</th></tr></thead>
+                    <thead><tr><th scope="col">Uživatel</th>${managed ? `<th scope="col">Stav</th>` : ""}${d.roles.map(r => `<th scope="col">${esc(r.name)}</th>`).join("")}<th scope="col">Výsledný přístup</th>${managed ? `<th scope="col" aria-label="Akce"></th>` : ""}</tr></thead>
                     <tbody>
-                    ${d.users.map(u => {
+                    ${sorted.map(u => {
                         const mine = rolesOfUser(u.user_id).map(r => r.id);
-                        return `<tr><th scope="row" class="user-cell">${esc(u.email)}${u.user_id === store.user.id ? ` <span class="muted">(vy)</span>` : ""}</th>
+                        return `<tr${u.blocked_at ? ` class="is-blocked"` : ""}><th scope="row" class="user-cell" title="${esc(u.email)}">${u.display_name ? `${esc(u.display_name)}<br><span class="muted small">${esc(u.email)}</span>` : esc(u.email)}${u.user_id === store.user.id ? ` <span class="muted">(vy)</span>` : ""}</th>
+                        ${managed ? `<td class="user-status">${status(u)}</td>` : ""}
                         ${d.roles.map(r => `<td class="center"><input type="checkbox" class="big-check" data-user-role="${esc(u.user_id)}" value="${esc(r.id)}"${mine.includes(r.id) ? " checked" : ""} aria-label="${esc(u.email)}: ${esc(r.name)}"></td>`).join("")}
-                        <td class="eff">${effText(u)}</td></tr>`;
+                        <td class="eff">${u.blocked_at ? `<span class="muted">nic (zablokován)</span>` : effText(u)}</td>
+                        ${managed ? `<td><button type="button" class="icon-btn" data-action="user-menu" data-id="${esc(u.user_id)}" aria-label="Akce uživatele ${esc(u.email)}" title="Jméno, dočasné heslo, zablokování">⋯</button></td>` : ""}</tr>`;
                     }).join("")}
                     </tbody>
                 </table>
                 </div>
-            </div>
+            </div>`;
+    }
 
+    /** Záložka Oprávnění: práva rolí k rozpočtům a podrobná práva v kapitolách. */
+    function drawAdminPermissions() {
+        const d = adminData;
+        const codes = d.budgetCodes;
+        return `
             <div class="card admin-card">
                 <h3>Práva rolí k rozpočtům</h3>
                 <p class="muted small"><b>nic</b> = rozpočet nevidí · <b>čtení</b> = vidí, nic nemění · <b>úpravy</b> = mění výdajové kapitoly podle podrobných práv níže (bez nastavení: položky, podkapitoly, naplánováno, poznámky a hodnoty sloupců) · <b>správce rozpočtu</b> = smí v rozpočtu vše.
@@ -715,11 +767,21 @@
                 ${codes.length ? "" : `<p class="muted small">Zatím nejsou založené žádné rozpočty; nastavit lze sloupec Všechny.</p>`}
             </div>
 
-            ${drawChapterRights()}
+            ${drawChapterRights()}`;
 
+        function accessCell(r, code, label) {
+            return `<td>${accessSelect(r.id, code, r.name + ": " + label)}</td>`;
+        }
+    }
+
+    /** Záložka Role: názvy rolí, přidání a smazání. */
+    function drawAdminRoles() {
+        const d = adminData;
+        const userCount = id => d.userRoles.filter(x => x.role_id === id).length;
+        return `
             <div class="card admin-card">
                 <h3>Role</h3>
-                <p class="muted small">Plný přístup má jen role administrátora, ostatním rolím se práva nastavují výše.</p>
+                <p class="muted small">Plný přístup má jen role administrátora, ostatním rolím se práva nastavují na záložce Oprávnění. Název změníte přepsáním.</p>
                 <ul class="role-rows">
                 ${d.roles.map(r => `
                     <li class="role-row">
@@ -734,9 +796,99 @@
                     <button type="submit" class="btn btn-primary">+ Přidat roli</button>
                 </form>
             </div>`;
+    }
 
-        function accessCell(r, code, label) {
-            return `<td>${accessSelect(r.id, code, r.name + ": " + label)}</td>`;
+    /** Náhodné dočasné heslo (12 znaků bez snadno zaměnitelných, vždy písmena i číslice). */
+    function tempPassword() {
+        const lower = "abcdefghijkmnpqrstuvwxyz", upper = "ABCDEFGHJKLMNPQRSTUVWXYZ", digits = "23456789";
+        const all = lower + upper + digits;
+        const rnd = new Uint32Array(12);
+        (window.crypto || window.msCrypto).getRandomValues(rnd);
+        const chars = [...rnd].map((n, i) => (i === 0 ? lower : i === 1 ? upper : i === 2 ? digits : all)[n % (i === 0 ? lower.length : i === 1 ? upper.length : i === 2 ? digits.length : all.length)]);
+        for (let i = chars.length - 1; i > 0; i--) { const j = rnd[i] % (i + 1); [chars[i], chars[j]] = [chars[j], chars[i]]; }
+        return chars.join("");
+    }
+
+    /** Ukáže přihlašovací údaje k předání uživateli (s tlačítkem Kopírovat). */
+    function showCredentials(title, email, password, warning) {
+        const text = `Rozpočet ČSMP: ${location.origin}${location.pathname}\nE-mail: ${email}\nDočasné heslo: ${password}\nPo prvním přihlášení si zvolíte vlastní heslo.`;
+        openDialog({
+            title,
+            body: (warning ? `<p class="form-error">${esc(warning)}</p>` : "")
+                + `<p class="muted small">Předejte uživateli tyto údaje (heslo se už nikde dál nezobrazí):</p>
+                <textarea class="cred-text" id="credText" rows="4" readonly>${esc(text)}</textarea>
+                <p><button type="button" class="btn btn-ghost btn-sm" id="credCopy">Kopírovat</button></p>`,
+            actions: [{ label: "Hotovo", value: "cancel", cls: "btn-primary" }]
+        });
+        const ta = $("credText");
+        ta.focus(); ta.select();
+        $("credCopy").addEventListener("click", () => {
+            const done = () => toast("Zkopírováno");
+            if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => { ta.select(); document.execCommand("copy"); done(); });
+            else { ta.select(); document.execCommand("copy"); done(); }
+        });
+    }
+
+    async function createUser(form) {
+        const v = new FormData(form);
+        const email = String(v.get("email") || "").trim();
+        const password = String(v.get("password") || "");
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast("Zadejte platný e-mail."); return; }
+        if (password.length < 8) { toast("Dočasné heslo musí mít alespoň 8 znaků."); return; }
+        setBusy(true);
+        try {
+            const res = await store.manageUser("create", { email, password, displayName: String(v.get("name") || "").trim(), roles: v.getAll("role") });
+            showCredentials("Účet založen", email, password, res.warning);
+        } catch (e) {
+            toast(e.message);
+            return;
+        } finally {
+            setBusy(false);
+        }
+        render();
+    }
+
+    async function userMenu(userId) {
+        const u = adminData && adminData.users.find(x => x.user_id === userId);
+        if (!u) return;
+        const self = u.user_id === store.user.id;
+        const entries = [
+            { label: "Upravit jméno…", value: "name" },
+            { label: "Nastavit dočasné heslo…", value: "password", disabled: !!u.blocked_at },
+            { sep: true },
+            u.blocked_at ? { label: "Odblokovat", value: "unblock" } : { label: "Zablokovat…", value: "block", danger: true, disabled: self }
+        ];
+        const choice = await actionSheet(userLabel(u), entries);
+        if (choice === "name") {
+            openDialog({
+                title: "Jméno uživatele",
+                body: `<p class="muted small">${esc(u.email)}</p>` + field("name", "Jméno", u.display_name || "", { maxlength: 100 }),
+                actions: [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
+                onSubmit: async (_, form) => {
+                    await store.setDisplayName(u.user_id, formValues(form).name);
+                    toast("Jméno uloženo");
+                    render();
+                }
+            });
+        } else if (choice === "password") {
+            openDialog({
+                title: "Nové dočasné heslo",
+                body: `<p class="muted small">Pro <b>${esc(userLabel(u))}</b>. Dosavadní heslo přestane platit a uživatel si po přihlášení zvolí vlastní.</p>`
+                    + field("password", "Dočasné heslo (alespoň 8 znaků)", tempPassword(), { required: true, autocomplete: "off" }),
+                actions: [{ label: "Zrušit", value: "cancel" }, { label: "Nastavit heslo", value: "ok", cls: "btn-primary" }],
+                onSubmit: async (_, form) => {
+                    const password = String(new FormData(form).get("password") || "");
+                    if (password.length < 8) throw new Error("Heslo musí mít alespoň 8 znaků.");
+                    await store.manageUser("set-password", { userId: u.user_id, password });
+                    setTimeout(() => { showCredentials("Dočasné heslo nastaveno", u.email, password); render(); }, 0);
+                }
+            });
+        } else if (choice === "block") {
+            if (await confirmDialog("Zablokovat uživatele?", `<b>${esc(userLabel(u))}</b> se už nepřihlásí a okamžitě ztratí přístup ke všem rozpočtům. Účet, role i historie změn zůstanou; odblokovat ho můžete kdykoli.`, "Zablokovat", true)) {
+                adminChange("Uživatel zablokován", () => store.manageUser("block", { userId: u.user_id }));
+            }
+        } else if (choice === "unblock") {
+            adminChange("Uživatel odblokován", () => store.manageUser("unblock", { userId: u.user_id }));
         }
     }
 
@@ -859,6 +1011,7 @@
     }
 
     function onAdminSubmit(e) {
+        if (e.target.id === "userAddForm") { e.preventDefault(); createUser(e.target); return; }
         if (e.target.id !== "roleAddForm") return;
         e.preventDefault();
         const name = $("newRoleName").value;
@@ -938,12 +1091,18 @@
     }
 
     async function afterSignedIn() {
+        if (store.user && store.user.blocked) {
+            await store.signOut();
+            showLogin("Účet je zablokovaný. Obraťte se na administrátora.");
+            return;
+        }
         ensureSelection();
         if (ui.year !== null) await store.loadYear(ui.year);
         ensureSelection();
         render();
         Object.assign(bell, { open: false, tab: "new", budgetCode: null, lists: {}, unread: 0, seen: false });
         if (hasHistory()) loadBellTab("new", true); // počet novinek na zvonečku
+        if (store.user && store.user.mustChangePassword) changePasswordDialog(true);
     }
 
     // ------------------------------------------------------------ dialogy
@@ -966,7 +1125,7 @@
             `<button type="submit" value="${esc(a.value)}" class="btn ${a.cls || "btn-ghost"}"${a.value === "cancel" ? " formnovalidate" : ""}>${esc(a.label)}</button>`).join("");
         dlg.className = opts.sheet ? "sheet" : "";
         return new Promise(resolve => {
-            dialogResolve = { resolve, onSubmit: opts.onSubmit };
+            dialogResolve = { resolve, onSubmit: opts.onSubmit, locked: !!opts.locked };
             if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
             const first = dlg.querySelector("#dialogBody input, #dialogBody select, #dialogBody textarea");
             if (first && !opts.sheet && window.matchMedia("(pointer: fine)").matches) { first.focus(); if (first.select) first.select(); }
@@ -1012,7 +1171,7 @@
             e.preventDefault();
             if (main && !main.disabled) form.requestSubmit(main);
         });
-        $("dialog").addEventListener("cancel", e => { e.preventDefault(); closeDialog(null); });
+        $("dialog").addEventListener("cancel", e => { e.preventDefault(); if (!(dialogResolve && dialogResolve.locked)) closeDialog(null); });
         $("dialog").addEventListener("click", e => {
             // klik na pozadí zavře jen nabídku akcí (formulář se nezavře omylem)
             if (e.target === $("dialog") && $("dialog").classList.contains("sheet")) closeDialog(null);
@@ -1484,7 +1643,9 @@
         history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
         new: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
         budget: '<path d="M6 3h9l3 3v15H6z"/><path d="M9 10h6M9 14h6M9 18h4"/>',
-        users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.9.8 3.1 2.5 3.5 5.2"/>'
+        users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.9.8 3.1 2.5 3.5 5.2"/>',
+        shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/>',
+        tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/>'
     };
     const lineIcon = (name, cls) => `<svg class="${cls || "line-icon"}" viewBox="0 0 24 24" aria-hidden="true">${LINE_ICONS[name]}</svg>`;
     // stav panelu; Novinky jsou připravené i pro pozdější upozornění (jiný zdroj záznamů, stejný seznam)
@@ -2483,20 +2644,29 @@
         });
     }
 
-    function changePasswordDialog() {
+    /** Změna vlastního hesla; forced = po dočasném heslu od administrátora (nejde zavřít, jen odhlásit). */
+    function changePasswordDialog(forced) {
         openDialog({
-            title: "Změnit heslo",
-            body: field("password", "Nové heslo (alespoň 8 znaků)", "", { type: "password", required: true, autocomplete: "new-password" })
+            title: forced ? "Zvolte si vlastní heslo" : "Změnit heslo",
+            locked: !!forced,
+            body: (forced
+                ? `<p class="muted small">Přihlásili jste se dočasným heslem od administrátora. Než budete pokračovat, zvolte si vlastní heslo.</p>`
+                : field("current", "Současné heslo", "", { type: "password", required: true, autocomplete: "current-password" }))
+                + field("password", "Nové heslo (alespoň 8 znaků)", "", { type: "password", required: true, autocomplete: "new-password" })
                 + field("password2", "Nové heslo znovu", "", { type: "password", required: true, autocomplete: "new-password" }),
-            actions: [{ label: "Zrušit", value: "cancel" }, { label: "Změnit", value: "ok", cls: "btn-primary" }],
+            actions: [forced ? { label: "Odhlásit se", value: "cancel" } : { label: "Zrušit", value: "cancel" },
+                { label: forced ? "Uložit heslo" : "Změnit", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = new FormData(form);
                 const p1 = String(v.get("password") || ""), p2 = String(v.get("password2") || "");
+                if (!forced && !v.get("current")) throw new Error("Zadejte současné heslo.");
                 if (p1.length < 8) throw new Error("Heslo musí mít alespoň 8 znaků.");
                 if (p1 !== p2) throw new Error("Hesla se neshodují.");
-                await store.changePassword(p1);
+                await store.changePassword(p1, forced ? undefined : String(v.get("current") || ""));
                 toast("Heslo změněno");
             }
+        }).then(v => {
+            if (forced && v === null) store.signOut().then(() => showLogin(""));
         });
     }
 
@@ -2679,6 +2849,9 @@
             case "open-settings": ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "open-admin": ui.view = "admin"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "delete-role": deleteRole(id); break;
+            case "admin-tab": ui.adminTab = id; saveUi(); drawAdmin(); break;
+            case "user-menu": userMenu(id); break;
+            case "gen-password": { const inp = el.closest("form").querySelector("input[name=password]"); if (inp) inp.value = tempPassword(); break; }
             case "rights-reset": {
                 const role = el.getAttribute("data-role");
                 adminChange("Podrobná práva vrácena na výchozí", () => store.setChapterRights(role, id, null));
