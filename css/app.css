@@ -547,10 +547,13 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     text-align: left; cursor: pointer; white-space: nowrap;
 }
 .ctx-item span { overflow: hidden; text-overflow: ellipsis; }
-.ctx-item:hover:not(:disabled), .ctx-item:focus-visible { background: var(--surface-2); outline: none; }
-.ctx-item:disabled { opacity: .4; cursor: default; }
+.ctx-item:focus { outline: none; }
+/* zvýraznění položky pod kurzorem i při ovládání šipkami (třídu .active nastavuje JS) */
+.ctx-item.active, .ctx-item:hover:not(:disabled), .ctx-item:focus-visible { background: var(--accent); color: var(--primary-text); }
+.ctx-item.active .ctx-icon, .ctx-item:hover:not(:disabled) .ctx-icon { opacity: 1; }
+.ctx-item:disabled { opacity: .4; cursor: default; background: transparent; color: inherit; }
 .ctx-item.danger { color: var(--danger); }
-.ctx-item.danger:hover:not(:disabled), .ctx-item.danger:focus-visible { background: var(--danger-bg); }
+.ctx-item.danger.active, .ctx-item.danger:hover:not(:disabled), .ctx-item.danger:focus-visible { background: var(--danger); color: var(--primary-text); }
 .ctx-icon { flex: 0 0 16px; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
 .ctx-sep { height: 1px; margin: 4px 6px; background: var(--border); }
 @media (pointer: coarse) { .ctx-item { min-height: 40px; font-size: 15px; } }

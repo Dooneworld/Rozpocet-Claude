@@ -1050,6 +1050,17 @@
         menu.style.transformOrigin = (x < opts.x ? "right " : "left ") + (y < opts.y ? "bottom" : "top");
 
         const items = () => Array.from(menu.querySelectorAll(".ctx-item:not(:disabled)"));
+        // jedno zvýraznění pro myš i klávesnici: položka pod kurzorem dostane i fokus
+        const activate = btn => {
+            menu.querySelectorAll(".ctx-item.active").forEach(x => { if (x !== btn) x.classList.remove("active"); });
+            if (btn) { btn.classList.add("active"); if (document.activeElement !== btn) btn.focus({ preventScroll: true }); }
+        };
+        menu.addEventListener("pointermove", e => {
+            const btn = e.target.closest(".ctx-item");
+            if (btn && !btn.disabled) activate(btn);
+        });
+        menu.addEventListener("pointerleave", () => activate(null));
+        menu.addEventListener("focusin", e => { if (e.target.classList.contains("ctx-item")) activate(e.target); });
         return new Promise(resolve => {
             const onDown = e => { if (!menu.contains(e.target)) done(null); };
             const onKey = e => {
@@ -1091,7 +1102,7 @@
                 window.addEventListener("scroll", onScroll, true);
             }, 0);
             const first = items()[0];
-            if (first) first.focus({ preventScroll: true });
+            if (first) { first.focus({ preventScroll: true }); if (!opts.keyboard) first.classList.remove("active"); }
         });
     }
 
@@ -2200,8 +2211,9 @@
         const tabOf = t => t && t.closest ? t.closest('#budgetTabs [data-action="select-budget"]') : null;
         const openFor = (tab, x, y) => {
             if (closeMenu) return; // podržení na Androidu vyvolá i contextmenu – neotvírat dvakrát
-            if (x === undefined) { const r = tab.getBoundingClientRect(); x = r.left + 8; y = r.bottom; }
-            budgetMenu(tab.getAttribute("data-code"), { x, y, returnFocus: tab });
+            const keyboard = x === undefined;
+            if (keyboard) { const r = tab.getBoundingClientRect(); x = r.left + 8; y = r.bottom; }
+            budgetMenu(tab.getAttribute("data-code"), { x, y, returnFocus: tab, keyboard });
         };
         // pravé tlačítko myši, klávesa Menu / Shift+F10, na Androidu i podržení prstu
         document.addEventListener("contextmenu", e => {
