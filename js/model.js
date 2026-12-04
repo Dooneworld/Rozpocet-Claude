@@ -10,8 +10,13 @@
  * Každá hlavní kapitola může mít vlastní volitelné sloupce (columns: [{ id, name, type: "text" | "number" }]),
  * které platí pro celý její podstrom; hodnoty jsou u položek v item.extra[columnId] (text). Hlavní kapitola
  * nese také pořadí tří pevných sloupců částek (amountOrder), které je společné pro celý rozpočet (všechny
- * hlavní kapitoly mají stejné, aby částky byly vždy pod sebou). U výdajů nesmí vyčerpáno přesáhnout naplánováno
+ * hlavní kapitoly mají stejné, aby částky byly vždy pod sebou). U výdajů nesmí čerpáno přesáhnout naplánováno
  * a naplánované výdaje celkem nesmí přesáhnout plánované příjmy rozpočtu.
+ *
+ * Čerpání po zdrojích: zdroje financování jsou příjmové položky rozpočtu. Výdajová položka může mít
+ * item.sources = { idPříjmovéPoložky: částka }; její čerpáno (spent) = součet zdrojů + případná část
+ * „bez určení zdroje“ (starší data). Čerpáno příjmové položky = součet čerpání všech výdajů z tohoto zdroje
+ * + případná ručně zadaná část; model ho při změně zdrojů upravuje o rozdíl.
  *
  * Soubor funguje v prohlížeči (globální objekt BudgetModel) i v Node (module.exports).
  */
@@ -50,10 +55,14 @@
      * ("allocated", "spent", "remaining", "note" nebo id volitelného sloupce).
      */
     const RIGHT_KEYS = ["allocated", "spent", "extra", "note", "structure", "columns"];
-    const FULL_RIGHTS = Object.freeze({ allocated: true, spent: true, extra: true, note: true, structure: true, columns: true, hidden: new Set() });
-    const NO_RIGHTS = Object.freeze({ allocated: false, spent: false, extra: false, note: false, structure: false, columns: false, hidden: new Set() });
+    /** Čerpání po zdrojích v detailu položky: "none" = nevidí (jen součet v tabulce), "view" = vidí, "edit" = vidí a mění. */
+    const SPENDING_LEVELS = ["none", "view", "edit"];
+    const FULL_RIGHTS = Object.freeze({ allocated: true, spent: true, extra: true, note: true, structure: true, columns: true, spending: "edit", hidden: new Set() });
+    const NO_RIGHTS = Object.freeze({ allocated: false, spent: false, extra: false, note: false, structure: false, columns: false, spending: "none", hidden: new Set() });
     /** Smí uživatel v kapitole měnit aspoň něco u položek? */
-    function canEditAnyField(r) { return !!(r && (r.allocated || r.spent || r.extra || r.note || r.structure)); }
+    function canEditAnyField(r) { return !!(r && (r.allocated || r.spent || r.extra || r.note || r.structure || r.spending === "edit")); }
+    /** Vidí uživatel v detailu položky čerpání po zdrojích? */
+    function canViewSpending(r) { return !!r && (r.spending === "view" || r.spending === "edit"); }
 
     function uid() {
         return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -73,8 +82,30 @@
             allocated: toNumber(data.allocated),
             spent: toNumber(data.spent),
             note: String(data.note || ""),
-            extra: cleanExtra(data.extra)
+            extra: cleanExtra(data.extra),
+            sources: cleanSources(data.sources)
         };
+    }
+
+    /** Čerpání po zdrojích: { idZdroje: částka > 0 }; nuly a neplatné hodnoty se neukládají. */
+    function cleanSources(sources) {
+        const out = {};
+        if (sources && typeof sources === "object") {
+            Object.keys(sources).forEach(k => {
+                const n = round2(toNumber(sources[k]));
+                if (isFinite(n) && n > 0) out[k] = n;
+            });
+        }
+        return out;
+    }
+
+    function round2(n) { return Math.round(n * 100) / 100; }
+
+    /** Součet čerpání položky ze zdrojů. */
+    function sourcesSum(item) {
+        let sum = 0;
+        Object.keys((item && item.sources) || {}).forEach(k => { sum += item.sources[k]; });
+        return round2(sum);
     }
 
     /** Hodnoty vlastních sloupců: { columnId: text }; prázdné hodnoty se neukládají. */
@@ -236,9 +267,9 @@
     /**
      * Souhrn rozpočtu (odpovídá dashboardu původní tabulky):
      *  - income     = plánované příjmy (sloupec PŘIDĚLENO příjmových položek), received = skutečně přijato,
-     *  - allocated  = naplánováno na výdaje, spent = vyčerpáno z výdajů,
+     *  - allocated  = naplánováno na výdaje, spent = čerpáno z výdajů,
      *  - unassigned = příjmy − naplánováno na výdaje („K rozdělení“),
-     *  - remaining  = příjmy − vyčerpáno („Zbývá dočerpat“).
+     *  - remaining  = příjmy − čerpáno („Zbývá dočerpat“).
      */
     function budgetSummary(budget) {
         const exp = kindTotals(budget, KIND.EXPENSE);
@@ -255,10 +286,10 @@
 
     // ------------------------------------------------------------ kontrola čerpání
 
-    /** U výdajů nesmí vyčerpáno přesáhnout naplánováno (u příjmů se přijato nad plán připouští). */
+    /** U výdajů nesmí čerpáno přesáhnout naplánováno (u příjmů se přijato nad plán připouští). */
     function checkSpent(kind, allocated, spent, name) {
         if (kind === KIND.EXPENSE && spent > allocated + 1e-9) {
-            throw new Error((name ? "„" + name + "“: v" : "V") + "yčerpáno (" + formatAmount(spent) + ") nesmí být vyšší než naplánováno (" + formatAmount(allocated) + ").");
+            throw new Error((name ? "„" + name + "“: č" : "Č") + "erpáno (" + formatAmount(spent) + ") nesmí být vyšší než naplánováno (" + formatAmount(allocated) + ").");
         }
     }
 
@@ -298,6 +329,81 @@
     function checkPlanMove(budget, fromKind, toKind, amount) {
         const d = planDelta(fromKind, toKind, amount);
         checkPlan(budget, d.exp, d.inc);
+    }
+
+    // ------------------------------------------------------------ zdroje financování (příjmové položky)
+
+    /** Zdroje financování rozpočtu = příjmové položky v pořadí rozpočtu: [{ id, number, name, item }]. */
+    function sourceList(budget) {
+        const out = [];
+        walkChapters(budget, (ch, info) => {
+            if (info.kind !== KIND.INCOME) return;
+            ch.items.forEach((it, i) => out.push({ id: it.id, number: itemNumber(info, ch, i), name: it.name, item: it }));
+        });
+        return out;
+    }
+
+    /** Kolik se ze kterého zdroje čerpá ve výdajích: { idZdroje: součet }. */
+    function sourceUsage(budget) {
+        const usage = {};
+        walkChapters(budget, (ch, info) => {
+            if (info.kind !== KIND.EXPENSE) return;
+            ch.items.forEach(it => Object.keys(it.sources || {}).forEach(k => { usage[k] = round2((usage[k] || 0) + it.sources[k]); }));
+        });
+        return usage;
+    }
+
+    /** Výdajové položky, které čerpají z některého ze zdrojů ids (Set). */
+    function itemsUsingSources(budget, ids) {
+        const out = [];
+        walkChapters(budget, (ch, info) => {
+            if (info.kind !== KIND.EXPENSE) return;
+            ch.items.forEach(it => { if (Object.keys(it.sources || {}).some(k => ids.has(k))) out.push(it); });
+        });
+        return out;
+    }
+
+    /** Projeví změnu čerpání ze zdrojů (from → to) v čerpáno příjmových položek. */
+    function applySourceDelta(budget, from, to) {
+        const keys = new Set(Object.keys(from || {}).concat(Object.keys(to || {})));
+        if (!keys.size) return;
+        const byId = new Map(sourceList(budget).map(s => [s.id, s.item]));
+        keys.forEach(k => {
+            const d = round2(((to || {})[k] || 0) - ((from || {})[k] || 0));
+            const src = byId.get(k);
+            if (src && d) src.spent = round2(src.spent + d);
+        });
+    }
+
+    /** Ověří, že zdroje jsou příjmové položky rozpočtu. */
+    function checkSources(budget, sources) {
+        const ids = new Set(sourceList(budget).map(s => s.id));
+        Object.keys(sources).forEach(k => {
+            if (!ids.has(k)) throw new Error("Zdroj financování už v rozpočtu neexistuje. Zavřete okno a zkuste to znovu.");
+        });
+    }
+
+    /** Smazání nebo přesun příjmových položek, ze kterých se čerpá, není povolen. */
+    function checkSourcesUnused(budget, items, action) {
+        const ids = new Set(items.map(it => it.id));
+        const users = itemsUsingSources(budget, ids);
+        if (users.length) {
+            throw new Error("Z " + (ids.size === 1 ? "tohoto příjmu" : "těchto příjmů") + " se čerpá u " + users.length
+                + (users.length === 1 ? " výdajové položky" : " výdajových položek") + " (např. „" + (users[0].name || "bez názvu")
+                + "“). Nejdřív u nich čerpání z tohoto zdroje odeberte, pak jde " + action + ".");
+        }
+    }
+
+    function subtreeItems(chapter) {
+        const out = [];
+        forEachItem(chapter, it => out.push(it));
+        return out;
+    }
+
+    /** Výdajové položky s čerpáním po zdrojích nelze přesunout do příjmů. */
+    function checkNoOwnSources(items, action) {
+        const it = items.find(x => sourcesSum(x) > 0);
+        if (it) throw new Error("Položka „" + (it.name || "bez názvu") + "“ má čerpání po zdrojích; nejdřív ho odeberte, pak jde " + action + ".");
     }
 
     // ------------------------------------------------------------ volitelné sloupce (u hlavních kapitol)
@@ -442,14 +548,23 @@
     function copyBudgetStructure(budget, options) {
         const keepAmounts = !!(options && options.keepAmounts);
         const copy = deepClone(budget);
+        const ids = {};
         walkChapters(copy, ch => {
             ch.id = uid();
             ch.items.forEach(it => {
-                it.id = uid();
-                if (!keepAmounts) { it.spent = 0; }
+                const id = uid();
+                ids[it.id] = id;
+                it.id = id;
+                if (!keepAmounts) { it.spent = 0; it.sources = {}; }
                 if (!keepAmounts && options && options.resetAllocated) { it.allocated = 0; }
             });
         });
+        // čerpání po zdrojích odkazuje na nová id příjmových položek
+        walkChapters(copy, ch => ch.items.forEach(it => {
+            const next = {};
+            Object.keys(it.sources || {}).forEach(k => { if (ids[k]) next[ids[k]] = it.sources[k]; });
+            it.sources = next;
+        }));
         return copy;
     }
 
@@ -566,7 +681,10 @@
         if (f.depth === 1 && f.siblings.length === 1) {
             throw new Error("Nelze smazat poslední " + (f.kind === KIND.INCOME ? "příjmovou" : "výdajovou") + " kapitolu.");
         }
+        const items = subtreeItems(f.chapter);
+        if (f.kind === KIND.INCOME) checkSourcesUnused(budget, items, "kapitolu smazat");
         checkPlanMove(budget, f.kind, null, chapterTotals(f.chapter).allocated);
+        if (f.kind === KIND.EXPENSE) items.forEach(it => applySourceDelta(budget, it.sources, null));
         f.siblings.splice(f.index, 1);
     }
 
@@ -575,6 +693,9 @@
         if (!f) throw new Error("Kapitola neexistuje.");
         const it = createItem(data);
         if (isNaN(it.allocated) || isNaN(it.spent)) throw new Error("Neplatná částka.");
+        if (f.kind !== KIND.EXPENSE) it.sources = {};
+        checkSources(budget, it.sources);
+        if (sourcesSum(it) > it.spent + 1e-9) throw new Error("Čerpáno nesmí být menší než součet čerpání ze zdrojů.");
         checkSpent(f.kind, it.allocated, it.spent, it.name);
         checkPlanMove(budget, null, f.kind, it.allocated);
         if (typeof position === "number" && position >= 0 && position <= f.chapter.items.length) {
@@ -582,6 +703,7 @@
         } else {
             f.chapter.items.push(it);
         }
+        applySourceDelta(budget, null, it.sources);
         return it;
     }
 
@@ -600,17 +722,28 @@
             }
         });
         if (data.extra !== undefined) next.extra = cleanExtra(data.extra);
+        const oldSources = f.item.sources || {};
+        if (data.sources !== undefined && f.chapterInfo.kind === KIND.EXPENSE) {
+            next.sources = cleanSources(data.sources);
+            checkSources(budget, next.sources);
+            // bez zadaného celku zůstane část „bez určení zdroje“ stejná
+            if (data.spent === undefined) next.spent = round2(f.item.spent - sourcesSum(f.item) + sourcesSum(next));
+            if (sourcesSum(next) > next.spent + 1e-9) throw new Error("Čerpáno nesmí být menší než součet čerpání ze zdrojů.");
+        }
         checkSpent(f.chapterInfo.kind, next.allocated, next.spent, next.name);
         checkPlanMove(budget, null, f.chapterInfo.kind, next.allocated - f.item.allocated);
         Object.assign(f.item, next);
+        if (next.sources !== oldSources) applySourceDelta(budget, oldSources, next.sources);
         return f.item;
     }
 
     function deleteItem(budget, itemId) {
         const f = findItem(budget, itemId);
         if (!f) throw new Error("Položka neexistuje.");
+        if (f.chapterInfo.kind === KIND.INCOME) checkSourcesUnused(budget, [f.item], "položku smazat");
         checkPlanMove(budget, f.chapterInfo.kind, null, f.item.allocated);
         f.chapter.items.splice(f.index, 1);
+        applySourceDelta(budget, f.item.sources, null);
     }
 
     /** Posune položku o delta (−1 nahoru, +1 dolů) v rámci kapitoly. */
@@ -664,7 +797,11 @@
         const t = findChapter(budget, targetChapterId);
         if (!t) throw new Error("Cílová kapitola neexistuje.");
         checkSpent(t.kind, f.item.allocated, f.item.spent, f.item.name);
-        if (t.kind !== f.chapterInfo.kind) checkPlanMove(budget, f.chapterInfo.kind, t.kind, f.item.allocated);
+        if (t.kind !== f.chapterInfo.kind) {
+            if (f.chapterInfo.kind === KIND.INCOME) checkSourcesUnused(budget, [f.item], "položku přesunout do výdajů");
+            else checkNoOwnSources([f.item], "ji přesunout do příjmů");
+            checkPlanMove(budget, f.chapterInfo.kind, t.kind, f.item.allocated);
+        }
         if (t.root !== f.chapterInfo.root) {
             // stejné sloupce → hodnoty zachovat (podle názvu); jiné sloupce → sloupce cíle s prázdnými hodnotami
             if (sameColumns(f.chapterInfo.root.columns, t.root.columns)) remapExtra([f.item], f.chapterInfo.root.columns, t.root.columns);
@@ -702,7 +839,11 @@
             throw new Error("Nelze přesunout poslední " + (f.kind === KIND.INCOME ? "příjmovou" : "výdajovou") + " kořenovou kapitolu.");
         }
         checkSubtreeSpent(f.chapter, destKind);
-        if (destKind !== f.kind) checkPlanMove(budget, f.kind, destKind, chapterTotals(f.chapter).allocated);
+        if (destKind !== f.kind) {
+            if (f.kind === KIND.INCOME) checkSourcesUnused(budget, subtreeItems(f.chapter), "kapitolu přesunout do výdajů");
+            else checkNoOwnSources(subtreeItems(f.chapter), "kapitolu přesunout do příjmů");
+            checkPlanMove(budget, f.kind, destKind, chapterTotals(f.chapter).allocated);
+        }
         f.siblings.splice(f.index, 1);
         destList.push(f.chapter);
         // volitelné sloupce: z podkapitoly se stane hlavní kapitola s kopií sloupců, jinak se hodnoty převedou podle názvu
@@ -755,12 +896,24 @@
                 nb.income = (b.income || []).map(c => normalizeRoot(c, budgetCols));
                 const order = amountOrderOf(nb);
                 roots(nb).forEach(r => { r.amountOrder = order.slice(); }); // pořadí částek je společné
+                normalizeSources(nb);
                 return nb;
             });
             state.years.push({ year, budgets });
         });
         state.years.sort((a, b) => a.year - b.year);
         return state;
+    }
+
+    /** Čerpání po zdrojích jen u výdajů a jen z existujících příjmových položek; čerpáno ≥ součet zdrojů. */
+    function normalizeSources(budget) {
+        const ids = new Set(sourceList(budget).map(s => s.id));
+        walkChapters(budget, (ch, info) => ch.items.forEach(it => {
+            const next = {};
+            if (info.kind === KIND.EXPENSE) Object.keys(it.sources || {}).forEach(k => { if (ids.has(k)) next[k] = it.sources[k]; });
+            it.sources = next;
+            if (sourcesSum(it) > it.spent) it.spent = sourcesSum(it);
+        }));
     }
 
     /**
@@ -889,7 +1042,7 @@
     }
 
     function budgetToCsv(budget) {
-        const head = ["Typ", "Číslo", "Název", "Naplánováno (Kč)", "Vyčerpáno (Kč)", "Zbývá (Kč)", "Poznámka"].concat(csvColumnNames(budget));
+        const head = ["Typ", "Číslo", "Název", "Naplánováno (Kč)", "Čerpáno (Kč)", "Zbývá (Kč)", "Poznámka"].concat(csvColumnNames(budget));
         const lines = [head.map(csvCell).join(";")];
         flattenBudget(budget).forEach(r => {
             const typ = r.type === "chapter" ? (r.kind === KIND.INCOME ? "Příjmová kapitola" : "Kapitola") : "Položka";
@@ -922,7 +1075,7 @@
      */
     function budgetToSheet(budget, year, hiddenOf) {
         const extraNames = csvColumnNames(budget);
-        const head = ["Číslo", "Název", "Naplánováno (Kč)", "Vyčerpáno (Kč)", "Zbývá (Kč)", "Poznámka"].concat(extraNames);
+        const head = ["Číslo", "Název", "Naplánováno (Kč)", "Čerpáno (Kč)", "Zbývá (Kč)", "Poznámka"].concat(extraNames);
         const rows = [
             [{ v: budget.code + " – " + budget.name + (year ? " (" + year + ")" : ""), s: 1 }],
             head.map(h => ({ v: h, s: 4 }))
@@ -948,7 +1101,7 @@
         rows.push([null, { v: "Příjmy celkem", s: 1 }, { v: s.income, s: 3 }, { v: s.received, s: 3 }, { v: s.income - s.received, s: 3 }]);
         rows.push([null, { v: "Výdaje celkem", s: 1 }, { v: s.allocated, s: 3 }, { v: s.spent, s: 3 }, { v: s.allocated - s.spent, s: 3 }]);
         rows.push([null, { v: "K rozdělení (příjmy − naplánované výdaje)", s: 1 }, { v: s.unassigned, s: 3 }]);
-        rows.push([null, { v: "Zbývá dočerpat (příjmy − vyčerpané výdaje)", s: 1 }, null, null, { v: s.remaining, s: 3 }]);
+        rows.push([null, { v: "Zbývá dočerpat (příjmy − čerpané výdaje)", s: 1 }, null, null, { v: s.remaining, s: 3 }]);
         return { name: budget.code, rows, freeze: 2, widths: [10, 48, 16, 16, 16, 30].concat(extraNames.map(() => 16)) };
     }
 
@@ -986,7 +1139,8 @@
     }
 
     const api = {
-        SCHEMA_VERSION, KIND, COLUMN_TYPES, AMOUNT_COLUMNS, RIGHT_KEYS, FULL_RIGHTS, NO_RIGHTS, canEditAnyField,
+        SCHEMA_VERSION, KIND, COLUMN_TYPES, AMOUNT_COLUMNS, RIGHT_KEYS, SPENDING_LEVELS, FULL_RIGHTS, NO_RIGHTS, canEditAnyField, canViewSpending,
+        cleanSources, sourcesSum, sourceList, sourceUsage,
         uid, deepClone, toNumber, isValidNumber,
         createState, createBudget, createChapter, createItem,
         getYear, getBudget, walkChapters, findChapter, findItem, itemNumber, isInSubtree, countSubtree,

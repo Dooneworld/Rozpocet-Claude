@@ -39,6 +39,7 @@
         if (code === "RB409") return new ConflictError(msg, null);
         if (code === "RB400") return new Error(msg);
         if (code === "42501") return new Error(/oprávnění|administrátor/.test(msg) ? msg : "Nemáte oprávnění k této operaci.");
+        if (code === "23503") return new Error("Z tohoto příjmu se čerpá u výdajových položek. Nejdřív u nich čerpání z tohoto zdroje odeberte.");
         if (code === "23505") return new Error("Záznam se stejným názvem nebo kódem už existuje.");
         if (code === "23514") return new Error("Neplatná hodnota (zkontrolujte kód, délku textu nebo rok).");
         if (code === "PGRST301" || /JWT/i.test(msg)) return new Error("Přihlášení vypršelo. Obnovte stránku a přihlaste se znovu.");
@@ -137,7 +138,7 @@
         },
         /**
          * Podrobná práva ke kapitole podle její hlavní kapitoly (rootId):
-         * { allocated, spent, extra, note, structure, columns, hidden: Set }. Hlídá je i databáze.
+         * { allocated, spent, extra, note, structure, columns, spending, hidden: Set }. Hlídá je i databáze.
          */
         chapterRights(budget, rootId) {
             if (this.canManageBudget(budget)) return M.FULL_RIGHTS;
@@ -145,7 +146,9 @@
             if (!r) return M.NO_RIGHTS;
             return {
                 allocated: !!r.allocated, spent: !!r.spent, extra: !!r.extra, note: !!r.note,
-                structure: !!r.structure, columns: !!r.columns, hidden: new Set(r.hidden || [])
+                structure: !!r.structure, columns: !!r.columns,
+                spending: M.SPENDING_LEVELS.indexOf(r.spending) >= 0 ? r.spending : "none",
+                hidden: new Set(r.hidden || [])
             };
         },
         roleLabel(budget) {
@@ -173,15 +176,17 @@
             year = Number(year);
             const budgets = await this._q(this.client.from("budgets").select("id, year, code, name, position, created_at").eq("year", year).order("position").order("created_at"));
             const ids = budgets.map(b => b.id);
-            let chapters = [], items = [], access = [], columns = [], rights = [];
+            let chapters = [], items = [], access = [], columns = [], rights = [], spending = [];
             if (ids.length) {
-                [chapters, items, access, columns, rights] = await Promise.all([
+                [chapters, items, access, columns, rights, spending] = await Promise.all([
                     this._q(this.client.from("chapters").select("*").in("budget_id", ids).order("position")),
                     this._q(this.client.from("items").select("*").in("budget_id", ids).order("position")),
                     this._q(this.client.rpc("my_budget_access", { p_year: year })),
                     this._q(this.client.from("chapter_columns").select("id, chapter_id, budget_id, name, type, position, width").in("budget_id", ids).order("position")),
                     // bez migrace 009 funkce chybí: role s právem úprav pak nic nemění (databáze by to stejně nedovolila jinak než dřív)
-                    this._q(this.client.rpc("my_chapter_rights", { p_year: year }).then(r => r.error ? { data: [], error: null } : r))
+                    this._q(this.client.rpc("my_chapter_rights", { p_year: year }).then(r => r.error ? { data: [], error: null } : r)),
+                    // rozpad čerpání po zdrojích vydá databáze jen tomu, kdo ho smí vidět (bez migrace 012 tabulka chybí)
+                    this._q(this.client.from("item_spending").select("item_id, source_id, amount").in("budget_id", ids).then(r => r.error ? { data: [], error: null } : r))
                 ]);
             }
             this.access = {};
@@ -204,6 +209,16 @@
             items.forEach(r => { const ch = byId.get(r.chapter_id); if (ch) ch.items.push(toItem(r)); });
             (columns || []).forEach(c => { const ch = byId.get(c.chapter_id); if (ch) ch.columns.push(c.width ? { id: c.id, name: c.name, type: c.type, width: c.width } : { id: c.id, name: c.name, type: c.type }); });
             byId.forEach(ch => { delete ch._row; });
+            // čerpání po zdrojích: u výdajových položek, kde ho uživatel smí vidět (jinak sources chybí = neznámé)
+            const bySource = new Map();
+            (spending || []).forEach(r => {
+                if (!bySource.has(r.item_id)) bySource.set(r.item_id, {});
+                bySource.get(r.item_id)[r.source_id] = Number(r.amount) || 0;
+            });
+            built.forEach(b => M.walkChapters(b, (ch, info) => {
+                const see = info.kind === M.KIND.EXPENSE && M.canViewSpending(this.chapterRights(b, info.root.id));
+                ch.items.forEach(it => { if (see) it.sources = bySource.get(it.id) || {}; else delete it.sources; });
+            }));
 
             let y = M.getYear(this.state, year);
             if (!y) {
@@ -235,7 +250,7 @@
                 }, 400);
             };
             this.channel = this.client.channel("rozpocet-zmeny");
-            ["items", "chapters", "budgets", "chapter_columns", "years", "roles", "role_permissions", "user_roles", "role_chapter_rights"].forEach(table => {
+            ["items", "item_spending", "chapters", "budgets", "chapter_columns", "years", "roles", "role_permissions", "user_roles", "role_chapter_rights"].forEach(table => {
                 this.channel.on("postgres_changes", { event: "*", schema: "public", table }, onChange);
             });
             this.channel.subscribe();
@@ -262,7 +277,14 @@
 
         async _fetchItem(id) {
             const row = await this._q(this.client.from("items").select("*").eq("id", id).maybeSingle());
-            return row ? toItem(row) : null;
+            if (!row) return null;
+            const it = toItem(row);
+            const rows = await this.client.from("item_spending").select("source_id, amount").eq("item_id", id);
+            if (!rows.error) {
+                it.sources = {};
+                (rows.data || []).forEach(r => { it.sources[r.source_id] = Number(r.amount) || 0; });
+            }
+            return it;
         },
 
         async _fetchChapter(id) {
@@ -378,20 +400,36 @@
         // ---------------------------------------------------------------- položky
         async addItem(b, chapterId, data, position) {
             this._dry(b, c => M.addItem(c, chapterId, data));
-            await this._rpc("add_item", {
+            const sources = M.cleanSources(data.sources);
+            const withSources = Object.keys(sources).length > 0;
+            const row = await this._rpc("add_item", {
                 p_chapter: chapterId, p_index: typeof position === "number" ? position : null, p_name: data.name,
-                p_allocated: M.toNumber(data.allocated), p_spent: M.toNumber(data.spent), p_note: data.note || "",
+                p_allocated: M.toNumber(data.allocated), p_spent: withSources ? 0 : M.toNumber(data.spent), p_note: data.note || "",
                 p_extra: data.extra || {}
             });
+            // čerpání po zdrojích se uloží hned po založení položky
+            if (withSources && row && row.id) {
+                await this._rpc("save_item", {
+                    p_item: row.id, p_version: row.version, p_name: row.name, p_allocated: Number(row.allocated) || 0,
+                    p_spent: M.toNumber(data.spent), p_note: row.note || "", p_extra: row.extra || {}, p_sources: sources
+                });
+            }
         },
+        /** data.sources (čerpání po zdrojích) = nahradit rozpad; bez něj se rozpad nemění. */
         async updateItem(b, id, data, version) {
             const allocated = M.toNumber(data.allocated), spent = M.toNumber(data.spent);
             if (isNaN(allocated) || isNaN(spent)) throw new Error("Neplatná částka.");
             this._dry(b, c => { if (M.findItem(c, id)) M.updateItem(c, id, data); });
-            await this._withConflict("item", id, () => this._rpc("update_item", {
+            const args = {
                 p_item: id, p_version: version, p_name: data.name, p_allocated: allocated, p_spent: spent,
                 p_note: data.note || "", p_extra: data.extra || {}
-            }));
+            };
+            if (data.sources !== undefined) {
+                args.p_sources = M.cleanSources(data.sources);
+                await this._withConflict("item", id, () => this._rpc("save_item", args));
+            } else {
+                await this._withConflict("item", id, () => this._rpc("update_item", args));
+            }
         },
         async deleteItem(b, id, version) {
             this._dry(b, c => { if (M.findItem(c, id)) M.deleteItem(c, id); });
@@ -501,7 +539,8 @@
             await this._adminWrite(this.client.rpc("set_chapter_rights", {
                 p_role: roleId, p_chapter: chapterId, p_allocated: !!rights.allocated, p_extra: !!rights.extra,
                 p_note: !!rights.note, p_structure: !!rights.structure, p_columns: !!rights.columns,
-                p_hidden: [...(rights.hidden || [])]
+                p_hidden: [...(rights.hidden || [])],
+                p_spending: M.SPENDING_LEVELS.indexOf(rights.spending) >= 0 ? rights.spending : "none"
             }));
         },
         async setUserRoles(userId, roleIds) {

@@ -365,3 +365,63 @@ test("šířka volitelného sloupce: výchozí, nastavení, kontrola rozsahu, ko
     const back = M.normalizeState(raw);
     assert.deepEqual(back.years[0].budgets[0].expense[0].columns.map(c => c.width), [undefined, 80]);
 });
+
+test("čerpání po zdrojích: součet u výdaje i u zdroje (příjmové položky)", () => {
+    const { s, b, i1, c2, a, c, d } = fixture();
+    const d2 = M.addItem(b, i1.id, { name: "Kraj", allocated: 500 });
+    assert.deepEqual(M.sourceList(b).map(x => x.number + " " + x.name), ["1.1 Stát", "1.2 Kraj"]);
+    // Mzdy: dosud 400 bez určení zdroje; nově 300 ze Státu a 100 z Kraje
+    M.updateItem(b, a.id, { spent: 400, sources: { [d.id]: 300, [d2.id]: "100" } });
+    assert.equal(a.spent, 400);
+    assert.equal(d.spent, 1300, "čerpáno zdroje = dosavadní ruční část + čerpání z výdajů");
+    assert.equal(d2.spent, 100);
+    // bez zadaného celku zůstává část bez určení zdroje (0) stejná
+    M.updateItem(b, a.id, { sources: { [d.id]: 350 } });
+    assert.equal(a.spent, 350);
+    assert.equal(d.spent, 1350);
+    assert.equal(d2.spent, 0);
+    assert.deepEqual(M.sourceUsage(b), { [d.id]: 350 });
+    assert.equal(M.budgetSummary(b).spent, 350 + 100 + 450, "dashboard počítá se součtem");
+    // kontroly
+    assert.throws(() => M.updateItem(b, a.id, { spent: 100, sources: { [d.id]: 350 } }), /menší než součet/);
+    assert.throws(() => M.updateItem(b, a.id, { sources: { [d.id]: 2000 } }), /nesmí být vyšší/);
+    assert.throws(() => M.updateItem(b, a.id, { sources: { [c.id]: 10 } }), /neexistuje/, "zdrojem je jen příjmová položka");
+    assert.equal(d.spent, 1350, "neúspěšná změna nic nezměnila");
+    // příjem, ze kterého se čerpá, nejde smazat ani přesunout do výdajů
+    assert.throws(() => M.deleteItem(b, d.id), /se čerpá u 1 výdajové položky/);
+    const i2 = M.addChapter(b, "income", null, { name: "Další" });
+    M.moveItem(b, d2.id, i2.id);
+    M.updateItem(b, a.id, { sources: { [d.id]: 300, [d2.id]: 50 } });
+    assert.throws(() => M.deleteChapter(b, i2.id), /se čerpá/);
+    assert.throws(() => M.moveChapter(b, i2.id, { parentId: c2.id }), /se čerpá/);
+    M.updateItem(b, a.id, { sources: { [d.id]: 350 } });
+    assert.throws(() => M.moveItem(b, a.id, i1.id), /čerpání po zdrojích/);
+    // smazání výdaje vrátí čerpání zdroje
+    M.deleteItem(b, a.id);
+    assert.equal(d.spent, 1000);
+    // kopie rozpočtu se zachováním částek převede zdroje na nová id
+    const x = M.addItem(b, c2.id, { name: "Xerox", allocated: 50, spent: 20, sources: { [d.id]: 20 } });
+    assert.equal(d.spent, 1020);
+    const copy = M.duplicateBudget(s, 2026, "SVAZ", 2026, "KOPIE", "Kopie", "all");
+    const cd = M.sourceList(copy)[0];
+    const cx = copy.expense[1].items.find(it => it.name === "Xerox");
+    assert.deepEqual(cx.sources, { [cd.id]: 20 });
+    assert.notEqual(cd.id, d.id);
+    assert.equal(cd.item.spent, 1020);
+    const reset = M.duplicateBudget(s, 2026, "SVAZ", 2026, "NULA", "Nula", "allocated");
+    assert.deepEqual(reset.expense[1].items.find(it => it.name === "Xerox").sources, {});
+    // import: neplatné zdroje se zahodí
+    const raw = JSON.parse(JSON.stringify(s));
+    raw.years[0].budgets[0].expense[1].items.find(it => it.name === "Xerox").sources = { neexistuje: 5, [d.id]: 20 };
+    const n = M.normalizeState(raw);
+    assert.deepEqual(n.years[0].budgets[0].expense[1].items.find(it => it.name === "Xerox").sources, { [d.id]: 20 });
+    assert.equal(x.spent, 20);
+});
+
+test("práva k čerpání po zdrojích", () => {
+    assert.equal(M.canViewSpending(M.FULL_RIGHTS), true);
+    assert.equal(M.canViewSpending(M.NO_RIGHTS), false);
+    assert.equal(M.canViewSpending(Object.assign({}, M.NO_RIGHTS, { spending: "view" })), true);
+    assert.equal(M.canEditAnyField(Object.assign({}, M.NO_RIGHTS, { spending: "view" })), false);
+    assert.equal(M.canEditAnyField(Object.assign({}, M.NO_RIGHTS, { spending: "edit" })), true);
+});

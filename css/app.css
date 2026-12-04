@@ -224,7 +224,7 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 .kind-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; }
 .kind-head h2 { font-size: 18px; margin: 0; }
 
-/* Řádky: číslo | název | [vlastní sloupce] | oddělovač (+) | naplánováno | vyčerpáno | zbývá | akce
+/* Řádky: číslo | název | [vlastní sloupce] | oddělovač (+) | naplánováno | čerpáno | zbývá | akce
    Odsazení: podkapitola je na stejné úrovni jako položky nadřazené kapitoly (3.2 a 3.3),
    odsazují se až její položky (3.3.1). --lvl = hloubka kapitoly − 1, --ind = krok odsazení. */
 #main { --ind: 22px; --amt: 130px; --sep: 28px; --numw: 64px; }
@@ -435,6 +435,9 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 .check { display: flex; gap: 8px; align-items: center; min-height: var(--tap); }
 .check input { width: 20px; height: 20px; }
 .hint { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+.sources { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px 4px; margin: 0 0 12px; min-width: 0; }
+.sources legend { font-size: 13px; color: var(--muted); font-weight: 600; padding: 0 4px; }
+.sources-total { margin: 0 0 8px; }
 .form-error { color: var(--danger); background: var(--danger-bg); padding: 8px 10px; border-radius: 8px; margin: 4px 0 0; }
 
 .sheet-list { display: flex; flex-direction: column; }
