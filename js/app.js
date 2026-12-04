@@ -563,7 +563,6 @@
                 <div class="settings-group">
                     <div class="legend">Účet</div>
                     <p class="settings-line">${store.user.displayName ? `<b>${esc(store.user.displayName)}</b><br>${esc(store.user.email)}` : `<b>${esc(store.user.email)}</b>`}<br><span class="muted">Role: ${store.user.roleNames.length ? esc(store.user.roleNames.join(", ")) : "zatím žádná (požádejte administrátora)"}${store.isAdmin() ? " · vidí a upravuje vše" : ""}</span></p>
-                    ${store.isAdmin() ? "" : `<p class="settings-line muted small">Role a oprávnění nastavuje administrátor na záložce 🛡 Administrace. Prvního administrátora je nutné nastavit v Supabase (SQL Editor, krok 2.3 v <code>docs/NASAZENI.md</code>).</p>`}
                     ${!store.isAdmin() && currentYear() ? `<ul class="role-list">${currentYear().budgets.map(b => `<li><b>${esc(b.code)}</b> ${esc(b.name)}: ${esc(store.roleLabel(b))}</li>`).join("")}</ul>` : ""}
                     <div class="settings-actions">
                         <button type="button" class="btn btn-ghost" data-action="change-password">Změnit heslo</button>
