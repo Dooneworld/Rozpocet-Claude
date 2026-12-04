@@ -1160,6 +1160,37 @@
         return state;
     }
 
+    // ------------------------------------------------------------ historie změn (databázový režim)
+
+    /** Sloupec tabulky, kterého se záznam historie týká ('allocated' | 'spent' | 'note' | id sloupce), nebo null. */
+    function historyColumn(entry) {
+        const f = entry && entry.field;
+        if (!f) return null;
+        if (f === "allocated" || f === "spent" || f === "note") return f;
+        if (f.startsWith("source:")) return "spent";
+        if (f.startsWith("extra:")) return f.slice(6);
+        return null;
+    }
+
+    /** Smí uživatel s danými právy hlavní kapitoly záznam vidět? (skryté sloupce, čerpání po zdrojích) */
+    function historyVisible(entry, rights) {
+        const r = rights || FULL_RIGHTS;
+        const col = historyColumn(entry);
+        if (col && r.hidden && r.hidden.has(col)) return false;
+        if (entry.field && entry.field.startsWith("source:") && !canViewSpending(r)) return false;
+        return true;
+    }
+
+    /** Pole formuláře položky, do kterého jde záznam vrátit (název pole), nebo null. */
+    function historyFormField(entry) {
+        if (!entry || entry.entity !== "item" || entry.action !== "update") return null;
+        const f = entry.field || "";
+        if (f === "name" || f === "allocated" || f === "spent" || f === "note") return f;
+        if (f.startsWith("extra:")) return "x_" + f.slice(6);
+        if (f.startsWith("source:")) return "src_" + f.slice(7);
+        return null;
+    }
+
     const api = {
         SCHEMA_VERSION, KIND, COLUMN_TYPES, AMOUNT_COLUMNS, RIGHT_KEYS, SPENDING_LEVELS, FULL_RIGHTS, NO_RIGHTS, canEditAnyField, canViewSpending,
         cleanSources, sourcesSum, sourceList, sourceUsage,
@@ -1172,6 +1203,7 @@
         addYear, deleteYear, copyBudgetStructure, addBudget, moveBudget, renameBudget, duplicateBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets, sameColumns, moveItemLostColumns,
+        historyColumn, historyVisible, historyFormField,
         normalizeState, flattenBudget, budgetToCsv, budgetToSheet, maskBudget, sampleState
     };
 

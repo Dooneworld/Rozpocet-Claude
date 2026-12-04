@@ -431,6 +431,31 @@
                 await this._withConflict("item", id, () => this._rpc("update_item", args));
             }
         },
+        // ---------------------------------------------------------------- historie změn (migrace 015)
+        /**
+         * Záznamy historie rozpočtu od nejnovějšího. opts: { entityId (jen jedna položka / kapitola),
+         * before (id záznamu, od kterého načíst starší), limit }. Záznamy o čerpání po zdrojích vydá
+         * databáze jen tomu, kdo smí rozpad vidět; skryté sloupce odfiltruje aplikace.
+         */
+        async loadHistory(budgetId, opts) {
+            opts = opts || {};
+            const limit = opts.limit || 50;
+            let q = this.client.from("change_log")
+                .select("id, at, user_id, user_label, entity, entity_id, entity_name, chapter_id, root_id, kind, action, field, detail, old_value, new_value")
+                .eq("budget_id", budgetId).order("id", { ascending: false }).limit(limit + 1);
+            if (opts.entityId) q = q.eq("entity_id", opts.entityId);
+            if (opts.before) q = q.lt("id", opts.before);
+            const { data, error } = await q;
+            if (error) {
+                if (error.code === "42P01" || error.code === "PGRST205" || /change_log/.test(error.message || "")) {
+                    throw new Error("Historie změn zatím není v databázi zapnutá (chybí migrace 015_historie_zmen.sql).");
+                }
+                throw friendlyError(error);
+            }
+            const rows = data || [];
+            return { entries: rows.slice(0, limit), more: rows.length > limit };
+        },
+
         async deleteItem(b, id, version) {
             this._dry(b, c => { if (M.findItem(c, id)) M.deleteItem(c, id); });
             await this._withConflict("item", id, () => this._rpc("delete_item", { p_item: id, p_version: version }));

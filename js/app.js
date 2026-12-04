@@ -893,7 +893,8 @@
         if (store.mode === "remote") {
             const last = lastChange(currentBudget());
             $("footNote").innerHTML = `Přihlášen: <b>${esc(store.user.email)}</b> · data jsou sdílená v databázi, změny ostatních se zobrazují automaticky.`
-                + (last ? ` · Poslední změna rozpočtu: ${esc(fmtTime(last))}` : "");
+                + (last ? ` · Poslední změna rozpočtu: ${esc(fmtTime(last))}` : "")
+                + (currentBudget() && hasHistory() ? ` · <button type="button" class="link-btn" data-action="budget-history">Historie změn</button>` : "");
             el.textContent = "";
             return;
         }
@@ -960,7 +961,7 @@
         const actions = opts.actions || [{ label: "Zavřít", value: "cancel" }];
         $("dialogActions").innerHTML = actions.map(a =>
             `<button type="submit" value="${esc(a.value)}" class="btn ${a.cls || "btn-ghost"}"${a.value === "cancel" ? " formnovalidate" : ""}>${esc(a.label)}</button>`).join("");
-        dlg.className = opts.sheet ? "sheet" : "";
+        dlg.className = (opts.sheet ? "sheet" : "") + (opts.wide ? " wide" : "");
         return new Promise(resolve => {
             dialogResolve = { resolve, onSubmit: opts.onSubmit };
             if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
@@ -1038,7 +1039,8 @@
         download: '<path d="M12 3v12m-5-5 5 5 5-5"/><path d="M4 21h16"/>',
         upload: '<path d="M12 21V9m-5 5 5-5 5 5"/><path d="M4 3h16"/>',
         refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>',
-        trash: '<path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14"/>'
+        trash: '<path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14"/>',
+        history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'
     };
     let closeMenu = null; // zavře právě otevřenou plovoucí nabídku
 
@@ -1447,7 +1449,7 @@
         if (readOnly && !(kind === "expense" && M.canViewSpending(rights))) return;
         openDialog({
             title: "Položka " + M.itemNumber(f.chapterInfo, f.chapter, f.index),
-            body: itemForm(f.item, cols, kind, rights),
+            body: itemForm(f.item, cols, kind, rights) + historySection(),
             actions: readOnly ? [{ label: "Zavřít", value: "cancel" }]
                 : [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
             onSubmit: readOnly ? null : async (_, form) => {
@@ -1462,7 +1464,192 @@
             }
         });
         wireSourcesTotal();
+        wireItemHistory(itemId, rights);
         editing = { kind: "item", id: itemId, version };
+    }
+
+    // ------------------------------------------------------------ historie změn (databázový režim)
+
+    const hasHistory = () => typeof store.loadHistory === "function";
+
+    /** Rozbalovací sekce historie v okně položky (načte se až po rozbalení). */
+    function historySection() {
+        if (!hasHistory()) return "";
+        return `<details class="history" data-history><summary>Historie změn</summary>
+            <div class="history-list" data-history-list><p class="hint">Načítám…</p></div></details>`;
+    }
+
+    const HISTORY_AMOUNTS = new Set(["allocated", "spent"]);
+    const isHistoryAmount = e => HISTORY_AMOUNTS.has(e.field) || (e.field || "").startsWith("source:");
+
+    /** Hodnota záznamu historie jako text pro člověka. */
+    function historyValue(e, v) {
+        if (isHistoryAmount(e)) return money(Number(v) || 0);
+        const t = v === null || v === undefined ? "" : String(v);
+        if (!t) return "(prázdné)";
+        return "„" + (t.length > 80 ? t.slice(0, 79) + "…" : t) + "“";
+    }
+
+    /** Hodnota záznamu historie tak, jak ji píše formulář položky. */
+    function historyFormValue(e, v) {
+        if (isHistoryAmount(e)) return amt(Number(v) || 0);
+        return v === null || v === undefined ? "" : String(v);
+    }
+
+    /** Popisek změněného pole (aktuální název sloupce nebo zdroje, jinak název v okamžiku změny). */
+    function historyFieldLabel(e, b) {
+        const f = e.field || "";
+        if (f === "name") return "Název";
+        if (f === "allocated") return e.kind === "income" ? "Přiděleno" : "Naplánováno";
+        if (f === "spent") return "Čerpáno";
+        if (f === "note") return "Poznámka";
+        if (f.startsWith("extra:")) {
+            const fc = b ? M.findColumn(b, f.slice(6)) : null;
+            return "Sloupec „" + ((fc && fc.column.name) || e.detail || "smazaný sloupec") + "“";
+        }
+        if (f.startsWith("source:")) {
+            const src = b ? M.sourceList(b).find(x => x.id === f.slice(7)) : null;
+            return "Čerpání ze zdroje " + (src ? src.number + " " + (src.name || "") : "„" + (e.detail || "smazaný zdroj") + "“");
+        }
+        return f;
+    }
+
+    /** Text záznamu (co se stalo); withSubject = i u které položky nebo kapitoly. */
+    function historyText(e, b, withSubject) {
+        const isItem = e.entity === "item";
+        let subject = "";
+        if (withSubject) {
+            const f = isItem ? M.findItem(b, e.entity_id) : M.findChapter(b, e.entity_id);
+            const num = f ? (isItem ? M.itemNumber(f.chapterInfo, f.chapter, f.index) : f.number) : "";
+            const name = f ? (isItem ? f.item.name : f.chapter.name) : e.entity_name;
+            subject = `<b>${esc((isItem ? "" : "Kapitola ") + (num ? num + " " : "") + (name || "(bez názvu)"))}</b>${f ? "" : ` <span class="muted">(už neexistuje)</span>`}: `;
+        }
+        const what = isItem ? "položka" : "kapitola";
+        if (e.action === "insert") return subject + esc(isItem ? "přidána položka" : "přidána kapitola") + (withSubject ? "" : " " + esc(historyValue(e, e.new_value)));
+        if (e.action === "delete") return subject + esc("smazána " + what) + (withSubject ? "" : " " + esc(historyValue(e, e.old_value)));
+        if (e.action === "move") {
+            const nm = v => v && v.name ? "„" + v.name + "“" : v && v.kind === "income" ? "příjmy" : "výdaje (hlavní kapitola)";
+            return subject + esc("přesunuta z " + nm(e.old_value) + " do " + nm(e.new_value));
+        }
+        return subject + esc(historyFieldLabel(e, b)) + ": " + esc(historyValue(e, e.old_value)) + " → " + esc(historyValue(e, e.new_value));
+    }
+
+    function historyMeta(e) {
+        return `<span class="history-meta">${esc(fmtTime(e.at))} · ${esc(e.user_label || (e.user_id ? "neznámý uživatel" : "bez přihlášení (správa databáze)"))}</span>`;
+    }
+
+    /** Odfiltruje záznamy, které uživatel podle podrobných práv nevidí (skryté sloupce, čerpání po zdrojích). */
+    function visibleHistory(b, entries) {
+        return entries.filter(e => M.historyVisible(e, e.root_id ? store.chapterRights(b, e.root_id) : null));
+    }
+
+    /**
+     * Historie v okně položky. U změny pole, které uživatel v okně smí měnit, je tlačítko „Vrátit“:
+     * vrátí starou hodnotu do formuláře a (když v okně nic jiného neměnil) rovnou uloží.
+     */
+    function wireItemHistory(itemId, rights) {
+        const box = document.querySelector("#dialogBody [data-history]");
+        if (!box) return;
+        const form = $("dialogForm");
+        const list = box.querySelector("[data-history-list]");
+        const snapshot = () => JSON.stringify([...new FormData(form).entries()]);
+        const initial = snapshot();
+        let entries = [], before = null, loaded = false;
+        const draw = more => {
+            const b = currentBudget();
+            const vis = visibleHistory(b, entries);
+            const rows = vis.map((e, i) => {
+                const name = M.historyFormField(e);
+                const input = name ? form.querySelector(`[name="${CSS.escape(name)}"]`) : null;
+                const can = input && !input.disabled && historyFormValue(e, e.old_value) !== input.value.trim();
+                return `<li>${historyMeta(e)}<span class="history-text">${historyText(e, b, false)}</span>`
+                    + (can ? `<button type="button" class="btn btn-ghost btn-sm" data-revert="${i}" title="Vrátit hodnotu před touto změnou">Vrátit</button>` : "")
+                    + `</li>`;
+            });
+            list.innerHTML = (rows.length ? `<ol class="history-items">${rows.join("")}</ol>` : `<p class="hint">Zatím žádné zaznamenané změny.</p>`)
+                + (more ? `<button type="button" class="btn btn-ghost btn-sm" data-history-more>Načíst starší</button>` : "");
+            list._visible = vis;
+        };
+        const load = async () => {
+            try {
+                const res = await store.loadHistory(currentBudget().id, { entityId: itemId, before });
+                entries = entries.concat(res.entries);
+                if (res.entries.length) before = res.entries[res.entries.length - 1].id;
+                draw(res.more);
+            } catch (err) {
+                list.innerHTML = `<p class="hint">${esc(err.message)}</p>`;
+            }
+        };
+        box.addEventListener("toggle", () => { if (box.open && !loaded) { loaded = true; load(); } });
+        list.addEventListener("click", e => {
+            if (e.target.closest("[data-history-more]")) { load(); return; }
+            const btn = e.target.closest("[data-revert]");
+            if (!btn) return;
+            const entry = list._visible[Number(btn.getAttribute("data-revert"))];
+            const input = entry && form.querySelector(`[name="${CSS.escape(M.historyFormField(entry))}"]`);
+            if (!input || input.disabled) return;
+            const clean = snapshot() === initial;
+            input.value = historyFormValue(entry, entry.old_value);
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+            input.classList.add("reverted");
+            const main = [...form.querySelectorAll("#dialogActions button")].filter(x => x.value !== "cancel").pop();
+            if (clean && main && !main.disabled) {
+                form.requestSubmit(main); // jedním klikem: v okně nebylo nic jiného změněno
+            } else {
+                $("dialogNotice").textContent = "Hodnota je vrácená ve formuláři. Uložte ji tlačítkem Uložit (uloží se i vaše další změny v okně).";
+                $("dialogNotice").hidden = false;
+                input.focus();
+            }
+        });
+    }
+
+    /** Historie změn celého rozpočtu (kdo, kdy, co). Kliknutím na položku se otevře její okno s možností vrátit hodnotu. */
+    async function budgetHistoryDialog(code) {
+        const b = code ? budgetByCode(code) : currentBudget();
+        if (!b || !hasHistory()) return;
+        let entries = [], before = null, more = false, error = "";
+        const canOpen = id => {
+            const f = M.findItem(b, id);
+            if (!f || ui.budget !== b.code) return false;
+            const r = store.chapterRights(b, f.chapterInfo.root.id);
+            return M.canEditAnyField(r) || (f.chapterInfo.kind === "expense" && M.canViewSpending(r));
+        };
+        const body = () => {
+            const vis = visibleHistory(b, entries);
+            const rows = vis.map(e => {
+                const open = e.entity === "item" && canOpen(e.entity_id);
+                return `<li${open ? ` class="history-open" data-history-item="${esc(e.entity_id)}" tabindex="0" role="button" title="Otevřít položku"` : ""}>`
+                    + `${historyMeta(e)}<span class="history-text">${historyText(e, b, true)}</span></li>`;
+            });
+            return (error ? `<p class="hint">${esc(error)}</p>` : "")
+                + (rows.length ? `<ol class="history-items">${rows.join("")}</ol>` : error ? "" : `<p class="hint">Zatím žádné zaznamenané změny.</p>`)
+                + (more ? `<button type="button" class="btn btn-ghost btn-sm" data-history-more>Načíst starší</button>` : "")
+                + `<p class="hint">Hodnotu vrátíte v okně položky (klikněte na změnu položky), pokud ji smíte měnit.</p>`;
+        };
+        const load = async () => {
+            try {
+                const res = await store.loadHistory(b.id, { before, limit: 100 });
+                entries = entries.concat(res.entries);
+                if (res.entries.length) before = res.entries[res.entries.length - 1].id;
+                more = res.more;
+            } catch (err) { error = err.message; }
+        };
+        setBusy(true);
+        await load();
+        setBusy(false);
+        const promise = openDialog({ title: "Historie změn – " + b.code + " " + ui.year, body: body(), wide: true });
+        const el = $("dialogBody");
+        const onClickList = async e => {
+            if (e.target.closest("[data-history-more]")) { await load(); el.innerHTML = body(); return; }
+            const li = e.target.closest("[data-history-item]");
+            if (li) { const id = li.getAttribute("data-history-item"); closeDialog(null); editItemDialog(id); }
+        };
+        const onKey = e => { if ((e.key === "Enter" || e.key === " ") && e.target.closest("[data-history-item]")) { e.preventDefault(); onClickList(e); } };
+        el.addEventListener("click", onClickList);
+        el.addEventListener("keydown", onKey);
+        await promise;
+        el.removeEventListener("click", onClickList);
+        el.removeEventListener("keydown", onKey);
     }
 
     async function itemMenu(itemId) {
@@ -2066,6 +2253,7 @@
                 { label: "Posunout doprava", value: "right", icon: "right", disabled: i === y.budgets.length - 1 });
         }
         if (entries.length) entries.push({ sep: true });
+        if (hasHistory()) entries.push({ label: "Historie změn", value: "history", icon: "history" });
         entries.push(
             { label: "Exportovat do Excelu", value: "xlsx", icon: "sheet" },
             { label: "Tisk / PDF", value: "print", icon: "print" });
@@ -2078,6 +2266,7 @@
         else if (choice === "rename") renameBudgetDialog(b.code);
         else if (choice === "duplicate") duplicateBudgetDialog(b.code);
         else if (choice === "left" || choice === "right") shiftBudget(b.code, choice === "left" ? -1 : 1);
+        else if (choice === "history") budgetHistoryDialog(b.code);
         else if (choice === "xlsx") exportXlsx([b], b.code + "_" + ui.year + ".xlsx");
         else if (choice === "print") { open(); setTimeout(() => window.print(), 50); }
         else if (choice === "delete") deleteBudgetDialog(b.code);
@@ -2388,6 +2577,7 @@
             case "add-sub": addChapterDialog(null, id); break;
             case "add-item": addItemDialog(id); break;
             case "edit-item": editItemDialog(id); break;
+            case "budget-history": budgetHistoryDialog(null); break;
             case "item-menu": itemMenu(id); break;
             case "chapter-menu": chapterMenu(id); break;
             case "column-add": if (canManageColumns(id)) columnFormDialog(null, id); break;

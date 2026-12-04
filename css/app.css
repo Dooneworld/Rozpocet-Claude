@@ -594,3 +594,24 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .p-kind td { font-weight: 700; text-transform: uppercase; padding-top: 8px; }
     .p-chapter td { font-weight: 700; background: #f2f5f9; }
 }
+
+/* ---------------------------------------------------------------- historie změn */
+
+dialog.wide { width: min(760px, calc(100vw - 32px)); }
+.history { border: 1px solid var(--border); border-radius: 10px; padding: 6px 12px; margin: 4px 0 0; }
+.history summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); min-height: 32px; display: flex; align-items: center; }
+.history[open] summary { margin-bottom: 6px; }
+.history-items { list-style: none; margin: 0 0 8px; padding: 0; }
+.history-items li {
+    display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center;
+    padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 14px; overflow-wrap: anywhere;
+}
+.history-items li:last-child { border-bottom: 0; }
+.history-meta { grid-column: 1; font-size: 12px; color: var(--muted); }
+.history-text { grid-column: 1; }
+.history-items li .btn { grid-column: 2; grid-row: 1 / span 2; }
+.history-open { cursor: pointer; border-radius: 6px; }
+.history-open:hover, .history-open:focus { background: var(--surface-2); outline: none; }
+.field input.reverted, .field textarea.reverted { outline: 2px solid var(--accent); }
+.link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
+@media print { .history, .link-btn { display: none; } }

@@ -436,3 +436,30 @@ test("čerpání ze zdroje nesmí přesáhnout přiděleno zdroje", () => {
     M.updateItem(b, bb.id, { spent: 200, sources: { [d.id]: 200 } }); // snížení projde vždy
     assert.equal(d.spent, 1199);
 });
+
+test("historie změn: viditelnost podle skrytých sloupců a práva k čerpání po zdrojích", () => {
+    const rights = (hidden, spending) => Object.assign({}, M.NO_RIGHTS, { hidden: new Set(hidden), spending });
+    const e = field => ({ entity: "item", action: "update", field });
+    assert.equal(M.historyVisible(e("allocated"), rights([], "none")), true);
+    assert.equal(M.historyVisible(e("allocated"), rights(["allocated"], "none")), false);
+    assert.equal(M.historyVisible(e("note"), rights(["note"], "none")), false);
+    assert.equal(M.historyVisible(e("spent"), rights(["spent"], "edit")), false);
+    assert.equal(M.historyVisible(e("source:abc"), rights([], "none")), false, "rozpad čerpání bez práva nevidí");
+    assert.equal(M.historyVisible(e("source:abc"), rights([], "view")), true);
+    assert.equal(M.historyVisible(e("source:abc"), rights(["spent"], "edit")), false, "skryté čerpáno skryje i zdroje");
+    assert.equal(M.historyVisible(e("extra:col1"), rights(["col1"], "none")), false);
+    assert.equal(M.historyVisible(e("extra:col2"), rights(["col1"], "none")), true);
+    assert.equal(M.historyVisible({ entity: "item", action: "insert" }, rights(["allocated", "spent", "note"], "none")), true);
+    assert.equal(M.historyVisible(e("allocated"), null), true, "bez práv (správce) vidí vše");
+});
+
+test("historie změn: pole formuláře, do kterého jde hodnotu vrátit", () => {
+    const e = (field, action) => ({ entity: "item", action: action || "update", field });
+    assert.equal(M.historyFormField(e("allocated")), "allocated");
+    assert.equal(M.historyFormField(e("name")), "name");
+    assert.equal(M.historyFormField(e("extra:abc")), "x_abc");
+    assert.equal(M.historyFormField(e("source:src1")), "src_src1");
+    assert.equal(M.historyFormField(e("chapter", "move")), null, "přesun se nevrací");
+    assert.equal(M.historyFormField(e(null, "delete")), null);
+    assert.equal(M.historyFormField({ entity: "chapter", action: "update", field: "name" }), null);
+});
