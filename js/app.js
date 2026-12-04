@@ -226,9 +226,7 @@
             + (y && store.isAdmin() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
             + (showAdmin ? `<button type="button" role="tab" class="tab tab-admin${inAdmin ? " active" : ""}" aria-selected="${inAdmin}" data-action="open-admin" aria-label="Administrace" title="Administrace">
                 <span class="tab-code">🛡<span class="tab-settings-label"> Administrace</span></span><span class="tab-name">role a práva</span></button>` : "")
-            + bellButton()
-            + `<button type="button" role="tab" class="tab tab-settings${inSettings ? " active" : ""}" aria-selected="${inSettings}" data-action="open-settings" aria-label="Nastavení" title="Nastavení">
-                <span class="tab-code">⚙<span class="tab-settings-label"> Nastavení</span></span><span class="tab-name">${store.mode === "remote" ? "účet a vzhled" : "vzhled"}</span></button>`;
+            + bellButton();
     }
 
     function ratioBar(spent, allocated, compact) {
@@ -564,12 +562,11 @@
             <div class="card settings-card">
                 <div class="settings-group">
                     <div class="legend">Účet</div>
-                    <p class="settings-line"><b>${esc(store.user.email)}</b><br><span class="muted">Role: ${store.user.roleNames.length ? esc(store.user.roleNames.join(", ")) : "zatím žádná (požádejte administrátora)"}${store.isAdmin() ? " · vidí a upravuje vše" : ""}</span></p>
+                    <p class="settings-line">${store.user.displayName ? `<b>${esc(store.user.displayName)}</b><br>${esc(store.user.email)}` : `<b>${esc(store.user.email)}</b>`}<br><span class="muted">Role: ${store.user.roleNames.length ? esc(store.user.roleNames.join(", ")) : "zatím žádná (požádejte administrátora)"}${store.isAdmin() ? " · vidí a upravuje vše" : ""}</span></p>
                     ${store.isAdmin() ? "" : `<p class="settings-line muted small">Role a oprávnění nastavuje administrátor na záložce 🛡 Administrace. Prvního administrátora je nutné nastavit v Supabase (SQL Editor, krok 2.3 v <code>docs/NASAZENI.md</code>).</p>`}
                     ${!store.isAdmin() && currentYear() ? `<ul class="role-list">${currentYear().budgets.map(b => `<li><b>${esc(b.code)}</b> ${esc(b.name)}: ${esc(store.roleLabel(b))}</li>`).join("")}</ul>` : ""}
                     <div class="settings-actions">
                         <button type="button" class="btn btn-ghost" data-action="change-password">Změnit heslo</button>
-                        <button type="button" class="btn btn-ghost" data-action="sign-out">Odhlásit se</button>
                     </div>
                 </div>
             </div>` : `
@@ -669,7 +666,7 @@
         { id: "roles", label: "Role", icon: "tag" }
     ];
 
-    const userLabel = u => u.display_name ? `${u.display_name} (${u.email})` : u.email;
+    const userLabel = u => u.display_name || u.email;
 
     function drawAdmin() {
         if (!ADMIN_TABS.some(t => t.id === ui.adminTab)) ui.adminTab = ADMIN_TABS[0].id;
@@ -1039,7 +1036,7 @@
         const el = $("lastBackup");
         if (store.mode === "remote") {
             const last = lastChange(currentBudget());
-            $("footNote").innerHTML = `Přihlášen: <b>${esc(store.user.email)}</b> · data jsou sdílená v databázi, změny ostatních se zobrazují automaticky.`
+            $("footNote").innerHTML = `Přihlášen: <b>${esc(store.user.displayName || store.user.email)}</b> · data jsou sdílená v databázi, změny ostatních se zobrazují automaticky.`
                 + (last ? ` · Poslední změna rozpočtu: ${esc(fmtTime(last))}` : "")
                 + (currentBudget() && hasHistory() ? ` · <button type="button" class="link-btn" data-action="budget-history">Historie změn</button>` : "");
             el.textContent = "";
@@ -1195,6 +1192,8 @@
         upload: '<path d="M12 21V9m-5 5 5-5 5 5"/><path d="M4 3h16"/>',
         refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>',
         trash: '<path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14"/>',
+        settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
+        logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
         history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'
     };
     let closeMenu = null; // zavře právě otevřenou plovoucí nabídku
@@ -1655,7 +1654,6 @@
         return "„" + (t.length > 80 ? t.slice(0, 79) + "…" : t) + "“";
     }
     /** Porovnatelná hodnota (částky jako čísla, texty bez mezer na okrajích). */
-    const historyNorm = (e, v) => isHistoryAmount(e) ? round2(Number(v) || 0) : String(v === null || v === undefined ? "" : v).trim();
 
     /** Rozpočet záznamu v načteném roce (jen tam jde položku najít a vrátit), jinak null. */
     function historyBudget(e) {
@@ -1715,7 +1713,7 @@
     }
 
     function historyMeta(e, withBudget) {
-        const who = e.user_label || (e.user_id ? "neznámý uživatel" : "správa databáze");
+        const who = (store.userName && store.userName(e.user_id)) || e.user_label || (e.user_id ? "neznámý uživatel" : "správa databáze");
         const where = withBudget && e.budgets ? " · " + e.budgets.code + " " + e.budgets.year : "";
         return `<span class="history-meta">${esc(fmtTime(e.at))} · ${esc(who)}${esc(where)}</span>`;
     }
@@ -1726,70 +1724,6 @@
         // změna čerpání ze zdroje mění i celkové čerpáno – kdo vidí zdroje, uvidí jen změnu zdroje (stejná úprava = stejný čas)
         const bySource = new Set(vis.filter(e => (e.field || "").startsWith("source:")).map(e => e.entity_id + "|" + e.at));
         return vis.filter(e => !(e.field === "spent" && bySource.has(e.entity_id + "|" + e.at)));
-    }
-
-    /**
-     * Smí uživatel záznam vrátit? Jen kdo smí v kapitole zadávat čerpání, jen u pole, které smí měnit
-     * (a vidí), jen u položky v načteném roce a jen když se hodnota od staré liší. Vrací { b, f } nebo null.
-     */
-    function revertTarget(e) {
-        if (!M.historyFormField(e)) return null;
-        const b = historyBudget(e);
-        const f = b && M.findItem(b, e.entity_id);
-        if (!f) return null;
-        const r = store.chapterRights(b, f.chapterInfo.root.id);
-        const kind = f.chapterInfo.kind;
-        if (!(r.spent || r.spending === "edit")) return null; // jen kdo smí zadávat čerpání
-        const fld = e.field;
-        const col = M.historyColumn(e);
-        if (col && r.hidden.has(col)) return null;
-        let ok = false, current;
-        if (fld === "name") { ok = r.structure; current = f.item.name; }
-        else if (fld === "allocated") { ok = r.allocated; current = f.item.allocated; }
-        else if (fld === "spent") { ok = r.spent && kind === "expense"; current = f.item.spent; }
-        else if (fld === "note") { ok = r.note; current = f.item.note; }
-        else if (fld.startsWith("extra:")) {
-            const id = fld.slice(6);
-            ok = r.extra && (f.chapterInfo.root.columns || []).some(c => c.id === id);
-            current = (f.item.extra || {})[id] || "";
-        } else if (fld.startsWith("source:")) {
-            const id = fld.slice(7);
-            ok = kind === "expense" && r.spending === "edit" && f.item.sources !== undefined && M.sourceList(b).some(x => x.id === id);
-            current = f.item.sources ? f.item.sources[id] || 0 : 0;
-        }
-        if (!ok || historyNorm(e, current) === historyNorm(e, e.old_value)) return null;
-        return { b, f, current };
-    }
-
-    /** Vrátí hodnotu před změnou (běžná úprava položky; databáze ověří práva i pravidla). */
-    async function revertHistory(e) {
-        const t = revertTarget(e);
-        if (!t) return;
-        const { b, f, current } = t;
-        const it = f.item;
-        if (historyNorm(e, current) !== historyNorm(e, e.new_value)) {
-            const ok = await confirmDialog("Hodnotu mezitím někdo změnil",
-                `${esc(historyFieldLabel(e, b))} je teď ${esc(historyValue(e, current))}. Přesto vrátit na ${esc(historyValue(e, e.old_value))}?`, "Vrátit");
-            if (!ok) return;
-        }
-        const cols = f.chapterInfo.root.columns || [];
-        const flat = flatItem(it);
-        delete flat.sources;
-        const old = e.old_value;
-        if (e.field.startsWith("extra:")) flat["x_" + e.field.slice(6)] = old === null || old === undefined ? "" : String(old);
-        else if (e.field.startsWith("source:")) {
-            const id = e.field.slice(7);
-            const sources = Object.assign({}, it.sources || {});
-            const n = round2(Number(old) || 0);
-            if (n) sources[id] = n; else delete sources[id];
-            flat.sources = sources;
-            flat.spent = round2(it.spent - (Number((it.sources || {})[id]) || 0) + n);
-        } else flat[e.field] = isHistoryAmount(e) ? round2(Number(old) || 0) : String(old === null || old === undefined ? "" : old);
-        try {
-            M.checkSpent(f.chapterInfo.kind, M.toNumber(flat.allocated), M.toNumber(flat.spent));
-        } catch (err) { toast(err.message); return; }
-        await runSafe("Vrácena hodnota u položky „" + (it.name || "") + "“", () => store.updateItem(b, it.id, toItemData(flat, cols), it.version));
-        await loadBellTab(bell.tab, true);
     }
 
     function bellButton() {
@@ -1837,7 +1771,7 @@
         if (!list || !list.loaded) return `<p class="hint">Načítám…</p>`;
         if (list.error) return `<p class="hint">${esc(list.error)}</p>`;
         if (tab === "users") {
-            const rows = (list.users || []).map(u => `<li><span class="history-text"><b>${esc(u.display_name || u.email)}</b>${u.display_name ? ` <span class="muted">${esc(u.email)}</span>` : ""}</span>
+            const rows = (list.users || []).map(u => `<li><span class="history-text"><b>${esc(u.display_name || u.email)}</b></span>
                 <span class="history-meta">přihlášení: ${esc(u.last_sign_in_at ? fmtTime(u.last_sign_in_at) : "nikdy")} · spuštění aplikace: ${esc(u.last_opened_at ? fmtTime(u.last_opened_at) : "zatím ne")}</span></li>`);
             return `<p class="hint">Vidí jen administrátor.</p><ol class="history-items">${rows.join("")}</ol>`;
         }
@@ -1846,10 +1780,7 @@
         list.visible = vis;
         const rows = vis.map((e, i) => {
             const b = historyBudget(e);
-            const can = revertTarget(e);
-            return `<li>${historyMeta(e, tab !== "budget")}<span class="history-text">${historyText(e, b)}</span>`
-                + (can ? `<button type="button" class="btn btn-ghost btn-sm" data-bell-revert="${i}" title="Vrátit hodnotu před touto změnou">Vrátit</button>` : "")
-                + `</li>`;
+            return `<li>${historyMeta(e, tab !== "budget")}<span class="history-text">${historyText(e, b)}</span></li>`;
         });
         const intro = tab === "new" ? `<p class="hint">Změny ostatních od vašeho posledního spuštění aplikace (${esc(fmtTime(store.lastOpened))}).</p>`
             : tab === "budget" ? `<p class="hint">Rozpočet ${esc(list.budget || "")}.</p>` : `<p class="hint">Všechny rozpočty, ke kterým máte přístup.</p>`;
@@ -1912,10 +1843,7 @@
             if (bell.tab !== "new" || !bell.lists.new) loadBellTab(bell.tab, true);
         });
         $("bellList").addEventListener("click", e => {
-            if (e.target.closest("[data-bell-more]")) { loadBellTab(bell.tab, false); return; }
-            const btn = e.target.closest("[data-bell-revert]");
-            const list = bell.lists[bell.tab];
-            if (btn && list && list.visible) revertHistory(list.visible[Number(btn.getAttribute("data-bell-revert"))]);
+            if (e.target.closest("[data-bell-more]")) loadBellTab(bell.tab, false);
         });
     }
 
@@ -2485,6 +2413,8 @@
                 { label: "Importovat zálohu…", value: "import", icon: "upload" },
                 { label: "Obnovit ukázková data…", value: "reset", icon: "trash", danger: true });
         }
+        entries.push({ sep: true }, { label: local ? "Nastavení (vzhled)" : "Nastavení (účet a vzhled)", value: "settings", icon: "settings" });
+        if (!local) entries.push({ sep: true }, { label: "Odhlásit se", value: "signout", icon: "logout" });
         const r = $("menuBtn").getBoundingClientRect();
         const choice = await popupMenu(entries, { x: r.right, y: r.bottom + 4, alignRight: true, returnFocus: $("menuBtn") });
         if (choice === "export") exportJson();
@@ -2492,6 +2422,8 @@
         else if (choice === "print") printYear();
         else if (choice === "refresh") runSafe("Načteno ze serveru", () => store.refresh());
         else if (choice === "import") $("importFile").click();
+        else if (choice === "settings") { ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); }
+        else if (choice === "signout") store.signOut().then(() => showLogin(""));
         else if (choice === "reset") {
             if (await confirmDialog("Obnovit ukázková data?", "Všechna data v tomto prohlížeči se nahradí ukázkovými. Doporučujeme nejdřív exportovat zálohu.", "Nahradit", true)) {
                 runSafe("Obnovena ukázková data", async () => { await store.resetSample(); ui.year = null; });

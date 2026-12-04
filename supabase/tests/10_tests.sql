@@ -1032,3 +1032,12 @@ begin
     perform admin_set_blocked('00000000-0000-0000-0000-00000000000d', false);
     perform set_user_roles('00000000-0000-0000-0000-00000000000d', '{}');
 end $$;
+
+-- zobrazovaná jména pro výpisy (migrace 018)
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+update app_users set display_name = 'Trenér Repre' where email = 'trener@example.org';
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+do $$ begin
+    assert (select display_name from user_names() where user_id = '00000000-0000-0000-0000-00000000000e') = 'Trenér Repre', 'jméno vidí i běžný uživatel';
+    assert not exists (select 1 from user_names() where display_name = ''), 'jen uživatelé se jménem';
+end $$;

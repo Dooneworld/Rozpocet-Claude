@@ -141,12 +141,26 @@
             ]);
             const ids = new Set(mine.map(r => r.role_id));
             // stav účtu (migrace 017; bez ní sloupce chybí a nic se nevynucuje)
+            const own = await this.client.from("app_users").select("display_name").eq("user_id", this.user.id).maybeSingle();
+            this.user.displayName = !own.error && own.data ? String(own.data.display_name || "").trim() : "";
+            await this._loadUserNames();
             const me = await this.client.from("app_users").select("must_change_password, blocked_at").eq("user_id", this.user.id).maybeSingle();
             this.user.mustChangePassword = !me.error && !!(me.data && me.data.must_change_password);
             this.user.blocked = !me.error && !!(me.data && me.data.blocked_at);
             this.user.isAdmin = admin === true;
             this.user.roleNames = roles.filter(r => ids.has(r.id)).map(r => r.name);
         },
+
+        /** Zobrazovaná jména všech uživatelů (migrace 018; bez ní jen vlastní). */
+        async _loadUserNames() {
+            const names = new Map();
+            const r = await this.client.rpc("user_names");
+            if (!r.error) (r.data || []).forEach(u => { if (u.display_name) names.set(u.user_id, u.display_name); });
+            if (this.user && this.user.displayName) names.set(this.user.id, this.user.displayName);
+            this.userNames = names;
+        },
+        /** Jméno uživatele pro výpisy, nebo "" (pak se použije e-mail). */
+        userName(userId) { return (userId && this.userNames && this.userNames.get(userId)) || ""; },
 
         // ---------------------------------------------------------------- oprávnění
         isAdmin() { return !!(this.user && this.user.isAdmin); },
@@ -621,7 +635,10 @@
             }));
         },
         async setDisplayName(userId, name) {
-            await this._adminWrite(this.client.from("app_users").update({ display_name: String(name || "").trim().slice(0, 100) }).eq("user_id", userId));
+            name = String(name || "").trim().slice(0, 100);
+            await this._adminWrite(this.client.from("app_users").update({ display_name: name }).eq("user_id", userId));
+            if (userId === this.user.id) this.user.displayName = name;
+            await this._loadUserNames();
         },
         /**
          * Správa účtů přes serverovou funkci admin-users (supabase/functions/admin-users):
