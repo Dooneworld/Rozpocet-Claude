@@ -635,7 +635,29 @@
         return true;
     }
 
-    /** Přesune položku do jiné kapitoly (na konec, nebo na zadanou pozici). */
+    /** Mají dvě sady volitelných sloupců stejné sloupce? (název bez ohledu na velikost písmen a typ; na pořadí nezáleží) */
+    function sameColumns(a, b) {
+        const key = cols => (cols || []).map(c => String(c.name || "").trim().toLowerCase() + "\u0000" + (c.type || "text")).sort().join("\u0001");
+        return key(a) === key(b);
+    }
+
+    /**
+     * Sloupce položky, jejichž hodnoty by se přesunem do cílové kapitoly ztratily (cíl má jiné sloupce):
+     * jen sloupce s vyplněnou hodnotou. Prázdné pole = přesun nic neztratí.
+     */
+    function moveItemLostColumns(budget, itemId, targetChapterId) {
+        const f = findItem(budget, itemId);
+        const t = findChapter(budget, targetChapterId);
+        if (!f || !t || t.root === f.chapterInfo.root) return [];
+        const from = f.chapterInfo.root.columns || [];
+        if (sameColumns(from, t.root.columns)) return [];
+        return from.filter(c => String((f.item.extra || {})[c.id] || "").trim() !== "");
+    }
+
+    /**
+     * Přesune položku do jiné kapitoly (na konec, nebo na zadanou pozici). Jiná hlavní kapitola se stejnými
+     * sloupci hodnoty zachová, s jinými sloupci dostane položka sloupce cíle s prázdnými hodnotami.
+     */
     function moveItem(budget, itemId, targetChapterId, position) {
         const f = findItem(budget, itemId);
         if (!f) throw new Error("Položka neexistuje.");
@@ -643,7 +665,11 @@
         if (!t) throw new Error("Cílová kapitola neexistuje.");
         checkSpent(t.kind, f.item.allocated, f.item.spent, f.item.name);
         if (t.kind !== f.chapterInfo.kind) checkPlanMove(budget, f.chapterInfo.kind, t.kind, f.item.allocated);
-        if (t.root !== f.chapterInfo.root) remapExtra([f.item], f.chapterInfo.root.columns, t.root.columns);
+        if (t.root !== f.chapterInfo.root) {
+            // stejné sloupce → hodnoty zachovat (podle názvu); jiné sloupce → sloupce cíle s prázdnými hodnotami
+            if (sameColumns(f.chapterInfo.root.columns, t.root.columns)) remapExtra([f.item], f.chapterInfo.root.columns, t.root.columns);
+            else f.item.extra = {};
+        }
         f.chapter.items.splice(f.index, 1);
         const list = t.chapter.items;
         if (typeof position === "number" && position >= 0 && position <= list.length) list.splice(position, 0, f.item);
@@ -969,7 +995,7 @@
         columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder, amountOrderOf,
         addYear, deleteYear, copyBudgetStructure, addBudget, moveBudget, renameBudget, duplicateBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
-        shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets,
+        shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets, sameColumns, moveItemLostColumns,
         normalizeState, flattenBudget, budgetToCsv, budgetToSheet, maskBudget, sampleState
     };
 
