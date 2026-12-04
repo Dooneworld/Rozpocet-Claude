@@ -369,6 +369,28 @@
         sourceList(budget).forEach(s => { s.item.spent = usage[s.id] || 0; });
     }
 
+    /**
+     * Součet čerpání ze zdroje nesmí přesáhnout jeho přiděleno. Kontroluje změnu položky item (druh kind)
+     * na hodnoty next: u výdaje navýšené čerpání ze zdrojů, u příjmu snížené přiděleno. Odmítne se jen zhoršení.
+     */
+    function checkSourceLimits(budget, item, kind, next) {
+        const usage = sourceUsage(budget);
+        if (kind === KIND.EXPENSE && next.sources) {
+            const old = (item && item.sources) || {};
+            sourceList(budget).forEach(s => {
+                const add = (next.sources[s.id] || 0) - (old[s.id] || 0);
+                const total = round2((usage[s.id] || 0) + add);
+                if (add > 1e-9 && total > s.item.allocated + 1e-9) {
+                    throw new Error("Čerpání ze zdroje „" + (s.name || s.number) + "“ by bylo " + formatAmount(total)
+                        + ", víc než přiděleno (" + formatAmount(s.item.allocated) + ").");
+                }
+            });
+        }
+        if (kind === KIND.INCOME && item && next.allocated < item.allocated - 1e-9 && (usage[item.id] || 0) > next.allocated + 1e-9) {
+            throw new Error("Přiděleno nesmí být nižší než čerpání výdajů z tohoto zdroje (" + formatAmount(usage[item.id]) + ").");
+        }
+    }
+
     /** Ověří, že zdroje jsou příjmové položky rozpočtu. */
     function checkSources(budget, sources) {
         const ids = new Set(sourceList(budget).map(s => s.id));
@@ -691,6 +713,7 @@
         if (f.kind !== KIND.EXPENSE) it.sources = {};
         checkSources(budget, it.sources);
         if (sourcesSum(it) > it.spent + 1e-9) throw new Error("Čerpáno nesmí být menší než součet čerpání ze zdrojů.");
+        checkSourceLimits(budget, null, f.kind, it);
         checkSpent(f.kind, it.allocated, it.spent, it.name);
         checkPlanMove(budget, null, f.kind, it.allocated);
         if (typeof position === "number" && position >= 0 && position <= f.chapter.items.length) {
@@ -725,6 +748,7 @@
             if (sourcesSum(next) > next.spent + 1e-9) throw new Error("Čerpáno nesmí být menší než součet čerpání ze zdrojů.");
         }
         checkSpent(f.chapterInfo.kind, next.allocated, next.spent, next.name);
+        checkSourceLimits(budget, f.item, f.chapterInfo.kind, data.sources !== undefined ? next : { allocated: next.allocated });
         checkPlanMove(budget, null, f.chapterInfo.kind, next.allocated - f.item.allocated);
         Object.assign(f.item, next);
         syncSourceSpent(budget);

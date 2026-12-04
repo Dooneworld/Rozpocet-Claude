@@ -825,3 +825,27 @@ begin
     assert (select spent from items where id = it) = 0, 'v příjmech čerpáno = součet z výdajů';
     perform delete_chapter(k, (select version from chapters where id = k));
 end $$;
+
+-- čerpání ze zdroje nejvýš do výše přiděleno zdroje (migrace 014)
+do $$
+declare
+    b uuid := (select id from budgets where year = 2026 and code = 'REPRE');
+    inc uuid; exp uuid; src uuid; x uuid; y uuid;
+begin
+    inc := (add_chapter(b, 'income', null, 'L příjmy')).id;
+    exp := (add_chapter(b, 'expense', null, 'L výdaje')).id;
+    src := (add_item(inc, null, 'L zdroj', 300, 0)).id;
+    x := (add_item(exp, null, 'L x', 200, 0)).id;
+    y := (add_item(exp, null, 'L y', 200, 0)).id;
+    perform save_item(x, (select version from items where id = x), 'L x', 200, 200, '', '{}', jsonb_build_object(src::text, 200));
+    perform save_item(y, (select version from items where id = y), 'L y', 200, 100, '', '{}', jsonb_build_object(src::text, 100)); -- rovno projde
+    perform expect_error(format('select save_item(%L, %s, %L, 200, 101, %L, %L, %L)', y, (select version from items where id = y),
+        'L y', '', '{}', jsonb_build_object(src::text, 101)), 'RB400');
+    perform expect_error(format('select update_item(%L, %s, %L, 299, 0, %L, %L)', src, (select version from items where id = src),
+        'L zdroj', '', '{}'), 'RB400');
+    perform save_item(y, (select version from items where id = y), 'L y', 200, 50, '', '{}', jsonb_build_object(src::text, 50)); -- snížení projde
+    perform update_item(src, (select version from items where id = src), 'L zdroj', 250, 0, '', '{}');
+    assert (select spent from items where id = src) = 250;
+    perform delete_chapter(exp, (select version from chapters where id = exp));
+    perform delete_chapter(inc, (select version from chapters where id = inc));
+end $$;
