@@ -421,3 +421,18 @@ test("práva k čerpání po zdrojích", () => {
     assert.equal(M.canEditAnyField(Object.assign({}, M.NO_RIGHTS, { spending: "view" })), false);
     assert.equal(M.canEditAnyField(Object.assign({}, M.NO_RIGHTS, { spending: "edit" })), true);
 });
+
+test("čerpání ze zdroje nesmí přesáhnout přiděleno zdroje", () => {
+    const { b, c2, i1, a, bb, d } = fixture(); // d: přiděleno 2000
+    M.addItem(b, i1.id, { name: "Rezerva", allocated: 1000 }); // aby šlo d snížit (výdaje ≤ příjmy)
+    M.updateItem(b, a.id, { spent: 999, sources: { [d.id]: 999 } });
+    M.updateItem(b, bb.id, { spent: 300, sources: { [d.id]: 300 } });
+    assert.equal(d.spent, 1299);
+    M.updateItem(b, d.id, { allocated: 1299 }); // rovno je v pořádku
+    assert.throws(() => M.updateItem(b, a.id, { spent: 1000, sources: { [d.id]: 1000 } }), /by bylo 1\s?300 Kč, víc než přiděleno/);
+    assert.throws(() => M.addItem(b, c2.id, { name: "X", allocated: 10, spent: 10, sources: { [d.id]: 10 } }), /víc než přiděleno/);
+    assert.throws(() => M.updateItem(b, d.id, { allocated: 1298 }), /nesmí být nižší než čerpání/);
+    assert.equal(d.allocated, 1299, "nic se nezměnilo");
+    M.updateItem(b, bb.id, { spent: 200, sources: { [d.id]: 200 } }); // snížení projde vždy
+    assert.equal(d.spent, 1199);
+});

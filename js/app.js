@@ -1323,13 +1323,8 @@
                 </fieldset>`
             };
         }
-        if (kind === "income") {
-            // čerpáno zdroje se ručně nezadává: je to součet čerpání výdajových položek z tohoto zdroje
-            return {
-                pair: field("spent", label, item ? amt(item.spent) : "", { number: true, placeholder: "0", disabled: true, title: "Součet čerpání výdajových položek z tohoto zdroje" }),
-                block: `<p class="hint">Čerpáno je součet čerpání výdajových položek z tohoto zdroje.</p>`
-            };
-        }
+        // čerpáno zdroje se ručně nezadává (součet čerpání výdajů z tohoto zdroje), v okně se nezobrazuje
+        if (kind === "income") return { pair: "", block: "" };
         return { pair: field("spent", label, item ? amt(item.spent) : "", { number: true, placeholder: "0", disabled: !r.spent }), block: "" };
     }
 
