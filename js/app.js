@@ -879,10 +879,21 @@
         else root.removeAttribute("data-theme");
     }
 
+    /** Čas poslední změny v rozpočtu (nejnovější změna kapitoly nebo položky), nebo null. */
+    function lastChange(b) {
+        let last = null;
+        if (b) M.walkChapters(b, ch => [ch].concat(ch.items).forEach(x => {
+            if (x.updatedAt && (!last || new Date(x.updatedAt) > new Date(last))) last = x.updatedAt;
+        }));
+        return last;
+    }
+
     function renderFooter() {
         const el = $("lastBackup");
         if (store.mode === "remote") {
-            $("footNote").innerHTML = `Přihlášen: <b>${esc(store.user.email)}</b> · data jsou sdílená v databázi, změny ostatních se zobrazují automaticky.`;
+            const last = lastChange(currentBudget());
+            $("footNote").innerHTML = `Přihlášen: <b>${esc(store.user.email)}</b> · data jsou sdílená v databázi, změny ostatních se zobrazují automaticky.`
+                + (last ? ` · Poslední změna rozpočtu: ${esc(fmtTime(last))}` : "");
             el.textContent = "";
             return;
         }
@@ -1132,7 +1143,7 @@
             opts.maxlength ? `maxlength="${opts.maxlength}"` : "",
             opts.placeholder ? `placeholder="${esc(opts.placeholder)}"` : "",
             opts.autocomplete ? `autocomplete="${opts.autocomplete}"` : "",
-            opts.disabled ? `disabled title="Nemáte oprávnění toto pole měnit"` : ""
+            opts.disabled ? `disabled title="${esc(opts.title || "Nemáte oprávnění toto pole měnit")}"` : ""
         ].join(" ");
         if (opts.textarea) return `<label class="field" for="${id}"><span>${esc(label)}</span><textarea id="${id}" name="${name}" rows="2"${opts.disabled ? " disabled" : ""}>${esc(value)}</textarea></label>`;
         return `<label class="field" for="${id}"><span>${esc(label)}</span><input type="${opts.type || "text"}" ${attrs}></label>`;
@@ -1312,14 +1323,12 @@
                 </fieldset>`
             };
         }
-        if (kind === "income" && item && r.spent) {
-            const usage = M.sourceUsage(b)[item.id] || 0;
-            if (usage) {
-                return {
-                    pair: field("spent_other", "Čerpáno mimo výdaje (Kč)", amt(round2(item.spent - usage)), { number: true, placeholder: "0" }),
-                    block: `<p class="hint">Z tohoto zdroje se ve výdajích rozpočtu čerpá ${esc(money(usage))}; čerpáno celkem ${esc(money(item.spent))}.</p>`
-                };
-            }
+        if (kind === "income") {
+            // čerpáno zdroje se ručně nezadává: je to součet čerpání výdajových položek z tohoto zdroje
+            return {
+                pair: field("spent", label, item ? amt(item.spent) : "", { number: true, placeholder: "0", disabled: true, title: "Součet čerpání výdajových položek z tohoto zdroje" }),
+                block: `<p class="hint">Čerpáno je součet čerpání výdajových položek z tohoto zdroje.</p>`
+            };
         }
         return { pair: field("spent", label, item ? amt(item.spent) : "", { number: true, placeholder: "0", disabled: !r.spent }), block: "" };
     }
@@ -1341,11 +1350,8 @@
             }
             list.forEach(x => { delete v["src_" + x.id]; });
             delete v.src_other;
-        } else if (v.spent_other !== undefined) {
-            if (bad(v.spent_other)) throw new Error("Čerpáno musí být nezáporné číslo.");
-            const usage = M.sourceUsage(currentBudget())[item.id] || 0;
-            v.spent = round2(M.toNumber(v.spent_other) + usage);
-            delete v.spent_other;
+        } else if (kind === "income") {
+            delete v.spent; // čerpáno zdroje dopočítá aplikace i databáze
         }
         return v;
     }
@@ -1378,7 +1384,7 @@
             r.hidden.has("allocated") ? "" : field("allocated", a[0], item ? amt(item.allocated) : "", { number: true, placeholder: "0", disabled: !r.allocated }),
             spent.pair
         ].filter(Boolean);
-        const locked = !r.allocated || !r.spent || !r.note || !r.extra || !r.structure;
+        const locked = !r.allocated || (!r.spent && kind !== "income") || !r.note || !r.extra || !r.structure;
         return field("name", "Název položky", item ? item.name : "", { required: true, maxlength: 300, disabled: !r.structure })
             + (amounts.length ? `<div class="field-pair">${amounts.join("")}</div>` : "")
             + spent.block
@@ -1386,8 +1392,7 @@
             + (r.hidden.has("note") ? "" : field("note", "Poznámka", item ? item.note : "", { textarea: true, disabled: !r.note }))
             + (visible.length ? `<div class="field-grid">${visible.map(c => field("x_" + c.id, c.name + (c.type === "number" ? " (číslo)" : ""),
                 item ? item.extra[c.id] || "" : "", { maxlength: 200, number: c.type === "number", disabled: !r.extra })).join("")}</div>` : "")
-            + (locked && M.canEditAnyField(r) ? `<p class="hint">Zamčená pole smí v této kapitole měnit jen správce rozpočtu nebo administrátor.</p>` : "")
-            + (item && item.updatedAt && store.mode === "remote" ? `<p class="muted small">Naposledy změněno ${esc(fmtTime(item.updatedAt))}</p>` : "");
+            + (locked && M.canEditAnyField(r) ? `<p class="hint">Zamčená pole smí v této kapitole měnit jen správce rozpočtu nebo administrátor.</p>` : "");
     }
 
     /** Doplní hodnoty zamčených a skrytých polí z původní položky (u nové položky výchozí hodnoty). */

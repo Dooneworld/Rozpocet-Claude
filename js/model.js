@@ -15,8 +15,8 @@
  *
  * Čerpání po zdrojích: zdroje financování jsou příjmové položky rozpočtu. Výdajová položka může mít
  * item.sources = { idPříjmovéPoložky: částka }; její čerpáno (spent) = součet zdrojů + případná část
- * „bez určení zdroje“ (starší data). Čerpáno příjmové položky = součet čerpání všech výdajů z tohoto zdroje
- * + případná ručně zadaná část; model ho při změně zdrojů upravuje o rozdíl.
+ * „bez určení zdroje“ (starší data). Čerpáno příjmové položky se ručně nezadává: je to vždy součet čerpání
+ * všech výdajů z tohoto zdroje (model ho po každé změně přepočítá).
  *
  * Soubor funguje v prohlížeči (globální objekt BudgetModel) i v Node (module.exports).
  */
@@ -363,16 +363,10 @@
         return out;
     }
 
-    /** Projeví změnu čerpání ze zdrojů (from → to) v čerpáno příjmových položek. */
-    function applySourceDelta(budget, from, to) {
-        const keys = new Set(Object.keys(from || {}).concat(Object.keys(to || {})));
-        if (!keys.size) return;
-        const byId = new Map(sourceList(budget).map(s => [s.id, s.item]));
-        keys.forEach(k => {
-            const d = round2(((to || {})[k] || 0) - ((from || {})[k] || 0));
-            const src = byId.get(k);
-            if (src && d) src.spent = round2(src.spent + d);
-        });
+    /** Čerpáno příjmových položek = součet čerpání výdajů z daného zdroje (ručně se nezadává). */
+    function syncSourceSpent(budget) {
+        const usage = sourceUsage(budget);
+        sourceList(budget).forEach(s => { s.item.spent = usage[s.id] || 0; });
     }
 
     /** Ověří, že zdroje jsou příjmové položky rozpočtu. */
@@ -565,6 +559,7 @@
             Object.keys(it.sources || {}).forEach(k => { if (ids[k]) next[ids[k]] = it.sources[k]; });
             it.sources = next;
         }));
+        syncSourceSpent(copy);
         return copy;
     }
 
@@ -684,8 +679,8 @@
         const items = subtreeItems(f.chapter);
         if (f.kind === KIND.INCOME) checkSourcesUnused(budget, items, "kapitolu smazat");
         checkPlanMove(budget, f.kind, null, chapterTotals(f.chapter).allocated);
-        if (f.kind === KIND.EXPENSE) items.forEach(it => applySourceDelta(budget, it.sources, null));
         f.siblings.splice(f.index, 1);
+        syncSourceSpent(budget);
     }
 
     function addItem(budget, chapterId, data, position) {
@@ -703,7 +698,7 @@
         } else {
             f.chapter.items.push(it);
         }
-        applySourceDelta(budget, null, it.sources);
+        syncSourceSpent(budget);
         return it;
     }
 
@@ -722,7 +717,6 @@
             }
         });
         if (data.extra !== undefined) next.extra = cleanExtra(data.extra);
-        const oldSources = f.item.sources || {};
         if (data.sources !== undefined && f.chapterInfo.kind === KIND.EXPENSE) {
             next.sources = cleanSources(data.sources);
             checkSources(budget, next.sources);
@@ -733,7 +727,7 @@
         checkSpent(f.chapterInfo.kind, next.allocated, next.spent, next.name);
         checkPlanMove(budget, null, f.chapterInfo.kind, next.allocated - f.item.allocated);
         Object.assign(f.item, next);
-        if (next.sources !== oldSources) applySourceDelta(budget, oldSources, next.sources);
+        syncSourceSpent(budget);
         return f.item;
     }
 
@@ -743,7 +737,7 @@
         if (f.chapterInfo.kind === KIND.INCOME) checkSourcesUnused(budget, [f.item], "položku smazat");
         checkPlanMove(budget, f.chapterInfo.kind, null, f.item.allocated);
         f.chapter.items.splice(f.index, 1);
-        applySourceDelta(budget, f.item.sources, null);
+        syncSourceSpent(budget);
     }
 
     /** Posune položku o delta (−1 nahoru, +1 dolů) v rámci kapitoly. */
@@ -811,6 +805,7 @@
         const list = t.chapter.items;
         if (typeof position === "number" && position >= 0 && position <= list.length) list.splice(position, 0, f.item);
         else list.push(f.item);
+        syncSourceSpent(budget);
     }
 
     /**
@@ -857,6 +852,7 @@
             f.chapter.columns = [];
             f.chapter.amountOrder = amountOrderOf(budget);
         }
+        syncSourceSpent(budget);
     }
 
     /** Seznam možných cílů pro přesun kapitoly (vynechá vlastní podstrom). */
@@ -914,6 +910,7 @@
             it.sources = next;
             if (sourcesSum(it) > it.spent) it.spent = sourcesSum(it);
         }));
+        syncSourceSpent(budget);
     }
 
     /**
@@ -1117,22 +1114,23 @@
             const b = addBudget(state, year, code, name);
             // příjmy první: naplánované výdaje nesmí přesáhnout příjmy
             const i1 = addChapter(b, KIND.INCOME, null, { name: "Dotace" });
-            addItem(b, i1.id, { name: "Státní dotace", allocated: 700000, spent: 350000 });
+            const dot = addItem(b, i1.id, { name: "Státní dotace", allocated: 700000 }).id;
             const i2 = addChapter(b, KIND.INCOME, null, { name: "Ostatní příjmy" });
-            addItem(b, i2.id, { name: "Startovné, příspěvky", allocated: 270000, spent: 40000 });
+            const vl = addItem(b, i2.id, { name: "Startovné, příspěvky", allocated: 270000 }).id;
+            const src = (d, v) => v ? { [dot]: d, [vl]: v } : { [dot]: d }; // čerpání po zdrojích
             const c1 = addChapter(b, KIND.EXPENSE, null, { name: "Výdaje na zaměstnance" });
-            addItem(b, c1.id, { name: "Mzdy a dohody", allocated: 400000, spent: 120000 });
-            addItem(b, c1.id, { name: "Povinné odvody zaměstnavatele", allocated: 120000, spent: 36000 });
+            addItem(b, c1.id, { name: "Mzdy a dohody", allocated: 400000, spent: 120000, sources: src(120000) });
+            addItem(b, c1.id, { name: "Povinné odvody zaměstnavatele", allocated: 120000, spent: 36000, sources: src(36000) });
             const c2 = addChapter(b, KIND.EXPENSE, null, { name: "Služby" });
-            addItem(b, c2.id, { name: "Ubytování, stravování", allocated: 60000, spent: 15000 });
-            addItem(b, c2.id, { name: "Cestovné, jízdní výdaje", allocated: 30000, spent: 28000, note: "Téměř vyčerpáno" });
-            addItem(b, c2.id, { name: "Telefony, poštovné, internet", allocated: 20000, spent: 6000 });
+            addItem(b, c2.id, { name: "Ubytování, stravování", allocated: 60000, spent: 15000, sources: src(5000, 10000) });
+            addItem(b, c2.id, { name: "Cestovné, jízdní výdaje", allocated: 30000, spent: 28000, sources: src(18000, 10000), note: "Téměř vyčerpáno" });
+            addItem(b, c2.id, { name: "Telefony, poštovné, internet", allocated: 20000, spent: 6000, sources: src(6000) });
             const c3 = addChapter(b, KIND.EXPENSE, null, { name: "Sportovní akce" });
             const term = addColumn(b, c3.id, { name: "Termín", type: "text" });
             const place = addColumn(b, c3.id, { name: "Místo", type: "text" });
             addItem(b, c3.id, { name: "Soustředění", allocated: 80000, spent: 0, extra: { [term.id]: "červen", [place.id]: "Praha" } });
             const c4 = addChapter(b, KIND.EXPENSE, c3.id, { name: "Mezinárodní závody" });
-            addItem(b, c4.id, { name: "Mistrovství Evropy", allocated: 150000, spent: 40000, extra: { [term.id]: "září", [place.id]: "zahraničí" } });
+            addItem(b, c4.id, { name: "Mistrovství Evropy", allocated: 150000, spent: 40000, sources: src(20000, 20000), extra: { [term.id]: "září", [place.id]: "zahraničí" } });
             addItem(b, c4.id, { name: "Světový pohár", allocated: 90000, spent: 0, extra: { [term.id]: "listopad" } });
         });
         return state;
