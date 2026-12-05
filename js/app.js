@@ -583,7 +583,7 @@
     function renderItem(b, it, number, info, rights, cols) {
         const name = esc(it.name) || '<em class="muted">(bez názvu)</em>';
         const edit = M.canEditAnyField(rights);
-        const open = edit || (info.kind === "expense" && M.canViewSpending(rights)); // detail jen k nahlédnutí
+        const open = edit; // okno položky jen pro toho, kdo v ní smí něco měnit (ne v uzavřeném roce)
         const move = canEdit() && rights.structure;
         return `
             <div class="row item-row${info.kind === "expense" && it.spent > it.allocated ? " is-over" : ""}${move ? " can-move" : ""}" data-item="${esc(it.id)}">
@@ -1569,7 +1569,6 @@
                     <div class="field-grid">${rows.join("")}</div>
                     <p class="sources-total">Čerpáno celkem: <b data-sources-total>${money(item ? item.spent : 0)}</b></p>
                     ${list.length ? "" : `<p class="hint">Rozpočet zatím nemá žádnou příjmovou položku (zdroj financování).</p>`}
-                    ${dis ? `<p class="hint">Čerpání po zdrojích smí v této kapitole měnit jen správce rozpočtu, administrátor nebo role s tímto právem.</p>` : ""}
                 </fieldset>`
             };
         }
@@ -1693,14 +1692,12 @@
         const kind = f.chapterInfo.kind;
         const cols = f.chapterInfo.root.columns || [];
         const rights = store.chapterRights(b, f.chapterInfo.root.id);
-        const readOnly = !M.canEditAnyField(rights);
-        if (readOnly && !(kind === "expense" && M.canViewSpending(rights))) return;
+        if (!M.canEditAnyField(rights)) return; // bez práva úprav (i v uzavřeném roce) se okno neotevírá
         openDialog({
             title: "Položka " + M.itemNumber(f.chapterInfo, f.chapter, f.index),
             body: itemForm(f.item, cols, kind, rights),
-            actions: readOnly ? [{ label: "Zavřít", value: "cancel" }]
-                : [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
-            onSubmit: readOnly ? null : async (_, form) => {
+            actions: [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
+            onSubmit: async (_, form) => {
                 const v = lockedValues(applySpentFields(formValues(form), f.item, kind, rights), f.item, cols, rights);
                 validateItemValues(v, cols, kind);
                 try {
