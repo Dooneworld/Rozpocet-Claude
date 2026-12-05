@@ -31,10 +31,7 @@
 <header class="topbar">
     <div class="topbar-row">
         <h1 class="brand">Rozpočet <span>ČSMP</span></h1>
-        <label class="year-picker">
-            <span class="sr-only">Rok</span>
-            <select id="yearSelect" aria-label="Rok"></select>
-        </label>
+        <button class="year-picker" id="yearBtn" type="button" aria-haspopup="menu" aria-label="Rok"><span id="yearLabel"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
         <button class="icon-btn" id="undoBtn" type="button" title="Zpět (vrátit poslední změnu)" aria-label="Zpět" disabled>↶</button>
         <button class="icon-btn" id="menuBtn" type="button" title="Nabídka" aria-label="Nabídka">☰</button>
     </div>
