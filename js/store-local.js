@@ -60,9 +60,11 @@
 
         // ---------------------------------------------------------------- oprávnění (lokálně vše)
         isAdmin() { return true; },
-        canEdit() { return true; },
-        canManageBudget() { return true; },
-        chapterRights() { return M.FULL_RIGHTS; },
+        canManageYears() { return true; },
+        isBudgetLocked(budget) { return M.isBudgetLocked(this.state, budget); },
+        canEdit(budget) { return !this.isBudgetLocked(budget); },
+        canManageBudget(budget) { return !this.isBudgetLocked(budget); },
+        chapterRights(budget) { return this.isBudgetLocked(budget) ? M.readOnlyRights(M.FULL_RIGHTS) : M.FULL_RIGHTS; },
         roleLabel() { return "vše (data v prohlížeči)"; },
 
         get canUndo() { return this.undoStack.length > 0; },
@@ -109,6 +111,9 @@
         },
         async deleteYear(year) {
             this._mutate("Smazán rok " + year, () => M.deleteYear(this.state, year));
+        },
+        async setYearLocked(year, locked) {
+            this._mutate((locked ? "Uzavřen rok " : "Odemčen rok ") + year, () => M.setYearLocked(this.state, year, locked));
         },
         async renameYear(year, newYear) {
             this._mutate("Rok " + year + " přejmenován na " + newYear, () => M.renameYear(this.state, year, newYear));

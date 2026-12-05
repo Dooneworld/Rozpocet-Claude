@@ -588,12 +588,14 @@
     function deleteYear(state, year) {
         const i = state.years.findIndex(y => y.year === Number(year));
         if (i < 0) throw new Error("Rok neexistuje.");
+        if (state.years[i].locked) throw new Error("Rok " + year + " je uzavřený. Nejdřív ho odemkněte.");
         state.years.splice(i, 1);
     }
 
     function renameYear(state, year, newYear) {
         const y = getYear(state, year);
         if (!y) throw new Error("Rok neexistuje.");
+        if (y.locked) throw new Error("Rok " + y.year + " je uzavřený. Nejdřív ho odemkněte.");
         newYear = Number(newYear);
         if (!Number.isInteger(newYear) || newYear < 1900 || newYear > 2999) throw new Error("Neplatný rok.");
         if (newYear === y.year) return y;
@@ -601,6 +603,26 @@
         y.year = newYear;
         state.years.sort((a, b) => a.year - b.year);
         return y;
+    }
+
+    /** Uzavřený rok je jen ke čtení (v databázi to hlídají triggery, migrace 020). */
+    function setYearLocked(state, year, locked) {
+        const y = getYear(state, year);
+        if (!y) throw new Error("Rok neexistuje.");
+        if (locked) y.locked = true; else delete y.locked;
+        return y;
+    }
+    function isYearLocked(state, year) { const y = getYear(state, year); return !!(y && y.locked); }
+    /** Patří rozpočet (objekt ze stavu) do uzavřeného roku? */
+    function isBudgetLocked(state, budget) {
+        return !!budget && state.years.some(y => y.locked && y.budgets.indexOf(budget) >= 0);
+    }
+    /** Stejná práva ke čtení (skryté sloupce, náhled čerpání), ale nic nelze měnit. */
+    function readOnlyRights(rights) {
+        return Object.freeze(Object.assign({}, rights, {
+            allocated: false, spent: false, extra: false, note: false, structure: false, columns: false,
+            spending: rights.spending === "edit" ? "view" : rights.spending
+        }));
     }
 
     function normalizeCode(code) {
@@ -931,7 +953,7 @@
                 normalizeSources(nb);
                 return nb;
             });
-            state.years.push({ year, budgets });
+            state.years.push(y.locked ? { year, budgets, locked: true } : { year, budgets });
         });
         state.years.sort((a, b) => a.year - b.year);
         return state;
@@ -1206,6 +1228,7 @@
 
     const api = {
         SCHEMA_VERSION, KIND, COLUMN_TYPES, AMOUNT_COLUMNS, RIGHT_KEYS, SPENDING_LEVELS, FULL_RIGHTS, NO_RIGHTS, canEditAnyField, canViewSpending,
+        setYearLocked, isYearLocked, isBudgetLocked, readOnlyRights,
         cleanSources, sourcesSum, sourceList, sourceUsage,
         uid, deepClone, toNumber, isValidNumber,
         createState, createBudget, createChapter, createItem,

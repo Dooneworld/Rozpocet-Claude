@@ -148,6 +148,9 @@
             this.user.mustChangePassword = !me.error && !!(me.data && me.data.must_change_password);
             this.user.blocked = !me.error && !!(me.data && me.data.blocked_at);
             this.user.isAdmin = admin === true;
+            // právo Správa roků (migrace 020; bez ní jen administrátor)
+            const years = await this.client.rpc("can_manage_years");
+            this.user.canManageYears = this.user.isAdmin || (!years.error && years.data === true);
             this.user.roleNames = roles.filter(r => ids.has(r.id)).map(r => r.name);
         },
 
@@ -164,22 +167,30 @@
 
         // ---------------------------------------------------------------- oprávnění
         isAdmin() { return !!(this.user && this.user.isAdmin); },
+        /** Přejmenovat, smazat, uzavřít a odemknout rok smí admin a role s právem Správa roků. */
+        canManageYears() { return !!(this.user && (this.user.isAdmin || this.user.canManageYears)); },
+        isBudgetLocked(budget) { return M.isBudgetLocked(this.state, budget); },
         canEdit(budget) {
-            if (!budget) return false;
+            if (!budget || this.isBudgetLocked(budget)) return false;
             const a = this._accessOf(budget.id);
             return this.isAdmin() || a === "edit" || a === "manage";
         },
         /** Správce rozpočtu (nebo admin) smí v rozpočtu vše: hlavní kapitoly, příjmy, vyčerpáno, pořadí částek. */
         canManageBudget(budget) {
-            if (!budget) return false;
-            return this.isAdmin() || this._accessOf(budget.id) === "manage";
+            if (!budget || this.isBudgetLocked(budget)) return false;
+            return this._manages(budget);
         },
+        _manages(budget) { return this.isAdmin() || this._accessOf(budget.id) === "manage"; },
         /**
          * Podrobná práva ke kapitole podle její hlavní kapitoly (rootId):
          * { allocated, spent, extra, note, structure, columns, spending, hidden: Set }. Hlídá je i databáze.
          */
         chapterRights(budget, rootId) {
-            if (this.canManageBudget(budget)) return M.FULL_RIGHTS;
+            const rights = this._chapterRights(budget, rootId);
+            return this.isBudgetLocked(budget) ? M.readOnlyRights(rights) : rights;
+        },
+        _chapterRights(budget, rootId) {
+            if (budget && this._manages(budget)) return M.FULL_RIGHTS;
             const r = this.rights[rootId] || this.histRights[rootId];
             if (!r) return M.NO_RIGHTS;
             return {
@@ -204,9 +215,15 @@
         },
 
         async _loadYears() {
-            const years = await this._q(this.client.from("years").select("year").order("year"));
+            // locked_at = uzavřený rok (migrace 020; bez ní sloupec chybí a žádný rok uzavřený není)
+            const res = await this.client.from("years").select("year, locked_at").order("year");
+            const years = res.error ? await this._q(this.client.from("years").select("year").order("year")) : res.data;
             const keep = new Map(this.state.years.map(y => [y.year, y]));
-            this.state.years = years.map(y => keep.get(y.year) || { year: y.year, budgets: [] });
+            this.state.years = years.map(r => {
+                const y = keep.get(r.year) || { year: r.year, budgets: [] };
+                if (r.locked_at) y.locked = true; else delete y.locked;
+                return y;
+            });
         },
 
         /** Načte rozpočty, kapitoly a položky jednoho roku (jen ty, ke kterým má uživatel přístup). */
@@ -360,14 +377,18 @@
             const loaded = this.loadedYear;
             if (loaded === year) this.loadedYear = null;
             try {
-                await this._write(this.client.from("years").delete().eq("year", year));
+                // funkce delete_year (migrace 020) smí i role se Správou roků; bez ní přímé smazání (admin)
+                const r = await this.client.rpc("delete_year", { p_year: year });
+                if (r.error && r.error.code === "PGRST202") await this._write(this.client.from("years").delete().eq("year", year));
+                else if (r.error) throw friendlyError(r.error);
+                else { this.lastOwnWrite = Date.now(); await this.refresh(); }
             } catch (e) {
                 this.loadedYear = loaded;
                 throw e;
             }
             if (M.getYear(this.state, year)) {
                 this.loadedYear = loaded;
-                throw new Error("Rok se nepodařilo smazat (smí jen administrátor).");
+                throw new Error("Rok se nepodařilo smazat (nemáte oprávnění Správa roků).");
             }
         },
         async renameYear(year, newYear) {
@@ -380,6 +401,9 @@
                 this.loadedYear = loaded;
                 throw e;
             }
+        },
+        async setYearLocked(year, locked) {
+            await this._rpc("set_year_locked", { p_year: Number(year), p_locked: !!locked });
         },
         async addBudget(year, code, name, starter) {
             code = String(code || "").trim().toUpperCase();
@@ -603,7 +627,7 @@
                 this.client.rpc("user_activity").then(r => r.error || !r.data || !r.data.length || !("blocked_at" in r.data[0])
                     ? this._q(this.client.from("app_users").select("user_id, email, display_name").order("email"))
                     : r.data.slice().sort((a, b) => a.email.localeCompare(b.email))),
-                this._q(this.client.from("roles").select("id, name, is_admin, position").order("position")),
+                this._q(this.client.from("roles").select("*").order("position")), // can_manage_years od migrace 020
                 this._q(this.client.from("role_permissions").select("role_id, budget_code, access")),
                 this._q(this.client.from("user_roles").select("user_id, role_id")),
                 this._q(this.client.from("budgets").select("code, name, year").order("year")),
@@ -632,6 +656,9 @@
             name = String(name || "").trim();
             if (!name) throw new Error("Název role nesmí být prázdný.");
             await this._adminWrite(this.client.from("roles").update({ name }).eq("id", id));
+        },
+        async setRoleManageYears(id, value) {
+            await this._adminWrite(this.client.from("roles").update({ can_manage_years: !!value }).eq("id", id));
         },
         async deleteRole(id) {
             await this._adminWrite(this.client.from("roles").delete().eq("id", id));

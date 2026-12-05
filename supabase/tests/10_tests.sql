@@ -1077,3 +1077,66 @@ begin
                        where x.budget_id = d and h not in ('allocated', 'spent', 'remaining', 'note')
                        and not exists (select 1 from chapter_columns c where c.budget_id = d and c.id::text = h)), 'skryté sloupce ukazují na kopii';
 end $$;
+
+-- uzavření roku a oprávnění Správa roků (migrace 020)
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select create_year(2050, 2026, false);
+do $$
+declare it uuid; ch uuid; b uuid; root uuid; d uuid; n int;
+begin
+    select i.id, i.chapter_id, i.budget_id into it, ch, b
+        from items i join budgets bb on bb.id = i.budget_id where bb.year = 2050 and bb.code = 'SVAZ' limit 1;
+    assert it is not null, 'rok 2050 má položku ve SVAZ';
+    select id into root from chapters where budget_id = b and parent_id is null limit 1;
+    n := (select count(*) from items where budget_id = b);
+
+    -- bez oprávnění rok neuzavře
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+    assert not can_manage_years(), 'správce svazu zatím nemá Správu roků';
+    perform expect_error('select set_year_locked(2050, true)', '42501');
+    perform expect_error('select delete_year(2050)', '42501');
+    -- admin přidělí roli právo Správa roků
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+    update roles set can_manage_years = true where name = 'Správce svazu';
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+    update roles set can_manage_years = true where name = 'Čtenář svazu';
+    assert not (select can_manage_years from roles where name = 'Čtenář svazu'), 'právo nastavuje jen admin (RLS)';
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+    assert can_manage_years(), 'role má Správu roků';
+    perform set_year_locked(2050, true);
+    assert (select locked_at is not null and locked_by = '00000000-0000-0000-0000-00000000000b' from years where year = 2050), 'rok uzavřen';
+
+    -- uzavřený rok: nic nejde změnit, ani administrátorem
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+    perform expect_error(format('update items set name = %L where id = %L', 'x', it), 'RB400');
+    perform expect_error(format('delete from items where id = %L', it), 'RB400');
+    perform expect_error(format('insert into items (budget_id, chapter_id, name) values (%L, %L, %L)', b, ch, 'nová'), 'RB400');
+    perform expect_error(format('update chapters set name = %L where id = %L', 'x', ch), 'RB400');
+    perform expect_error(format('select add_column(%L, %L)', root, 'Sloupec'), 'RB400');
+    perform expect_error(format('update budgets set name = %L where id = %L', 'x', b), 'RB400');
+    perform expect_error(format('delete from budgets where id = %L', b), 'RB400');
+    perform expect_error($q$ insert into budgets (year, code, name) values (2050, 'NOVY', 'Nový') $q$, 'RB400');
+    perform expect_error(format('select duplicate_budget(%L, 2050, %L, %L)', b, 'KOPIE', 'Kopie'), 'RB400');
+    perform expect_error('select rename_year(2050, 2051)', 'RB400');
+    perform expect_error('select delete_year(2050)', 'RB400');
+    perform expect_error('delete from years where year = 2050', 'RB400');
+    -- čtení a kopie do jiného (otevřeného) roku fungují
+    d := duplicate_budget(b, 2026, 'Z_UZAVRENEHO', 'Kopie z uzavřeného', 'all');
+    assert (select count(*) from items where budget_id = d) = n, 'kopie z uzavřeného roku';
+    delete from budgets where id = d;
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+    assert (select count(*) from items where budget_id = b) = n, 'čtenář dál vidí položky uzavřeného roku';
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+    perform expect_error(format('update items set note = %L where id = %L', 'x', it), 'RB400');
+
+    -- odemčení: zase lze upravovat; role se Správou roků smaže rok
+    perform set_year_locked(2050, false);
+    update items set note = 'po odemčení' where id = it;
+    assert (select note from items where id = it) = 'po odemčení', 'odemčený rok lze měnit';
+    perform rename_year(2050, 2051);
+    perform delete_year(2051);
+    assert not exists (select 1 from years where year in (2050, 2051)), 'rok smazán rolí se Správou roků';
+    assert not exists (select 1 from budgets where year in (2050, 2051)), 'i s rozpočty';
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+    update roles set can_manage_years = false where name = 'Správce svazu';
+end $$;
