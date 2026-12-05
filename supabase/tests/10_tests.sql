@@ -298,10 +298,14 @@ begin
         e2 := (select extra from items where id = moved);
         assert e2 = jsonb_build_object((select id from chapter_columns where chapter_id = sub and name = 'Číslo smlouvy')::text, 'S-9',
                                        (select id from chapter_columns where chapter_id = sub and name = 'Počet osob')::text, '7'), 'hodnoty na nové sloupce: ' || e2::text;
-        -- a zpátky pod Akce: vlastní sloupce zmizí, hodnoty podle názvu
+        -- zpátky pod hlavní kapitolu se stejnými sloupci: vlastní sloupce zmizí, hodnoty zůstanou (migrace 024)
+        perform move_chapter(sub, null, c1, null, 0);
+        assert not exists (select 1 from chapter_columns where chapter_id = sub), 'podkapitola nemá vlastní sloupce';
+        assert (select extra from items where id = moved) = jsonb_build_object(k1::text, 'S-9', k2::text, '7'), 'stejné sloupce: hodnoty zachovány';
+        -- pod Akce (jiné sloupce): hodnoty celé podkapitoly se vyprázdní, i když se shoduje název „počet osob“
         perform move_chapter(sub, null, r2, null, null);
         assert not exists (select 1 from chapter_columns where chapter_id = sub), 'podkapitola nemá vlastní sloupce';
-        assert (select extra from items where id = moved) = jsonb_build_object(pc::text, '7');
+        assert (select extra from items where id = moved) = '{}'::jsonb, 'jiné sloupce: hodnoty prázdné (migrace 024)';
         -- úklid
         perform move_chapter(sub, null, c1, null, null);
         perform delete_item(moved, (select version from items where id = moved));

@@ -870,9 +870,34 @@
         syncSourceSpent(budget);
     }
 
+    /** Hlavní kapitola, pod kterou by kapitola po přesunu na cíl patřila (null = sama se stane hlavní). */
+    function chapterMoveDestRoot(budget, target) {
+        const parentId = target && target.parentId ? target.parentId : null;
+        if (!parentId) return null;
+        const p = findChapter(budget, parentId);
+        return p ? p.root : null;
+    }
+
     /**
-     * Přesune kapitolu (celý podstrom). target = { parentId } (null = kořen) a volitelně { kind } pro kořen.
+     * Sloupce, jejichž hodnoty by se přesunem kapitoly (celého podstromu) ztratily: cílová hlavní kapitola
+     * má jiné sloupce. Jen sloupce, které má aspoň jedna položka podstromu vyplněné. Prázdné pole = nic se neztratí.
+     */
+    function moveChapterLostColumns(budget, chapterId, target) {
+        const f = findChapter(budget, chapterId);
+        if (!f) return [];
+        const destRoot = chapterMoveDestRoot(budget, target);
+        if (!destRoot || destRoot === f.root) return []; // stane se hlavní (kopie sloupců) nebo zůstává pod stejnou
+        const from = f.root.columns || [];
+        if (sameColumns(from, destRoot.columns)) return [];
+        const items = subtreeItems(f.chapter);
+        return from.filter(c => items.some(it => String((it.extra || {})[c.id] || "").trim() !== ""));
+    }
+
+    /**
+     * Přesune kapitolu (celý podstrom). target = { parentId } (null = kořen), volitelně { kind } pro kořen
+     * a { index } = pořadí mezi sourozenci v cíli (po vyjmutí kapitoly; bez něj na konec).
      * Přesun do vlastního podstromu je zakázán (Q4). Přesun může změnit úroveň.
+     * Hodnoty sloupců: cílová hlavní kapitola se stejnými sloupci je zachová, s jinými se vyprázdní (jako u položky).
      */
     function moveChapter(budget, chapterId, target) {
         const f = findChapter(budget, chapterId);
@@ -902,15 +927,19 @@
             checkPlanMove(budget, f.kind, destKind, chapterTotals(f.chapter).allocated);
         }
         f.siblings.splice(f.index, 1);
-        destList.push(f.chapter);
-        // volitelné sloupce: z podkapitoly se stane hlavní kapitola s kopií sloupců, jinak se hodnoty převedou podle názvu
+        const index = target && typeof target.index === "number" ? target.index : -1;
+        if (index >= 0 && index <= destList.length) destList.splice(index, 0, f.chapter);
+        else destList.push(f.chapter);
+        // volitelné sloupce: z podkapitoly se stane hlavní kapitola s kopií sloupců; pod jinou hlavní kapitolou
+        // se stejnými sloupci se hodnoty převedou podle názvu, s jinými sloupci se vyprázdní
         const oldRoot = f.root;
         if (!destRoot && f.depth > 1) {
             f.chapter.columns = (oldRoot.columns || []).map(c => copyColumn(c, uid()));
             f.chapter.amountOrder = (oldRoot.amountOrder || AMOUNT_COLUMNS).slice();
             remapExtra(f.chapter, oldRoot.columns, f.chapter.columns);
         } else if (destRoot && destRoot !== oldRoot) {
-            remapExtra(f.chapter, oldRoot.columns, destRoot.columns);
+            if (sameColumns(oldRoot.columns, destRoot.columns)) remapExtra(f.chapter, oldRoot.columns, destRoot.columns);
+            else forEachItem(f.chapter, it => { it.extra = {}; });
             f.chapter.columns = [];
             f.chapter.amountOrder = amountOrderOf(budget);
         }
@@ -1364,7 +1393,7 @@
         columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder, amountOrderOf,
         addYear, deleteYear, renameYear, copyBudgetStructure, addBudget, moveBudget, renameBudget, duplicateBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
-        shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets, sameColumns, moveItemLostColumns,
+        shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets, sameColumns, moveItemLostColumns, moveChapterLostColumns,
         historyColumn, historyVisible, historyFormField,
         THEME_VALUES, APP_SETTINGS_DEFAULTS, normalizeAppSettings, appTitle, ratioLevel,
         PREF_HIDDEN_KEYS, PREFS_DEFAULTS, normalizePrefs, startTarget, defaultCollapsed, setChapterCollapsed,

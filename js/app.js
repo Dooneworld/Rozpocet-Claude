@@ -671,10 +671,12 @@
         const cols = tableColumns(info.root, rights);
         const hid = viewHidden(rights);
         const menu = canEdit() && (rights.structure || rights.columns || canManageBudget());
+        const move = canEdit() && rights.structure && info.depth > 1; // hlavní kapitoly tažením nepřesouváme
         return `
         <article class="chapter depth-${Math.min(info.depth, 4)}" style="--lvl:${info.depth - 1};${info.depth === 1 ? xcolsStyle(ch) : ""}" data-chapter="${esc(ch.id)}">
             ${info.depth === 1 ? renderColumnHead(ch, info.kind) : ""}
-            <div class="row chapter-row${collapsed ? " collapsed" : ""}">
+            <div class="row chapter-row${collapsed ? " collapsed" : ""}${move ? " can-move" : ""}">
+                ${move ? `<span class="grip" data-grip-chapter="${esc(ch.id)}" title="Přetažením přesunete podkapitolu; puštěním na jinou podkapitolu ji do ní vnoříte" aria-hidden="true"></span>` : ""}
                 <button type="button" class="toggle" data-action="toggle" data-id="${esc(ch.id)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Rozbalit" : "Sbalit"} kapitolu">${collapsed ? "▸" : "▾"}</button>
                 <span class="c-num">${esc(info.number)}</span>
                 <span class="c-name">
@@ -2570,29 +2572,41 @@
 
     function confirmColumnLoss(b, itemId, chapterId, lost) {
         const f = M.findItem(b, itemId);
+        return confirmLoss(b, f.chapterInfo.root.id, chapterId, lost,
+            `položku <b>${esc(f.item.name || "")}</b>`, "Položka dostane");
+    }
+
+    /**
+     * Upozornění před přesunem do hlavní kapitoly s jinými sloupci: hodnoty ve sloupcích lost se ztratí.
+     * fromRootId = hlavní kapitola, odkud se přesouvá; what = co se přesouvá (HTML); who = kdo dostane prázdné sloupce.
+     */
+    function confirmLoss(b, fromRootId, chapterId, lost, what, who) {
         const t = M.findChapter(b, chapterId);
-        const hidden = store.chapterRights(b, f.chapterInfo.root.id).hidden;
+        const hidden = store.chapterRights(b, fromRootId).hidden;
         const shown = lost.filter(c => !hidden.has(c.id)).map(c => "<b>" + esc(c.name) + "</b>");
         const fields = shown.length
             ? shown.join(", ") + (shown.length < lost.length ? " a ve skrytých polích" : "")
             : "skrytých sloupců";
         const target = "<b>" + esc(t.number + " " + (t.chapter.name || "(bez názvu)")) + "</b>";
         const intro = (t.root.columns || []).length
-            ? `Cílová kapitola ${target} má jiné volitelné sloupce než kapitola, ze které položku <b>${esc(f.item.name || "")}</b> přesouváte.`
+            ? `Cílová kapitola ${target} má jiné volitelné sloupce než kapitola, ze které ${what} přesouváte.`
             : `Cílová kapitola ${target} nemá žádné volitelné sloupce.`;
         return openDialog({
             title: "Přesunout do kapitoly s jinými sloupci?",
             body: `<p>${intro}</p>
-                   <p>Data v polích ${fields} <b>nebudou zachována</b>. Položka dostane sloupce cílové kapitoly s prázdnými hodnotami.</p>`,
+                   <p>Data v polích ${fields} <b>nebudou zachována</b>. ${who} sloupce cílové kapitoly s prázdnými hodnotami.</p>`,
             actions: [{ label: "Nepřesouvat", value: "cancel" }, { label: "Přesto přesunout", value: "ok", cls: "btn-danger" }]
         }).then(v => v === "ok");
     }
 
-    // přesun položek tažením za úchyt ⠿ (myš, dotyk i pero přes Pointer Events)
-    let itemDrag = null;
+    // přesun položek a podkapitol tažením za úchyt ⠿ (myš, dotyk i pero přes Pointer Events)
+    let itemDrag = null; // { type: "item" | "chapter", id, … }
+    const DROP_CLASSES = ["drop-before", "drop-after", "drop-into", "drop-denied", "drop-below"];
+    const DROP_SELECTOR = DROP_CLASSES.map(c => ".tree ." + c).join(", ");
 
-    /** Kam by položka spadla v bodě x, y: { chapterId, index, el, cls } nebo null (nelze). */
+    /** Kam by položka (nebo podkapitola) spadla v bodě x, y: { chapterId, index, el, cls } nebo null (nelze). */
     function itemDropAt(x, y) {
+        if (itemDrag && itemDrag.type === "chapter") return chapterDropAt(x, y);
         const b = currentBudget();
         const hit = document.elementFromPoint(x, y);
         if (!b || !hit || !itemDrag) return null;
@@ -2620,16 +2634,48 @@
         return { chapterId, index, el: row, cls };
     }
 
-    function markItemDrop(t) {
-        document.querySelectorAll(".tree .drop-before, .tree .drop-after, .tree .drop-into, .tree .drop-denied").forEach(el => {
-            if (!t || el !== t.el) el.classList.remove("drop-before", "drop-after", "drop-into", "drop-denied");
-        });
-        if (t) {
-            ["drop-before", "drop-after", "drop-into", "drop-denied"].forEach(c => t.el.classList.toggle(c, c === t.cls));
+    /**
+     * Kam by podkapitola spadla: horní část záhlaví podkapitoly = před ni, dolní část = za ni (za celý její obsah),
+     * prostředek záhlaví (a záhlaví hlavní kapitoly) = vnořit do ní jako poslední podkapitolu (o úroveň níž),
+     * řádek „+ Položka / + Podkapitola“ = na konec podkapitol té kapitoly.
+     * Vrací { parentId, index, el, cls } nebo null (na sebe ani do vlastního podstromu nelze).
+     */
+    function chapterDropAt(x, y) {
+        const b = currentBudget();
+        const hit = document.elementFromPoint(x, y);
+        if (!b || !hit || !itemDrag) return null;
+        const row = hit.closest(".chapter-row, .add-row");
+        if (!row || !row.closest(".tree")) return null;
+        const art = row.closest("[data-chapter]");
+        const t = art && M.findChapter(b, art.getAttribute("data-chapter"));
+        const src = M.findChapter(b, itemDrag.id);
+        if (!t || !src || M.isInSubtree(src.chapter, t.chapter.id)) return null;
+        let parentId, index, el = row, cls;
+        const r = row.getBoundingClientRect();
+        const rel = (y - r.top) / (r.height || 1);
+        if (row.classList.contains("add-row")) {
+            parentId = t.chapter.id; index = t.chapter.children.length; cls = "drop-before";
+        } else if (t.depth > 1 && rel < 0.3) {
+            parentId = t.parent.id; index = t.index; cls = "drop-before";
+        } else if (t.depth > 1 && rel > 0.7) {
+            parentId = t.parent.id; index = t.index + 1; el = art; cls = "drop-below";
+        } else {
+            parentId = t.chapter.id; index = t.chapter.children.length; cls = "drop-into";
         }
+        if (!canEdit() || !rightsFor(parentId).structure) return { el: row, cls: "drop-denied", denied: true };
+        return { parentId, index, el, cls };
+    }
+
+    function markItemDrop(t) {
+        document.querySelectorAll(DROP_SELECTOR).forEach(el => {
+            if (!t || el !== t.el) el.classList.remove(...DROP_CLASSES);
+        });
+        if (t) DROP_CLASSES.forEach(c => t.el.classList.toggle(c, c === t.cls));
         markNoDropChapters();
-        // řádek přetahované položky (po překreslení při změně od jiného uživatele se značka obnoví)
-        const src = document.querySelector(`.item-row[data-item="${CSS.escape(itemDrag.id)}"]`);
+        // přetahovaný řádek (po překreslení při změně od jiného uživatele se značka obnoví)
+        const src = itemDrag.type === "chapter"
+            ? document.querySelector(`.tree .chapter[data-chapter="${CSS.escape(itemDrag.id)}"]`)
+            : document.querySelector(`.item-row[data-item="${CSS.escape(itemDrag.id)}"]`);
         if (src && !src.classList.contains("dragging")) src.classList.add("dragging");
     }
 
@@ -2654,9 +2700,21 @@
         cancelAnimationFrame(d.raf);
         if (d.ghost) d.ghost.remove();
         document.body.classList.remove("item-dragging");
-        document.querySelectorAll(".tree .drop-before, .tree .drop-after, .tree .drop-into, .tree .drop-denied, .tree .dragging, .tree .no-drop")
-            .forEach(el => el.classList.remove("drop-before", "drop-after", "drop-into", "drop-denied", "dragging", "no-drop"));
+        document.querySelectorAll(DROP_SELECTOR + ", .tree .dragging, .tree .no-drop")
+            .forEach(el => el.classList.remove(...DROP_CLASSES, "dragging", "no-drop"));
         if (!t) return;
+        if (d.type === "chapter") {
+            if (t.denied) { toast("Do této kapitoly nemáte oprávnění přesouvat podkapitoly."); return; }
+            const fc = M.findChapter(currentBudget(), d.id);
+            if (!fc) return;
+            let index = t.index;
+            if (fc.parent && fc.parent.id === t.parentId) {
+                if (fc.index < index) index--; // kapitola se nejdřív vyjme
+                if (index === fc.index) return;
+            }
+            moveChapterTo(d.id, { parentId: t.parentId, index });
+            return;
+        }
         if (t.denied) { toast("Do této kapitoly nemáte oprávnění přesouvat položky."); return; }
         const f = M.findItem(currentBudget(), d.id);
         if (!f) return;
@@ -2685,11 +2743,13 @@
 
     function setupItemDrag() {
         document.addEventListener("pointerdown", e => {
-            const grip = e.target.closest && e.target.closest("[data-grip]");
+            const grip = e.target.closest && e.target.closest("[data-grip], [data-grip-chapter]");
             if (!grip || itemDrag || (e.pointerType === "mouse" && e.button !== 0)) return;
             e.preventDefault(); // bez výběru textu a bez posouvání stránky
+            const chapter = grip.hasAttribute("data-grip-chapter");
             itemDrag = {
-                id: grip.getAttribute("data-grip"), pointerId: e.pointerId, touch: e.pointerType !== "mouse",
+                type: chapter ? "chapter" : "item",
+                id: grip.getAttribute(chapter ? "data-grip-chapter" : "data-grip"), pointerId: e.pointerId, touch: e.pointerType !== "mouse",
                 x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, started: false, ghost: null, raf: 0
             };
             try { grip.setPointerCapture(e.pointerId); } catch (_) { /* bez zachycení to funguje také */ }
@@ -2701,12 +2761,15 @@
             d.y = e.clientY;
             if (!d.started) {
                 if (Math.hypot(d.x - d.x0, d.y - d.y0) < 6) return;
-                const f = M.findItem(currentBudget(), d.id);
+                const b = currentBudget();
+                const f = d.type === "chapter" ? M.findChapter(b, d.id) : M.findItem(b, d.id);
                 if (!f) { endItemDrag(false); return; }
                 d.started = true;
                 const g = document.createElement("div");
                 g.className = "drag-ghost";
-                g.textContent = M.itemNumber(f.chapterInfo, f.chapter, f.index) + "  " + (f.item.name || "(bez názvu)");
+                g.textContent = d.type === "chapter"
+                    ? f.number + "  " + (f.chapter.name || "(bez názvu)")
+                    : M.itemNumber(f.chapterInfo, f.chapter, f.index) + "  " + (f.item.name || "(bez názvu)");
                 document.body.appendChild(g);
                 d.ghost = g;
                 document.body.classList.add("item-dragging");
@@ -2720,8 +2783,9 @@
         document.addEventListener("pointercancel", e => { if (itemDrag && e.pointerId === itemDrag.pointerId) endItemDrag(false); });
         document.addEventListener("keydown", e => { if (e.key === "Escape" && itemDrag) { e.preventDefault(); endItemDrag(false); } });
         // úchyt nesmí spustit nativní tažení ani kontextovou nabídku při podržení prstu
-        document.addEventListener("dragstart", e => { if (e.target.closest && e.target.closest("[data-grip]")) e.preventDefault(); });
-        document.addEventListener("contextmenu", e => { if (itemDrag || (e.target.closest && e.target.closest("[data-grip]"))) e.preventDefault(); });
+        const onGrip = e => e.target.closest && e.target.closest("[data-grip], [data-grip-chapter]");
+        document.addEventListener("dragstart", e => { if (onGrip(e)) e.preventDefault(); });
+        document.addEventListener("contextmenu", e => { if (itemDrag || onGrip(e)) e.preventDefault(); });
     }
 
     // ------------------------------------------------------------ akce: kapitoly
@@ -2987,15 +3051,32 @@
             const indent = t.depth ? "  ".repeat(t.depth) : "";
             return `<option value="${i}"${current ? " selected" : ""}>${indent}${esc(t.parentId ? "do " + t.label : t.label)}</option>`;
         }).join("");
+        let pending = null; // přesun, který čeká na potvrzení ztráty hodnot sloupců
         openDialog({
             title: "Přesunout kapitolu " + f.number,
             body: `<label class="field"><span>Kam (kapitola se přesune na konec cíle i s podkapitolami a položkami)</span><select name="target">${opts}</select></label>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Přesunout", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const t = targets[Number(formValues(form).target)];
-                await run("Kapitola přesunuta", () => store.moveChapter(currentBudget(), chapterId, { parentId: t.parentId, kind: t.kind }));
+                const target = { parentId: t.parentId, kind: t.kind };
+                if (M.moveChapterLostColumns(currentBudget(), chapterId, target).length) { pending = target; return; }
+                await run("Kapitola přesunuta", () => store.moveChapter(currentBudget(), chapterId, target));
             }
-        });
+        }).then(() => { if (pending) moveChapterTo(chapterId, pending); });
+    }
+
+    /**
+     * Přesune kapitolu i s obsahem. target = { parentId, kind?, index? } (index = pořadí mezi podkapitolami cíle).
+     * Má-li cílová hlavní kapitola jiné volitelné sloupce a položky kapitoly v nich vyplněné hodnoty, nejdřív se zeptá.
+     */
+    async function moveChapterTo(chapterId, target) {
+        const b = currentBudget();
+        const f = b && M.findChapter(b, chapterId);
+        if (!f || (target.parentId && !M.findChapter(b, target.parentId))) return;
+        const lost = M.moveChapterLostColumns(b, chapterId, target);
+        if (lost.length && !(await confirmLoss(b, f.root.id, target.parentId, lost,
+            `kapitolu <b>${esc(f.number + " " + (f.chapter.name || ""))}</b>`, "Položky kapitoly dostanou"))) return;
+        await runSafe("Kapitola přesunuta", () => store.moveChapter(currentBudget(), chapterId, target));
     }
 
     // ------------------------------------------------------------ akce: roky a rozpočty
