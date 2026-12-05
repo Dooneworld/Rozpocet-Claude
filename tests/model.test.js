@@ -535,3 +535,32 @@ test("barva ukazatele čerpání podle hranice", () => {
     assert.equal(M.ratioLevel(0, 0, 90), "");
     assert.equal(M.ratioLevel(990, 1000, 100), "", "hranice 100 % = bez oranžové");
 });
+
+test("osobní nastavení: normalizace, start, výchozí sbalení", () => {
+    assert.deepEqual(M.normalizePrefs(null), JSON.parse(JSON.stringify(M.PREFS_DEFAULTS)));
+    const p = M.normalizePrefs({
+        start: "fixed", startYear: "current", startBudget: "SVAZ", lastYear: 2026, lastBudget: "repre",
+        expand: "main", density: "compact", collapsed: { b1: ["c1", 5] }, hidden: { SVAZ: ["spent", "col:Faktura", "zlo"], REPRE: [] }
+    });
+    assert.equal(p.start, "fixed");
+    assert.equal(p.startYear, "current");
+    assert.equal(p.lastBudget, null, "kód rozpočtu jen velkými písmeny");
+    assert.deepEqual(p.collapsed, { b1: ["c1"] });
+    assert.deepEqual(p.hidden, { SVAZ: ["spent", "col:Faktura"] });
+    assert.equal(p.density, "compact");
+    assert.deepEqual(M.startTarget(p, 2027), { year: 2027, budget: "SVAZ" });
+    assert.deepEqual(M.startTarget({ lastYear: 2025, lastBudget: "MLADEZ" }, 2027), { year: 2025, budget: "MLADEZ" });
+    assert.deepEqual(M.startTarget({ start: "fixed" }, 2027), { year: null, budget: null }, "pevný bez volby = poslední");
+
+    const { b, c1, c2 } = fixture();
+    const sub = M.addChapter(b, "expense", c1.id, { name: "Podkapitola" });
+    assert.deepEqual(M.defaultCollapsed(b, "all"), []);
+    const main = M.defaultCollapsed(b, "main");
+    assert.ok(main.includes(c1.id) && main.includes(c2.id) && !main.includes(sub.id), "jen hlavní kapitoly");
+    const prefs = M.normalizePrefs({ expand: "main" });
+    M.setChapterCollapsed(prefs, b, c1.id, false);
+    assert.ok(!prefs.collapsed[b.id].includes(c1.id) && prefs.collapsed[b.id].includes(c2.id), "první změna vychází z výchozího");
+    for (let i = 0; i < 70; i++) M.setChapterCollapsed(prefs, { id: "x" + i, expense: [], income: [] }, "c", true);
+    assert.equal(Object.keys(prefs.collapsed).length, 60, "pamatuje si jen posledních 60 rozpočtů");
+    assert.ok(!(b.id in prefs.collapsed), "nejstarší zapomenut");
+});

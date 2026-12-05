@@ -404,6 +404,20 @@ body.no-root-edit .kind-head .btn { display: none; }
 .radio:first-of-type { border-top: 0; }
 .radio input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--primary); flex: none; }
 .radio small { display: block; color: var(--muted); font-size: 13px; }
+.settings-card fieldset.settings-group + fieldset.settings-group { margin-top: 8px; }
+.pref-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
+.pref-indent { padding-left: 32px; }
+.pref-line select.acc { max-width: 100%; }
+.pref-chips { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 4px 0 8px; }
+.pref-chips .chip-check { font-size: 15px; min-height: 32px; cursor: pointer; white-space: normal; }
+
+/* Osobní nastavení → Hustota tabulky: kompaktní */
+[data-density="compact"] .row { padding-top: 2px; padding-bottom: 2px; min-height: 34px; }
+[data-density="compact"] .add-row { min-height: 40px; }
+[data-density="compact"] .toggle { height: 28px; }
+[data-density="compact"] .tree { gap: 6px; }
+[data-density="compact"] .chapter > .col-head { padding-top: 6px; }
+[data-density="compact"] .icon-btn.more { min-height: 30px; }
 .tab-admin { margin-left: auto; }
 .tab-settings { margin-left: auto; }
 .tab-admin + .tab-settings { margin-left: 0; }
