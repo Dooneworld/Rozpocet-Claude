@@ -213,7 +213,7 @@
     function renderYears() {
         const btn = $("yearBtn");
         $("yearLabel").textContent = currentYear() ? String(ui.year) : (store.isAdmin() ? "Rok" : "");
-        $("yearLock").hidden = !yearLocked();
+        $("yearLock").toggleAttribute("hidden", !yearLocked()); // SVG nemá vlastnost hidden
         btn.setAttribute("aria-label", currentYear() ? "Rok " + ui.year + (yearLocked() ? " (uzavřený, jen ke čtení)" : "") : "Rok");
         btn.title = yearLocked() ? "Rok je uzavřený – jen ke čtení" : "";
         btn.hidden = !state().years.length && !store.isAdmin();
@@ -1245,6 +1245,7 @@
         logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
         history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
         lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+        more: '<path d="m14 7-5 5 5 5"/>',
         unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/>'
     };
     let closeMenu = null; // zavře právě otevřenou plovoucí nabídku
@@ -1262,13 +1263,20 @@
         if (opts.label) menu.setAttribute("aria-label", opts.label);
         const itemHtml = en => `<button type="button" role="menuitem" class="ctx-item${en.danger ? " danger" : ""}${en.current ? " current" : ""}${en.muted ? " muted" : ""}" data-menu-value="${esc(en.value)}"${en.disabled ? " disabled" : ""}${en.current ? ` aria-current="true"` : ""}>`
             + (en.icon !== false ? `<svg class="ctx-icon" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[en.icon] || ""}</svg>` : "") + `<span>${esc(en.label)}</span></button>`;
-        // en.actions = ikonová tlačítka na konci řádku: [{ value, icon, label, disabled }]; disabled = jen značka (např. zámek)
-        const actHtml = a => a.disabled
-            ? `<span class="ctx-act ctx-mark" title="${esc(a.label)}" role="img" aria-label="${esc(a.label)}"><svg class="ctx-icon" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[a.icon] || ""}</svg></span>`
-            : `<button type="button" role="menuitem" class="ctx-item ctx-act" data-menu-value="${esc(a.value)}" title="${esc(a.label)}" aria-label="${esc(a.label)}">`
-            + `<svg class="ctx-icon" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[a.icon] || ""}</svg></button>`;
+        // en.actions = ikonová tlačítka řádku: [{ value, icon, label, disabled }]; disabled = jen značka (např. zámek).
+        // Tlačítka jsou schovaná v liště, kterou šipka na konci řádku vysune doleva (myší najetím, dotykem klepnutím).
+        const svg = name => `<svg class="ctx-icon" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[name] || ""}</svg>`;
+        const markHtml = a => `<span class="ctx-act ctx-mark" title="${esc(a.label)}" role="img" aria-label="${esc(a.label)}">${svg(a.icon)}</span>`;
+        const actHtml = a => `<button type="button" role="menuitem" class="ctx-item ctx-act" data-menu-value="${esc(a.value)}" title="${esc(a.label)}" aria-label="${esc(a.label)}" tabindex="-1">${svg(a.icon)}</button>`;
+        const rowHtml = en => {
+            const acts = en.actions.filter(a => !a.disabled);
+            if (!acts.length) return `<div class="ctx-row">${itemHtml(en)}${en.actions.map(markHtml).join("")}</div>`;
+            return `<div class="ctx-row ctx-slide">${itemHtml(en)}`
+                + `<button type="button" role="menuitem" class="ctx-item ctx-more" aria-haspopup="true" aria-expanded="false" title="Akce: ${esc(en.label)}" aria-label="Akce: ${esc(en.label)}">${svg("more")}</button>`
+                + `<div class="ctx-tray" role="group" aria-label="Akce: ${esc(en.label)}">${acts.map(actHtml).join("")}</div></div>`;
+        };
         menu.innerHTML = entries.map(en => en.sep ? `<div class="ctx-sep" role="separator"></div>`
-            : en.actions && en.actions.length ? `<div class="ctx-row">${itemHtml(en)}${en.actions.map(actHtml).join("")}</div>`
+            : en.actions && en.actions.length ? rowHtml(en)
             : itemHtml(en)).join("");
         document.body.appendChild(menu);
 
@@ -1282,7 +1290,26 @@
         menu.style.top = Math.max(m, y) + "px";
         menu.style.transformOrigin = (x < opts.x ? "right " : "left ") + (y < opts.y ? "bottom" : "top");
 
-        const items = () => Array.from(menu.querySelectorAll(".ctx-item:not(:disabled)"));
+        // tlačítka v zasunuté liště se při ovládání šipkami přeskakují
+        const items = () => Array.from(menu.querySelectorAll(".ctx-item:not(:disabled)"))
+            .filter(b => !b.closest(".ctx-tray") || b.closest(".ctx-row.open"));
+        const setOpen = (row, open, focus) => {
+            menu.querySelectorAll(".ctx-row.open").forEach(r => { if (r !== row || !open) {
+                r.classList.remove("open");
+                r.querySelector(".ctx-more").setAttribute("aria-expanded", "false");
+                r.querySelectorAll(".ctx-tray .ctx-item").forEach(b => b.setAttribute("tabindex", "-1"));
+            } });
+            if (!row || !open) return;
+            row.classList.add("open");
+            row.querySelector(".ctx-more").setAttribute("aria-expanded", "true");
+            row.querySelectorAll(".ctx-tray .ctx-item").forEach(b => b.removeAttribute("tabindex"));
+            if (focus) row.querySelector(".ctx-tray .ctx-item").focus({ preventScroll: true });
+        };
+        // myš: najetí na šipku lištu vysune, odjetí z řádku ji zase zasune
+        menu.querySelectorAll(".ctx-slide").forEach(row => {
+            row.querySelector(".ctx-more").addEventListener("pointerenter", e => { if (e.pointerType === "mouse") setOpen(row, true); });
+            row.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") setOpen(row, false); });
+        });
         // jedno zvýraznění pro myš i klávesnici: položka pod kurzorem dostane i fokus
         const activate = btn => {
             menu.querySelectorAll(".ctx-item.active").forEach(x => { if (x !== btn) x.classList.remove("active"); });
@@ -1298,7 +1325,11 @@
             const onDown = e => { if (!menu.contains(e.target)) done(null); };
             const onKey = e => {
                 const list = items(), i = list.indexOf(document.activeElement);
-                if (e.key === "Escape") { e.preventDefault(); done(null, true); }
+                const row = document.activeElement && document.activeElement.closest(".ctx-slide");
+                if (e.key === "Escape" && row && row.classList.contains("open")) { e.preventDefault(); setOpen(row, false); row.querySelector(".ctx-more").focus(); }
+                else if (e.key === "ArrowLeft" && row && !row.classList.contains("open")) { e.preventDefault(); setOpen(row, true, true); }
+                else if (e.key === "ArrowRight" && row && row.classList.contains("open")) { e.preventDefault(); setOpen(row, false); row.querySelector(".ctx-more").focus(); }
+                else if (e.key === "Escape") { e.preventDefault(); done(null, true); }
                 else if (e.key === "ArrowDown") { e.preventDefault(); (list[i + 1] || list[0]).focus(); }
                 else if (e.key === "ArrowUp") { e.preventDefault(); (list[i - 1] || list[list.length - 1]).focus(); }
                 else if (e.key === "Home") { e.preventDefault(); list[0].focus(); }
@@ -1322,6 +1353,11 @@
             closeMenu = done;
             menu.addEventListener("click", e => {
                 const btn = e.target.closest(".ctx-item");
+                if (btn && btn.classList.contains("ctx-more")) { // šipka: vysunout lištu (dotyk, klávesnice)
+                    const row = btn.closest(".ctx-row");
+                    setOpen(row, e.detail === 0 || !row.classList.contains("open"), e.detail === 0);
+                    return;
+                }
                 if (btn && !btn.disabled) done(btn.getAttribute("data-menu-value"));
             });
             menu.addEventListener("contextmenu", e => e.preventDefault());

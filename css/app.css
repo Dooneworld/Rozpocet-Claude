@@ -622,6 +622,19 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 .ctx-row > .ctx-item:first-child { flex: 1; min-width: 0; }
 .ctx-item.ctx-act { flex: 0 0 auto; width: auto; justify-content: center; padding: 6px 8px; }
 .ctx-item.ctx-act .ctx-icon { opacity: .9; }
+/* výsuvná lišta akcí: šipka na konci řádku ji vysune doleva přes pravou část řádku (rok zůstane vidět) */
+.ctx-row.ctx-slide { position: relative; overflow: hidden; border-radius: 8px; }
+.ctx-item.ctx-more { flex: 0 0 auto; width: auto; justify-content: center; padding: 6px 6px; }
+.ctx-item.ctx-more .ctx-icon { opacity: .45; transition: opacity .12s, transform .18s; }
+.ctx-item.ctx-more.active .ctx-icon, .ctx-item.ctx-more:hover .ctx-icon { opacity: 1; }
+.ctx-tray {
+    position: absolute; top: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 2px; padding: 0 2px 0 6px;
+    background: var(--surface); border-radius: 8px 0 0 8px; box-shadow: -6px 0 10px -6px rgba(0, 0, 0, .35);
+    transform: translateX(105%); visibility: hidden; transition: transform .18s ease-out, visibility 0s linear .18s;
+}
+.ctx-row.open .ctx-tray { transform: none; visibility: visible; transition: transform .18s ease-out, visibility 0s; }
+.ctx-row.open .ctx-more .ctx-icon { transform: rotate(180deg); }
+.year-menu .ctx-tray { background: var(--primary); background-image: linear-gradient(rgba(255, 255, 255, .12), rgba(255, 255, 255, .12)); }
 /* ve výběru roku jsou ikony lehce zašedlé, po najetí zbělají */
 .year-menu .ctx-item.ctx-act .ctx-icon { opacity: .45; transition: opacity .12s; }
 .year-menu .ctx-item.ctx-act.active .ctx-icon, .year-menu .ctx-item.ctx-act:hover .ctx-icon, .year-menu .ctx-item.ctx-act:focus-visible .ctx-icon { opacity: 1; }
@@ -636,8 +649,8 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 .ctx-menu.year-menu { min-width: 180px; background: var(--primary); color: var(--primary-text); border-color: rgba(255, 255, 255, .25); }
 .year-menu .ctx-sep { background: rgba(255, 255, 255, .25); }
 .year-menu .ctx-item.active, .year-menu .ctx-item:hover:not(:disabled), .year-menu .ctx-item:focus-visible { background: rgba(255, 255, 255, .18); color: inherit; }
-@media (pointer: coarse) { .ctx-item { min-height: 40px; font-size: 15px; } .ctx-item.ctx-act { padding: 8px 11px; } }
-@media (prefers-reduced-motion: reduce) { .ctx-menu { animation: none; } }
+@media (pointer: coarse) { .ctx-item { min-height: 40px; font-size: 15px; } .ctx-item.ctx-act { padding: 8px 11px; } .ctx-menu.year-menu { min-width: 220px; } }
+@media (prefers-reduced-motion: reduce) { .ctx-menu { animation: none; } .ctx-tray, .ctx-row.open .ctx-tray, .ctx-more .ctx-icon { transition: none; } }
 
 /* ---------------------------------------------------------------- tisk celého roku */
 
