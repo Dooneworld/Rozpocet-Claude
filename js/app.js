@@ -206,11 +206,36 @@
     }
 
     function renderYears() {
-        const sel = $("yearSelect");
-        sel.innerHTML = state().years.map(y => `<option value="${y.year}"${y.year === ui.year ? " selected" : ""}>${y.year}</option>`).join("")
-            + (store.isAdmin() ? `<option value="__new">+ Nový rok…</option>` : "")
-            + (store.isAdmin() && currentYear() ? `<option value="__rename">Přejmenovat rok ${esc(ui.year)}…</option><option value="__delete">Smazat rok ${esc(ui.year)}…</option>` : "");
-        sel.hidden = !state().years.length && !store.isAdmin();
+        const btn = $("yearBtn");
+        $("yearLabel").textContent = currentYear() ? String(ui.year) : (store.isAdmin() ? "Rok" : "");
+        btn.setAttribute("aria-label", currentYear() ? "Rok " + ui.year : "Rok");
+        btn.hidden = !state().years.length && !store.isAdmin();
+    }
+
+    /** Nabídka výběru roku; administrátor má u každého roku tužku (přejmenovat) a koš (smazat). */
+    async function yearMenu() {
+        const btn = $("yearBtn");
+        const admin = store.isAdmin();
+        const entries = state().years.map(y => ({
+            label: String(y.year), value: "y:" + y.year, icon: false, current: y.year === ui.year,
+            actions: admin ? [
+                { value: "r:" + y.year, icon: "edit", label: "Přejmenovat rok " + y.year },
+                { value: "d:" + y.year, icon: "trash", label: "Smazat rok " + y.year }
+            ] : []
+        }));
+        if (admin) {
+            if (entries.length) entries.push({ sep: true });
+            entries.push({ label: "Nový rok…", value: "new", icon: "plus" });
+        }
+        if (!entries.length) return;
+        const r = btn.getBoundingClientRect();
+        const choice = await popupMenu(entries, { x: r.left, y: r.bottom + 4, label: "Rok", returnFocus: btn, className: "year-menu" });
+        if (!choice) return;
+        if (choice === "new") { addYearDialog(); return; }
+        const year = Number(choice.slice(2));
+        if (choice[0] === "y") { if (year !== ui.year || ui.view !== "budget") selectYear(year); }
+        else if (choice[0] === "r") renameYearDialog(year);
+        else if (choice[0] === "d") deleteYearDialog(year);
     }
 
     function renderTabs() {
@@ -1193,6 +1218,7 @@
         upload: '<path d="M12 21V9m-5 5 5-5 5 5"/><path d="M4 3h16"/>',
         refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>',
         trash: '<path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14"/>',
+        plus: '<path d="M12 5v14M5 12h14"/>',
         settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
         logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
         history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'
@@ -1207,12 +1233,17 @@
         if (closeMenu) closeMenu(null);
         opts = opts || {};
         const menu = document.createElement("div");
-        menu.className = "ctx-menu";
+        menu.className = "ctx-menu" + (opts.className ? " " + opts.className : "");
         menu.setAttribute("role", "menu");
         if (opts.label) menu.setAttribute("aria-label", opts.label);
-        menu.innerHTML = entries.map(en => en.sep ? `<div class="ctx-sep" role="separator"></div>` :
-            `<button type="button" role="menuitem" class="ctx-item${en.danger ? " danger" : ""}" data-menu-value="${esc(en.value)}"${en.disabled ? " disabled" : ""}>`
-            + `<svg class="ctx-icon" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[en.icon] || ""}</svg><span>${esc(en.label)}</span></button>`).join("");
+        const itemHtml = en => `<button type="button" role="menuitem" class="ctx-item${en.danger ? " danger" : ""}${en.current ? " current" : ""}" data-menu-value="${esc(en.value)}"${en.disabled ? " disabled" : ""}${en.current ? ` aria-current="true"` : ""}>`
+            + (en.icon !== false ? `<svg class="ctx-icon" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[en.icon] || ""}</svg>` : "") + `<span>${esc(en.label)}</span></button>`;
+        // en.actions = ikonová tlačítka na konci řádku: [{ value, icon, label }]
+        const actHtml = a => `<button type="button" role="menuitem" class="ctx-item ctx-act" data-menu-value="${esc(a.value)}" title="${esc(a.label)}" aria-label="${esc(a.label)}">`
+            + `<svg class="ctx-icon" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[a.icon] || ""}</svg></button>`;
+        menu.innerHTML = entries.map(en => en.sep ? `<div class="ctx-sep" role="separator"></div>`
+            : en.actions && en.actions.length ? `<div class="ctx-row">${itemHtml(en)}${en.actions.map(actHtml).join("")}</div>`
+            : itemHtml(en)).join("");
         document.body.appendChild(menu);
 
         // umístění: u kurzoru, ale vždy celé na obrazovce (případně překlopit nahoru/doleva)
@@ -2381,8 +2412,8 @@
         }).then(() => renderYears());
     }
 
-    function renameYearDialog() {
-        const year = ui.year;
+    function renameYearDialog(year) {
+        year = Number(year === undefined ? ui.year : year);
         if (!M.getYear(state(), year)) return;
         openDialog({
             title: "Přejmenovat rok " + year,
@@ -2397,14 +2428,14 @@
                 if (M.getYear(state(), next)) throw new Error("Rok " + next + " už existuje.");
                 await run("Rok " + year + " přejmenován na " + next, async () => {
                     await store.renameYear(year, next);
-                    ui.year = next;
+                    if (ui.year === year) ui.year = next;
                 });
             }
         }).then(() => renderYears());
     }
 
-    function deleteYearDialog() {
-        const year = ui.year;
+    function deleteYearDialog(year) {
+        year = Number(year === undefined ? ui.year : year);
         const y = M.getYear(state(), year);
         if (!y) return;
         const count = y.budgets.length;
@@ -2422,10 +2453,12 @@
                 if (String(v.confirm || "").trim() !== String(year)) throw new Error("Rok nesouhlasí – nic nebylo smazáno.");
                 await run("Smazán rok " + year, async () => {
                     await store.deleteYear(year);
-                    ui.year = null;
-                    ui.budget = null;
-                    ensureSelection();
-                    if (ui.year !== null) await store.loadYear(ui.year);
+                    if (ui.year === year) {
+                        ui.year = null;
+                        ui.budget = null;
+                        ensureSelection();
+                        if (ui.year !== null) await store.loadYear(ui.year);
+                    }
                 });
             }
         }).then(() => renderYears());
@@ -2885,12 +2918,7 @@
         setupColumnDrag();
         setupItemDrag();
         $("authForm").addEventListener("submit", onLogin);
-        $("yearSelect").addEventListener("change", e => {
-            if (e.target.value === "__new") { renderYears(); addYearDialog(); return; }
-            if (e.target.value === "__rename") { renderYears(); renameYearDialog(); return; }
-            if (e.target.value === "__delete") { renderYears(); deleteYearDialog(); return; }
-            selectYear(e.target.value);
-        });
+        $("yearBtn").addEventListener("click", () => { if (!closeMenu) yearMenu(); });
         $("menuBtn").addEventListener("click", manageDialog);
         $("undoBtn").addEventListener("click", undo);
         $("expandAllBtn").addEventListener("click", () => setAllCollapsed(false));
