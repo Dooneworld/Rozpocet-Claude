@@ -14,6 +14,9 @@
     const UI_KEY = "rozpocet-csmp:ui:v1";
     const META_KEY = "rozpocet-csmp:meta:v1";
     const SETTINGS_KEY = "rozpocet-csmp:settings:v1";
+    const APPSET_KEY = "rozpocet-csmp:app-settings:v1"; // kopie nastavení aplikace (název, motiv) pro rychlé vykreslení
+    const ANNOUNCE_KEY = "rozpocet-csmp:announcement-hidden:v1"; // skryté oznámení (čas jeho poslední změny)
+    const ACTIVITY_KEY = "rozpocet-csmp:activity:v1"; // poslední aktivita uživatele (sdílená mezi okny)
     const THEMES = [
         { value: "system", label: "Podle systému", hint: "Řídí se nastavením telefonu nebo počítače." },
         { value: "light", label: "Světlý" },
@@ -30,7 +33,8 @@
     const remote = !!(config.supabaseUrl && config.supabaseAnonKey);
     let store;
     let ui = { year: null, budget: null, view: "budget", adminTab: "users", collapsed: {}, search: "" };
-    let settings = { theme: "system" };
+    let settings = { theme: null }; // null = výchozí motiv podle administrátora (Administrace → Nastavení)
+    let cachedAppSettings = M.normalizeAppSettings(readJsonSafe(APPSET_KEY));
     let meta = { lastExport: null, changesSinceExport: 0 };
     let editing = null; // { kind: "item"|"chapter", id, version } – otevřený formulář úprav
     let formGuard = null; // { key, initial, version, original, dirty } – rozepsaný formulář s konceptem
@@ -39,6 +43,10 @@
     const rightsSel = { role: null, budget: null }; // výběr v kartě Podrobná práva v kapitolách
 
     // ------------------------------------------------------------ úložiště nastavení
+
+    function readJsonSafe(key) {
+        try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; }
+    }
 
     function readJson(key) {
         try {
@@ -165,6 +173,7 @@
 
     function render() {
         if (store.warning !== undefined) showBanner(store.warning);
+        syncAppSettings();
         $("authView").hidden = true;
         $("app").hidden = false;
         renderYears();
@@ -280,7 +289,7 @@
     function ratioBar(spent, allocated, compact) {
         if (!allocated && !spent) return compact ? "" : `<div class="bar"><span style="width:0"></span></div>`;
         const ratio = allocated ? spent / allocated : 1.01;
-        const cls = ratio > 1 ? "over" : (Math.abs(ratio - 1) < 1e-9 ? "full" : "");
+        const cls = M.ratioLevel(spent, allocated, appSettings().warnPercent);
         const w = Math.min(100, Math.max(0, ratio * 100));
         return `<div class="bar ${cls}" title="${allocated ? Math.round(ratio * 100) + " %" : "bez rozpočtu"}"><span style="width:${w}%"></span></div>`;
     }
@@ -637,11 +646,13 @@
                     <legend>Režim zobrazení</legend>
                     ${THEMES.map(t => `
                     <label class="radio">
-                        <input type="radio" name="theme" value="${t.value}"${settings.theme === t.value ? " checked" : ""}>
+                        <input type="radio" name="theme" value="${t.value}"${effectiveTheme() === t.value ? " checked" : ""}>
                         <span><b>${esc(t.label)}</b>${t.hint ? `<small>${esc(t.hint)}</small>` : ""}</span>
                     </label>`).join("")}
                 </fieldset>
-                <p class="muted small">Vzhled se ukládá jen v tomto prohlížeči.</p>
+                <p class="muted small">Vzhled se ukládá jen v tomto prohlížeči.${settings.theme ? ""
+                    : " Zatím máte výchozí vzhled nastavený administrátorem."}${settings.theme && store.mode === "remote"
+                    ? ` <button type="button" class="link-btn" data-action="theme-default">Vrátit výchozí vzhled</button>` : ""}</p>
             </div>`;
     }
 
@@ -711,7 +722,8 @@
     const ADMIN_TABS = [
         { id: "users", label: "Uživatelé", icon: "users" },
         { id: "permissions", label: "Oprávnění", icon: "shield" },
-        { id: "roles", label: "Role", icon: "tag" }
+        { id: "roles", label: "Role", icon: "tag" },
+        { id: "app", label: "Nastavení", icon: "sliders" }
     ];
 
     const userLabel = u => u.display_name || u.email;
@@ -720,7 +732,8 @@
         if (!ADMIN_TABS.some(t => t.id === ui.adminTab)) ui.adminTab = ADMIN_TABS[0].id;
         const tabs = `<div class="admin-tabs" role="tablist" aria-label="Části administrace">${ADMIN_TABS.map(t =>
             `<button type="button" role="tab" class="admin-tab${t.id === ui.adminTab ? " active" : ""}" aria-selected="${t.id === ui.adminTab}" data-action="admin-tab" data-id="${t.id}">${lineIcon(t.icon)}<span>${esc(t.label)}</span></button>`).join("")}</div>`;
-        const body = ui.adminTab === "permissions" ? drawAdminPermissions() : ui.adminTab === "roles" ? drawAdminRoles() : drawAdminUsers();
+        const body = ui.adminTab === "permissions" ? drawAdminPermissions() : ui.adminTab === "roles" ? drawAdminRoles()
+            : ui.adminTab === "app" ? drawAdminApp() : drawAdminUsers();
         $("adminView").innerHTML = `
             <h2>Administrace</h2>
             ${tabs}
@@ -859,7 +872,7 @@
 
     /** Ukáže přihlašovací údaje k předání uživateli (s tlačítkem Kopírovat). */
     function showCredentials(title, email, password, warning) {
-        const text = `Rozpočet ČSMP: ${location.origin}${location.pathname}\nE-mail: ${email}\nDočasné heslo: ${password}\nPo prvním přihlášení si zvolíte vlastní heslo.`;
+        const text = `${M.appTitle(appSettings())}: ${location.origin}${location.pathname}\nE-mail: ${email}\nDočasné heslo: ${password}\nPo prvním přihlášení si zvolíte vlastní heslo.`;
         openDialog({
             title,
             body: (warning ? `<p class="form-error">${esc(warning)}</p>` : "")
@@ -1054,6 +1067,7 @@
 
     function onAdminSubmit(e) {
         if (e.target.id === "userAddForm") { e.preventDefault(); createUser(e.target); return; }
+        if (e.target.id === "appSettingsForm") { e.preventDefault(); saveAppSettingsForm(e.target); return; }
         if (e.target.id !== "roleAddForm") return;
         e.preventDefault();
         const name = $("newRoleName").value;
@@ -1069,10 +1083,196 @@
             adminChange("Role smazána", () => store.deleteRole(id));
         }
     }
+    /** Motiv uživatele; kdo si žádný nezvolil, má výchozí motiv z Administrace → Nastavení. */
+    function effectiveTheme() { return settings.theme || appSettings().defaultTheme || "system"; }
+
     function applyTheme() {
         const root = document.documentElement;
-        if (settings.theme === "light" || settings.theme === "dark") root.setAttribute("data-theme", settings.theme);
+        const theme = effectiveTheme();
+        if (theme === "light" || theme === "dark") root.setAttribute("data-theme", theme);
         else root.removeAttribute("data-theme");
+    }
+
+    // ------------------------------------------------------------ nastavení aplikace (platí pro všechny)
+
+    /** Aktuální nastavení aplikace: z databáze (migrace 021), jinak uložená kopie / výchozí hodnoty. */
+    function appSettings() { return store && store.settingsReady ? store.appSettings : cachedAppSettings; }
+
+    /** Uloží kopii nastavení, které je potřeba hned při načtení stránky (název, kontakt, motiv, hranice). */
+    function cacheAppSettings(partial) {
+        const next = M.normalizeAppSettings(Object.assign({}, cachedAppSettings, partial));
+        const keep = { orgName: next.orgName, adminContact: next.adminContact, defaultTheme: next.defaultTheme, warnPercent: next.warnPercent };
+        cachedAppSettings = M.normalizeAppSettings(keep);
+        if (JSON.stringify(readJsonSafe(APPSET_KEY)) !== JSON.stringify(keep)) writeJson(APPSET_KEY, keep);
+    }
+
+    /** Po načtení dat: projeví nastavení aplikace (název, motiv, oznámení). */
+    function syncAppSettings() {
+        if (store.settingsReady) cacheAppSettings(store.appSettings);
+        applyBranding(appSettings());
+        applyTheme();
+        renderAnnouncement();
+    }
+
+    function applyBranding(s) {
+        const title = M.appTitle(s);
+        document.title = title;
+        const org = s && s.orgName ? s.orgName : "";
+        $("brandTitle").innerHTML = "Rozpočet" + (org ? ` <span>${esc(org)}</span>` : "");
+        $("authTitle").textContent = title;
+    }
+
+    /** Kontakt jako odkaz: e-mail → mailto, telefon → tel, jinak text. */
+    function contactHtml(text) {
+        const t = String(text || "").trim();
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) return `<a href="mailto:${esc(t)}">${esc(t)}</a>`;
+        if (/^\+?[\d\s]{9,}$/.test(t)) return `<a href="tel:${esc(t.replace(/\s/g, ""))}">${esc(t)}</a>`;
+        return esc(t);
+    }
+
+    function renderLoginInfo(s) {
+        applyBranding(s);
+        $("authHelp").innerHTML = s && s.adminContact
+            ? `Zapomenuté heslo vám nastaví administrátor: ${contactHtml(s.adminContact)}`
+            : "Zapomenuté heslo vám nastaví administrátor.";
+    }
+
+    /** Oznámení pro všechny (Administrace → Nastavení); každý si ho může skrýt, nové oznámení se ukáže znovu. */
+    function renderAnnouncement() {
+        const el = $("announcement");
+        const s = appSettings();
+        const show = store.mode === "remote" && !!store.user && !!s.announcement && readJsonSafe(ANNOUNCE_KEY) !== (s.announcementAt || "");
+        el.hidden = !show;
+        el.innerHTML = show
+            ? `<div class="announce-text"><b>Oznámení:</b> ${esc(s.announcement)}</div>
+               <button type="button" class="icon-btn" data-action="hide-announcement" aria-label="Skrýt oznámení" title="Skrýt oznámení">✕</button>`
+            : "";
+    }
+
+    // odhlášení po nečinnosti (jen s databází; aktivita v kterémkoli okně aplikace se počítá)
+    let idleArmed = false;
+    let lastActivity = 0;
+    let lastActivityWrite = 0;
+
+    function noteActivity(arm) {
+        const now = Date.now();
+        lastActivity = now;
+        if (arm) idleArmed = true;
+        if (arm || now - lastActivityWrite > 10000) {
+            lastActivityWrite = now;
+            try { localStorage.setItem(ACTIVITY_KEY, String(now)); } catch (e) { /* bez úložiště jen v tomto okně */ }
+        }
+    }
+
+    function stopIdleTimer() { idleArmed = false; }
+
+    /** Minuty nečinnosti, po kterých se odhlásí, nebo 0 (vypnuto / bez databáze). */
+    function idleLimit() {
+        return store && store.mode === "remote" && store.user ? appSettings().idleMinutes || 0 : 0;
+    }
+
+    function idleExpired() {
+        const minutes = idleLimit();
+        if (!minutes) return false;
+        const stored = Number(readJsonSafe(ACTIVITY_KEY)) || 0;
+        const last = Math.max(lastActivity, stored);
+        return last > 0 && Date.now() - last >= minutes * 60000;
+    }
+
+    function checkIdle() {
+        if (idleArmed && idleExpired()) idleLogout();
+    }
+
+    async function idleLogout() {
+        const minutes = idleLimit();
+        idleArmed = false;
+        if ($("dialog").open) closeDialog(null); // rozepsaný formulář zůstane jako koncept
+        closeBell();
+        adminData = null;
+        try { await store.signOut(); } catch (e) { /* odhlášení i bez spojení */ }
+        showLogin("Byli jste odhlášeni po " + (minutes === 1 ? "1 minutě" : minutes + " minutách") + " nečinnosti.");
+    }
+
+    function setupIdleLogout() {
+        ["pointerdown", "keydown", "wheel", "touchstart"].forEach(ev =>
+            document.addEventListener(ev, () => { if (idleArmed) noteActivity(); }, { passive: true, capture: true }));
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) checkIdle(); });
+        setInterval(checkIdle, 30000);
+    }
+
+    /** Záložka Nastavení: nastavení aplikace pro všechny uživatele (mění jen administrátor). */
+    function drawAdminApp() {
+        if (!store.settingsReady) {
+            return `<div class="card admin-card"><h3>Nastavení aplikace</h3>
+                <p class="form-error">Nastavení potřebuje v databázi migraci <code>021_nastaveni_aplikace.sql</code> (Supabase → SQL Editor).</p></div>`;
+        }
+        const s = store.appSettings;
+        const idleOpts = [0, 15, 30, 60, 120, 240, 480];
+        if (idleOpts.indexOf(s.idleMinutes) < 0) idleOpts.push(s.idleMinutes);
+        const idleLabel = n => !n ? "Vypnuto" : n < 60 ? n + " minut" : n === 60 ? "1 hodina" : n % 60 ? n + " minut" : (n / 60) + (n / 60 <= 4 ? " hodiny" : " hodin");
+        const who = s.updatedBy ? store.userName(s.updatedBy) : "";
+        return `
+            <form class="card admin-card app-settings" id="appSettingsForm">
+                <h3>Nastavení aplikace</h3>
+                <p class="muted small">Platí pro všechny uživatele. Změny se projeví hned po uložení.</p>
+
+                <label class="field" for="as_org"><span>Název organizace</span>
+                    <input type="text" id="as_org" name="orgName" maxlength="60" value="${esc(s.orgName)}" placeholder="např. ČSMP"></label>
+                <p class="muted small field-hint">V hlavičce, na přihlašovací stránce a v názvu okna jako „Rozpočet …“. Prázdné = jen „Rozpočet“.</p>
+
+                <fieldset class="settings-group">
+                    <legend>Barvy ukazatelů čerpání</legend>
+                    <label class="field field-inline" for="as_warn"><span>Oranžová od</span>
+                        <span class="input-suffix"><input type="number" id="as_warn" name="warnPercent" min="1" max="100" step="1" required value="${esc(s.warnPercent)}"> %</span></label>
+                    <div class="bar-legend" aria-hidden="true">
+                        <span><i class="bar warn"><span style="width:90%"></span></i> od <b id="as_warn_show">${esc(s.warnPercent)}</b> %</span>
+                        <span><i class="bar full"><span style="width:100%"></span></i> 100 %</span>
+                        <span><i class="bar over"><span style="width:100%"></span></i> nad 100 %</span>
+                    </div>
+                    <p class="muted small field-hint">Hodnota 100 oranžovou vypne.</p>
+                </fieldset>
+
+                <label class="field" for="as_contact"><span>Kontakt na správce</span>
+                    <input type="text" id="as_contact" name="adminContact" maxlength="200" value="${esc(s.adminContact)}" placeholder="e-mail nebo telefon"></label>
+                <p class="muted small field-hint">Na přihlašovací stránce: „Zapomenuté heslo vám nastaví administrátor: …“.</p>
+
+                <label class="field" for="as_announce"><span>Oznámení pro všechny</span>
+                    <textarea id="as_announce" name="announcement" rows="3" maxlength="1000" placeholder="např. Čerpání za rok ${new Date().getFullYear()} zadejte do 15. 1.">${esc(s.announcement)}</textarea></label>
+                <p class="muted small field-hint">Ukáže se všem přihlášeným nahoře; každý si ho může skrýt (změněné oznámení se ukáže znovu). Prázdné = žádné.${s.announcementAt ? " Naposledy změněno " + esc(fmtTime(s.announcementAt)) + "." : ""}</p>
+
+                <div class="field-pair">
+                    <label class="field" for="as_idle"><span>Odhlášení po nečinnosti</span>
+                        <select id="as_idle" name="idleMinutes">${idleOpts.map(n => `<option value="${n}"${n === s.idleMinutes ? " selected" : ""}>${esc(idleLabel(n))}</option>`).join("")}</select></label>
+                    <label class="field" for="as_theme"><span>Výchozí motiv</span>
+                        <select id="as_theme" name="defaultTheme">${THEMES.map(t => `<option value="${t.value}"${t.value === s.defaultTheme ? " selected" : ""}>${esc(t.label)}</option>`).join("")}</select></label>
+                </div>
+                <p class="muted small field-hint">Výchozí motiv platí pro uživatele, kteří si v Nastavení vzhled sami nezvolili.</p>
+
+                <div class="settings-actions">
+                    <button type="submit" class="btn btn-primary">Uložit nastavení</button>
+                    ${s.updatedAt ? `<span class="muted small">Naposledy uloženo ${esc(fmtTime(s.updatedAt))}${who ? " · " + esc(who) : ""}</span>` : ""}
+                </div>
+            </form>`;
+    }
+
+    async function saveAppSettingsForm(form) {
+        const v = formValues(form);
+        const warn = Number(v.warnPercent);
+        if (!Number.isInteger(warn) || warn < 1 || warn > 100) { toast("Hranice oranžové musí být celé číslo 1–100 %."); return; }
+        setBusy(true);
+        try {
+            await store.saveAppSettings({
+                orgName: v.orgName || "", warnPercent: warn, adminContact: v.adminContact || "",
+                announcement: v.announcement || "", idleMinutes: Number(v.idleMinutes) || 0, defaultTheme: v.defaultTheme
+            });
+            noteActivity(); // nově zapnuté odhlášení nepočítá s dobou před uložením
+            render();
+            toast("Nastavení uloženo");
+        } catch (e) {
+            toast(e.message);
+        } finally {
+            setBusy(false);
+        }
     }
 
     /** Čas poslední změny v rozpočtu (nejnovější změna kapitoly nebo položky), nebo null. */
@@ -1106,8 +1306,15 @@
     // ------------------------------------------------------------ přihlášení
 
     function showLogin(message) {
+        stopIdleTimer();
         $("app").hidden = true;
         $("authView").hidden = false;
+        renderLoginInfo(cachedAppSettings);
+        if (store && store.loadLoginSettings) store.loadLoginSettings().then(s => {
+            if (!s) return;
+            cacheAppSettings(s);
+            renderLoginInfo(s);
+        });
         $("authError").hidden = !message;
         $("authError").textContent = message || "";
         setTimeout(() => $("authEmail").focus(), 0);
@@ -1123,6 +1330,7 @@
         try {
             await store.signIn(email, password);
             $("authPassword").value = "";
+            noteActivity(true);
             await afterSignedIn();
         } catch (err) {
             $("authError").textContent = err.message;
@@ -1133,6 +1341,7 @@
     }
 
     async function afterSignedIn() {
+        if (idleExpired()) { await idleLogout(); return; } // okno bylo zavřené déle, než dovoluje odhlášení po nečinnosti
         if (store.user && store.user.blocked) {
             await store.signOut();
             showLogin("Účet je zablokovaný. Obraťte se na administrátora.");
@@ -1145,6 +1354,7 @@
         Object.assign(bell, { open: false, tab: "new", budgetCode: null, lists: {}, unread: 0, seen: false });
         if (hasHistory()) loadBellTab("new", true); // počet novinek na zvonečku
         if (store.user && store.user.mustChangePassword) changePasswordDialog(true);
+        noteActivity(true);
     }
 
     // ------------------------------------------------------------ dialogy
@@ -1835,7 +2045,8 @@
         budget: '<path d="M6 3h9l3 3v15H6z"/><path d="M9 10h6M9 14h6M9 18h4"/>',
         users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.9.8 3.1 2.5 3.5 5.2"/>',
         shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/>',
-        tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/>'
+        tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+        sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'
     };
     const lineIcon = (name, cls) => `<svg class="${cls || "line-icon"}" viewBox="0 0 24 24" aria-hidden="true">${LINE_ICONS[name]}</svg>`;
     // stav panelu; Novinky jsou připravené i pro pozdější upozornění (jiný zdroj záznamů, stejný seznam)
@@ -2551,32 +2762,77 @@
 
     // ------------------------------------------------------------ akce: roky a rozpočty
 
+    /**
+     * Nový rok. Při kopii z jiného roku se volí, které rozpočty zkopírovat, zda i se strukturou
+     * (kapitoly, podkapitoly, položky, sloupce) a zda s naplánovanými/přidělenými částkami. Čerpání se nekopíruje.
+     */
     function addYearDialog() {
         const years = state().years;
         const last = years.length ? years[years.length - 1].year : null;
         const suggestion = last ? last + 1 : new Date().getFullYear();
-        const copyOpts = years.slice().sort((a, b) => b.year - a.year).map(y => `<option value="${y.year}"${y.year === last ? " selected" : ""}>Zkopírovat strukturu z roku ${y.year}</option>`).join("");
-        openDialog({
+        const copyOpts = years.slice().sort((a, b) => b.year - a.year).map(y => `<option value="${y.year}"${y.year === last ? " selected" : ""}>Zkopírovat z roku ${y.year}</option>`).join("");
+        const p = openDialog({
             title: "Nový rok",
             body: field("year", "Rok", String(suggestion), { number: true, required: true })
-                + `<label class="field"><span>Obsah</span><select name="copy"><option value="">Prázdný rok (bez rozpočtů)</option>${copyOpts}</select></label>
-                   <label class="field"><span>Částky při kopírování</span><select name="amounts">
-                     <option value="keepAllocated">Zachovat naplánované částky, vynulovat čerpání</option>
-                     <option value="reset">Vynulovat všechny částky</option></select></label>`
-                + (store.mode === "remote" ? `<p class="muted small">Při kopírování se přenesou i přístupy uživatelů k rozpočtům.</p>` : ""),
+                + `<label class="field"><span>Obsah</span><select name="copy" id="nyCopy"><option value="">Prázdný rok (bez rozpočtů)</option>${copyOpts}</select></label>
+                   <div id="nyCopyOpts">
+                     <fieldset class="ny-budgets"><legend>Rozpočty ke zkopírování</legend><div id="nyBudgets" class="ny-list"><p class="muted small">Načítám…</p></div></fieldset>
+                     <label class="check"><input type="checkbox" name="structure" id="nyStructure" checked> Kopírovat strukturu (kapitoly, podkapitoly, položky, sloupce)</label>
+                     <label class="check"><input type="checkbox" name="amounts" id="nyAmounts" checked> Kopírovat naplánované a přidělené částky</label>
+                     <p class="muted small">Čerpání se do nového roku nekopíruje. Bez struktury vzniknou prázdné rozpočty se stejným kódem a názvem.${store.mode === "remote" ? " Přístupy uživatelů k rozpočtům platí i v novém roce." : ""}</p>
+                   </div>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Založit", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
                 const year = Number(v.year);
                 if (!Number.isInteger(year) || year < 1900 || year > 2999) throw new Error("Neplatný rok.");
+                const source = v.copy ? Number(v.copy) : null;
+                const opts = {};
+                if (source !== null) {
+                    const boxes = [...form.querySelectorAll("input[data-ny-code]")];
+                    if (!boxes.length) throw new Error("Seznam rozpočtů se ještě načítá.");
+                    const codes = boxes.filter(b => b.checked).map(b => b.getAttribute("data-ny-code"));
+                    if (!codes.length) throw new Error("Vyberte aspoň jeden rozpočet, nebo zvolte prázdný rok.");
+                    if (codes.length < boxes.length) opts.codes = codes;
+                    if (!form.querySelector("#nyStructure").checked) opts.structure = false;
+                    opts.resetAllocated = !form.querySelector("#nyAmounts").checked;
+                }
                 await run("Založen rok " + year, async () => {
-                    await store.addYear(year, v.copy ? Number(v.copy) : null, { resetAllocated: v.amounts === "reset" });
+                    await store.addYear(year, source, opts);
                     ui.year = year;
                     ui.budget = null;
                     await store.loadYear(year);
                 });
             }
         }).then(() => renderYears());
+
+        let seq = 0;
+        const loadBudgets = async () => {
+            const year = $("nyCopy").value;
+            $("nyCopyOpts").hidden = !year;
+            if (!year) return;
+            const my = ++seq;
+            $("nyBudgets").innerHTML = `<p class="muted small">Načítám…</p>`;
+            try {
+                const list = await store.listYearBudgets(Number(year));
+                if (my !== seq || !$("nyBudgets")) return;
+                $("nyBudgets").innerHTML = list.length
+                    ? list.map(b => `<label class="check"><input type="checkbox" data-ny-code="${esc(b.code)}" checked> <b>${esc(b.code)}</b>&nbsp;${esc(b.name)}</label>`).join("")
+                    : `<p class="muted small">V roce ${esc(year)} není žádný rozpočet.</p>`;
+            } catch (e) {
+                if (my === seq && $("nyBudgets")) $("nyBudgets").innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
+            }
+        };
+        const syncAmounts = () => {
+            const on = $("nyStructure").checked;
+            $("nyAmounts").disabled = !on;
+            $("nyAmounts").closest("label").classList.toggle("is-disabled", !on);
+        };
+        $("nyCopy").addEventListener("change", loadBudgets);
+        $("nyStructure").addEventListener("change", syncAmounts);
+        loadBudgets();
+        syncAmounts();
+        return p;
     }
 
     function renameYearDialog(year) {
@@ -3070,9 +3326,20 @@
                 saveUi(); render(); break;
             case "undo": $("toast").hidden = true; undo(); break;
             case "change-password": changePasswordDialog(); break;
+            case "theme-default":
+                settings.theme = null;
+                writeJson(SETTINGS_KEY, settings);
+                applyTheme();
+                renderSettings();
+                break;
+            case "hide-announcement":
+                writeJson(ANNOUNCE_KEY, appSettings().announcementAt || "");
+                renderAnnouncement();
+                break;
             case "sign-out":
                 adminData = null;
                 closeBell();
+                stopIdleTimer();
                 store.signOut().then(() => showLogin(""));
                 break;
         }
@@ -3092,6 +3359,8 @@
         if (savedUi) ui = Object.assign(ui, savedUi, { search: "" });
         const savedSettings = readJson(SETTINGS_KEY);
         if (savedSettings && THEMES.some(t => t.value === savedSettings.theme)) settings = Object.assign(settings, savedSettings);
+        applyBranding(cachedAppSettings);
+        setupIdleLogout();
         applyTheme();
         const savedMeta = readJson(META_KEY);
         if (savedMeta) meta = Object.assign(meta, savedMeta);
@@ -3127,6 +3396,9 @@
         });
         $("adminView").addEventListener("change", onAdminChange);
         $("adminView").addEventListener("submit", onAdminSubmit);
+        $("adminView").addEventListener("input", e => {
+            if (e.target.id === "as_warn" && $("as_warn_show")) $("as_warn_show").textContent = e.target.value;
+        });
         document.addEventListener("keydown", e => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey && !$("dialog").open
                 && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {

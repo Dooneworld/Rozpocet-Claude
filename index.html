@@ -16,13 +16,13 @@
 <section id="authView" class="auth" hidden>
     <form id="authForm" class="card auth-card" autocomplete="on">
         <img src="icon.svg" alt="" width="48" height="48">
-        <h1>Rozpočet ČSMP</h1>
+        <h1 id="authTitle">Rozpočet ČSMP</h1>
         <p class="muted">Přihlaste se účtem, který vám založil administrátor.</p>
         <label class="field" for="authEmail"><span>E-mail</span><input type="email" id="authEmail" name="email" autocomplete="username" required></label>
         <label class="field" for="authPassword"><span>Heslo</span><input type="password" id="authPassword" name="password" autocomplete="current-password" required></label>
         <p id="authError" class="form-error" role="alert" hidden></p>
         <button type="submit" id="authSubmit" class="btn btn-primary btn-block">Přihlásit se</button>
-        <p class="muted small">Zapomenuté heslo vám nastaví administrátor.</p>
+        <p class="muted small" id="authHelp">Zapomenuté heslo vám nastaví administrátor.</p>
     </form>
 </section>
 
@@ -30,7 +30,7 @@
 <div class="busy-bar" aria-hidden="true"></div>
 <header class="topbar">
     <div class="topbar-row">
-        <h1 class="brand">Rozpočet <span>ČSMP</span></h1>
+        <h1 class="brand" id="brandTitle">Rozpočet <span>ČSMP</span></h1>
         <button class="year-picker" id="yearBtn" type="button" aria-haspopup="menu" aria-label="Rok"><span id="yearLabel"></span><svg class="year-lock" id="yearLock" viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
         <button class="icon-btn" id="undoBtn" type="button" title="Zpět (vrátit poslední změnu)" aria-label="Zpět" disabled>↶</button>
         <button class="icon-btn" id="menuBtn" type="button" title="Nabídka" aria-label="Nabídka">☰</button>
@@ -39,6 +39,7 @@
 </header>
 
 <div id="storageWarning" class="banner banner-warn" hidden></div>
+<div id="announcement" class="banner banner-announce" role="status" hidden></div>
 
 <main id="main">
     <section class="summary" id="summary" aria-label="Souhrn rozpočtu"></section>

@@ -1140,3 +1140,53 @@ begin
     perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
     update roles set can_manage_years = false where name = 'Správce svazu';
 end $$;
+
+-- ---------------------------------------------------------------- nastavení aplikace (migrace 021)
+reset role;
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+do $$ begin
+    assert (select count(*) from app_settings) = 1, 'jeden řádek nastavení';
+    assert (select org_name = 'ČSMP' and warn_percent = 90 and idle_minutes = 0 and default_theme = 'system' from app_settings), 'výchozí hodnoty';
+    update app_settings set org_name = '  Svaz  ', warn_percent = 80, announcement = 'Uzávěrka 15. 1.', admin_contact = 'admin@example.org' where true;
+    assert (select org_name = 'Svaz' and warn_percent = 80 and announcement_at is not null
+            and updated_by = '00000000-0000-0000-0000-00000000000a' from app_settings), 'admin mění nastavení';
+    update app_settings set announcement = '' where true;
+    assert (select announcement_at is null from app_settings), 'prázdné oznámení bez času';
+end $$;
+select expect_error($q$ update app_settings set warn_percent = 0 where true $q$, '23514');
+select expect_error($q$ update app_settings set default_theme = 'modry' where true $q$, '23514');
+select expect_error($q$ insert into app_settings (id) values (true) $q$, '42501');
+select expect_error($q$ delete from app_settings where true $q$, '42501');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+do $$ begin
+    assert (select org_name from app_settings) = 'Svaz', 'čtenář nastavení vidí';
+    update app_settings set org_name = 'Hack' where true;
+    assert (select org_name from app_settings) = 'Svaz', 'ne-admin nastavení nezmění (RLS)';
+end $$;
+reset role;
+set role anon;
+do $$ begin
+    assert (select org_name || '|' || admin_contact from login_settings()) = 'Svaz|admin@example.org', 'přihlašovací stránka';
+end $$;
+select expect_error('select * from app_settings', '42501');
+reset role;
+
+-- ---------------------------------------------------------------- založení roku s volbami (migrace 021)
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select create_year(2060, 2026, false, array['SVAZ', 'MLADEZ'], true);
+select create_year(2061, 2026, true, array['REPRE'], false);
+select create_year(2062, 2026, false, null, true);
+do $$ begin
+    assert (select array_agg(code order by position) from budgets where year = 2060) = array['SVAZ', 'MLADEZ'], 'jen vybrané rozpočty';
+    assert (select count(*) from items i join budgets b on b.id = i.budget_id where b.year = 2060 and b.code = 'SVAZ')
+         = (select count(*) from items i join budgets b on b.id = i.budget_id where b.year = 2026 and b.code = 'SVAZ'), 'struktura zkopírována';
+    assert (select array_agg(code) from budgets where year = 2061) = array['REPRE'], 'jeden rozpočet';
+    assert not exists (select 1 from chapters c join budgets b on b.id = c.budget_id where b.year = 2061), 'bez struktury = prázdný rozpočet';
+    assert (select count(*) from budgets where year = 2062) = (select count(*) from budgets where year = 2026), 'null = všechny';
+    assert (select count(*) from chapters c join budgets b on b.id = c.budget_id where b.year = 2062)
+         = (select count(*) from chapters c join budgets b on b.id = c.budget_id where b.year = 2026), 'mapování kapitol přes více rozpočtů';
+end $$;
+select delete_year(2060); select delete_year(2061); select delete_year(2062);
+reset role;

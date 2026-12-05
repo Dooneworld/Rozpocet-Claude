@@ -71,6 +71,9 @@
         this.lastOwnWrite = 0;
         this.reloadTimer = null;
         this.warning = null;
+        this.appSettings = M.normalizeAppSettings(null); // Administrace → Nastavení (migrace 021)
+        this.settingsReady = false;
+        this.settingsChannel = null;
     }
 
     SupabaseStore.ConflictError = ConflictError;
@@ -104,6 +107,8 @@
         async signOut() {
             if (this.channel) await this.client.removeChannel(this.channel);
             this.channel = null;
+            if (this.settingsChannel) await this.client.removeChannel(this.settingsChannel);
+            this.settingsChannel = null;
             await this.client.auth.signOut();
             this.user = null;
             this.state = M.createState();
@@ -129,6 +134,7 @@
             this.user = { id: authUser.id, email: authUser.email, isAdmin: false, roleNames: [] };
             await this._loadMe();
             await this._loadYears();
+            await this.loadAppSettings();
             // čas předchozího spuštění (bez migrace 015 funkce chybí – historie pak není)
             const opened = await this.client.rpc("app_opened");
             this.historyReady = !opened.error;
@@ -292,6 +298,7 @@
 
         async refresh() {
             this.histAccess = {}; this.histRights = {}; this.histYears = new Set();
+            await this.loadAppSettings();
             await this._loadMe();
             await this._loadYears();
             if (this.loadedYear !== null) await this.loadYear(this.loadedYear);
@@ -315,6 +322,18 @@
                 this.channel.on("postgres_changes", { event: "*", schema: "public", table }, onChange);
             });
             this.channel.subscribe();
+            // nastavení aplikace má vlastní kanál: bez migrace 021 tabulka chybí a nesmí shodit ten hlavní
+            if (this.settingsReady && !this.settingsChannel) {
+                this.settingsChannel = this.client.channel("rozpocet-nastaveni")
+                    .on("postgres_changes", { event: "*", schema: "public", table: "app_settings" }, async () => {
+                        try {
+                            await this.loadAppSettings();
+                            const own = Date.now() - this.lastOwnWrite < 3000;
+                            this._emit(own ? null : "Nastavení aplikace bylo změněno.");
+                        } catch (e) { /* další pokus při příští změně */ }
+                    });
+                this.settingsChannel.subscribe();
+            }
             // pojistka, kdyby se spojení přerušilo (telefon v kapse, uspaný počítač)
             document.addEventListener("visibilitychange", () => { if (!document.hidden) onChange(); });
         },
@@ -369,12 +388,31 @@
         },
 
         // ---------------------------------------------------------------- roky a rozpočty (administrátor)
+        /**
+         * opts: resetAllocated (vynulovat naplánované částky), codes (kódy rozpočtů ke zkopírování, chybí = všechny),
+         * structure (false = jen prázdné rozpočty). Výběr a strukturu umí databáze od migrace 021.
+         */
         async addYear(year, copyFrom, opts) {
-            await this._rpc("create_year", {
+            opts = opts || {};
+            const args = {
                 p_year: Number(year),
                 p_source: copyFrom === null || copyFrom === undefined || copyFrom === "" ? null : Number(copyFrom),
-                p_reset_allocated: !!(opts && opts.resetAllocated)
-            });
+                p_reset_allocated: !!opts.resetAllocated
+            };
+            if (Array.isArray(opts.codes)) args.p_codes = opts.codes;
+            if (opts.structure === false) args.p_structure = false;
+            try {
+                await this._rpc("create_year", args);
+            } catch (e) {
+                if (("p_codes" in args || "p_structure" in args) && /create_year|function/i.test(e.message || ""))
+                    throw new Error("Výběr rozpočtů a kopie bez struktury potřebují v databázi migraci 021_nastaveni_aplikace.sql.");
+                throw e;
+            }
+        },
+        /** Kódy a názvy rozpočtů roku (pro výběr při založení nového roku). */
+        async listYearBudgets(year) {
+            return this._q(this.client.from("budgets").select("code, name, position, created_at").eq("year", Number(year))
+                .order("position").order("created_at"));
         },
         async deleteYear(year) {
             year = Number(year);
@@ -621,6 +659,39 @@
         async setAmountOrder(b, chapterId, order) {
             this._dry(b, c => M.setAmountOrder(c, chapterId, order));
             await this._rpc("set_amount_order", { p_chapter: chapterId, p_order: order });
+        },
+
+        // ---------------------------------------------------------------- nastavení aplikace (migrace 021)
+        /** Načte nastavení platné pro všechny; bez migrace 021 zůstanou výchozí hodnoty. */
+        async loadAppSettings() {
+            const res = await this.client.from("app_settings").select("*").maybeSingle();
+            this.settingsReady = !res.error && !!res.data;
+            this.appSettings = M.normalizeAppSettings(this.settingsReady ? res.data : null);
+            return this.appSettings;
+        },
+        /** Pro přihlašovací stránku (bez přihlášení): název organizace a kontakt na správce, nebo null. */
+        async loadLoginSettings() {
+            try {
+                const { data, error } = await this.client.rpc("login_settings");
+                if (error || !data || !data.length) return null;
+                return M.normalizeAppSettings(data[0]);
+            } catch (e) {
+                return null;
+            }
+        },
+        /** Uloží nastavení (jen administrátor; hlídá i databáze). values = pole jako v normalizeAppSettings. */
+        async saveAppSettings(values) {
+            if (!this.settingsReady) throw new Error("Nastavení potřebuje v databázi migraci 021_nastaveni_aplikace.sql.");
+            const v = M.normalizeAppSettings(Object.assign({}, this.appSettings, values));
+            this.lastOwnWrite = Date.now();
+            const rows = await this._q(this.client.from("app_settings").update({
+                org_name: v.orgName, warn_percent: v.warnPercent, admin_contact: v.adminContact,
+                announcement: v.announcement, idle_minutes: v.idleMinutes, default_theme: v.defaultTheme
+            }).eq("id", true).select());
+            if (!rows || !rows.length) throw new Error("Nastavení smí měnit jen administrátor.");
+            this.appSettings = M.normalizeAppSettings(rows[0]);
+            this.lastOwnWrite = Date.now();
+            return this.appSettings;
         },
 
         // ---------------------------------------------------------------- administrace: role a práva

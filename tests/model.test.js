@@ -494,3 +494,44 @@ test("uzavřený rok: jen ke čtení, nejde přejmenovat ani smazat, zámek pře
     assert.equal(M.isYearLocked(s, 2026), false);
     M.renameYear(s, 2026, 2030);
 });
+
+test("nový rok: výběr rozpočtů a kopie bez struktury", () => {
+    const { s } = fixture();
+    M.addBudget(s, 2026, "MLADEZ", "Mládež");
+    M.addYear(s, 2027, 2026, { codes: ["MLADEZ"] });
+    assert.deepEqual(M.getYear(s, 2027).budgets.map(b => b.code), ["MLADEZ"]);
+    M.addYear(s, 2028, 2026, { structure: false });
+    const b28 = M.getBudget(s, 2028, "SVAZ");
+    assert.deepEqual(M.getYear(s, 2028).budgets.map(b => b.code), ["SVAZ", "MLADEZ"]);
+    assert.equal(b28.name, "Svaz");
+    assert.equal(b28.expense.length + b28.income.length, 0);
+    M.addYear(s, 2029, 2026, { codes: [] });
+    assert.equal(M.getYear(s, 2029).budgets.length, 0);
+});
+
+test("nastavení aplikace: výchozí hodnoty a ověření", () => {
+    assert.deepEqual(M.normalizeAppSettings(null), Object.assign({}, M.APP_SETTINGS_DEFAULTS));
+    const n = M.normalizeAppSettings({ org_name: "  Svaz ", warn_percent: 80, idle_minutes: 30, default_theme: "dark", admin_contact: "a@b.cz" });
+    assert.equal(n.orgName, "Svaz");
+    assert.equal(n.warnPercent, 80);
+    assert.equal(n.idleMinutes, 30);
+    assert.equal(n.defaultTheme, "dark");
+    assert.equal(n.adminContact, "a@b.cz");
+    const bad = M.normalizeAppSettings({ warnPercent: 0, idleMinutes: -5, defaultTheme: "modry" });
+    assert.equal(bad.warnPercent, 90);
+    assert.equal(bad.idleMinutes, 0);
+    assert.equal(bad.defaultTheme, "system");
+    assert.equal(M.appTitle(n), "Rozpočet Svaz");
+    assert.equal(M.appTitle({ orgName: "" }), "Rozpočet");
+});
+
+test("barva ukazatele čerpání podle hranice", () => {
+    assert.equal(M.ratioLevel(0, 1000, 90), "");
+    assert.equal(M.ratioLevel(899, 1000, 90), "");
+    assert.equal(M.ratioLevel(900, 1000, 90), "warn");
+    assert.equal(M.ratioLevel(1000, 1000, 90), "full");
+    assert.equal(M.ratioLevel(1001, 1000, 90), "over");
+    assert.equal(M.ratioLevel(50, 0, 90), "over");
+    assert.equal(M.ratioLevel(0, 0, 90), "");
+    assert.equal(M.ratioLevel(990, 1000, 100), "", "hranice 100 % = bez oranžové");
+});
