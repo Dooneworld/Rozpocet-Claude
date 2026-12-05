@@ -652,8 +652,6 @@
                         <span><b>${esc(t.label)}</b>${t.hint ? `<small>${esc(t.hint)}</small>` : ""}</span>
                     </label>`).join("")}
                 </fieldset>
-                ${settings.theme && store.mode === "remote"
-                    ? `<p class="muted small"><button type="button" class="link-btn" data-action="theme-default">Vrátit výchozí vzhled</button></p>` : ""}
             </div>`;
     }
 
@@ -3362,10 +3360,6 @@
                 saveUi(); render(); break;
             case "undo": $("toast").hidden = true; undo(); break;
             case "change-password": changePasswordDialog(); break;
-            case "theme-default":
-                setTheme(null);
-                renderSettings();
-                break;
             case "hide-announcement":
                 writeJson(ANNOUNCE_KEY, appSettings().announcementAt || "");
                 renderAnnouncement();
@@ -3423,13 +3417,7 @@
         });
         $("settingsView").addEventListener("change", e => {
             if (e.target.name === "theme") {
-                const hadChoice = !!settings.theme;
                 setTheme(e.target.value);
-                if (!hadChoice && store.mode === "remote") { // ukáže „Vrátit výchozí vzhled“
-                    renderSettings();
-                    const radio = $("settingsView").querySelector(`input[name="theme"][value="${e.target.value}"]`);
-                    if (radio) radio.focus();
-                }
             }
         });
         $("adminView").addEventListener("change", onAdminChange);
