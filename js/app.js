@@ -228,7 +228,8 @@
         const btn = $("yearBtn");
         const admin = store.isAdmin();
         const manage = store.canManageYears();
-        const entries = state().years.map(y => ({
+        // nejnovější rok nahoře (sestupně podle čísla roku)
+        const entries = state().years.slice().sort((a, b) => b.year - a.year).map(y => ({
             label: String(y.year), value: "y:" + y.year, icon: false, current: y.year === ui.year, muted: !!y.locked,
             actions: y.locked
                 ? [manage ? { value: "u:" + y.year, icon: "lock", label: "Rok " + y.year + " je uzavřený – odemknout" }
@@ -583,7 +584,7 @@
     function renderItem(b, it, number, info, rights, cols) {
         const name = esc(it.name) || '<em class="muted">(bez názvu)</em>';
         const edit = M.canEditAnyField(rights);
-        const open = edit || (info.kind === "expense" && M.canViewSpending(rights)); // detail jen k nahlédnutí
+        const open = edit; // okno položky jen pro toho, kdo v ní smí něco měnit (ne v uzavřeném roce)
         const move = canEdit() && rights.structure;
         return `
             <div class="row item-row${info.kind === "expense" && it.spent > it.allocated ? " is-over" : ""}${move ? " can-move" : ""}" data-item="${esc(it.id)}">
@@ -1569,7 +1570,6 @@
                     <div class="field-grid">${rows.join("")}</div>
                     <p class="sources-total">Čerpáno celkem: <b data-sources-total>${money(item ? item.spent : 0)}</b></p>
                     ${list.length ? "" : `<p class="hint">Rozpočet zatím nemá žádnou příjmovou položku (zdroj financování).</p>`}
-                    ${dis ? `<p class="hint">Čerpání po zdrojích smí v této kapitole měnit jen správce rozpočtu, administrátor nebo role s tímto právem.</p>` : ""}
                 </fieldset>`
             };
         }
@@ -1693,14 +1693,12 @@
         const kind = f.chapterInfo.kind;
         const cols = f.chapterInfo.root.columns || [];
         const rights = store.chapterRights(b, f.chapterInfo.root.id);
-        const readOnly = !M.canEditAnyField(rights);
-        if (readOnly && !(kind === "expense" && M.canViewSpending(rights))) return;
+        if (!M.canEditAnyField(rights)) return; // bez práva úprav (i v uzavřeném roce) se okno neotevírá
         openDialog({
             title: "Položka " + M.itemNumber(f.chapterInfo, f.chapter, f.index),
             body: itemForm(f.item, cols, kind, rights),
-            actions: readOnly ? [{ label: "Zavřít", value: "cancel" }]
-                : [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
-            onSubmit: readOnly ? null : async (_, form) => {
+            actions: [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
+            onSubmit: async (_, form) => {
                 const v = lockedValues(applySpentFields(formValues(form), f.item, kind, rights), f.item, cols, rights);
                 validateItemValues(v, cols, kind);
                 try {
@@ -2450,7 +2448,7 @@
         const years = state().years;
         const last = years.length ? years[years.length - 1].year : null;
         const suggestion = last ? last + 1 : new Date().getFullYear();
-        const copyOpts = years.map(y => `<option value="${y.year}"${y.year === last ? " selected" : ""}>Zkopírovat strukturu z roku ${y.year}</option>`).join("");
+        const copyOpts = years.slice().sort((a, b) => b.year - a.year).map(y => `<option value="${y.year}"${y.year === last ? " selected" : ""}>Zkopírovat strukturu z roku ${y.year}</option>`).join("");
         openDialog({
             title: "Nový rok",
             body: field("year", "Rok", String(suggestion), { number: true, required: true })
@@ -2683,7 +2681,7 @@
         const years = state().years.filter(y => !y.locked).map(y => y.year); // do uzavřeného roku kopírovat nelze
         if (!years.length) return;
         const pick = years.includes(srcYear) ? srcYear : years[years.length - 1];
-        const yearOpts = years.map(y => `<option value="${y}"${y === pick ? " selected" : ""}>${y}</option>`).join("");
+        const yearOpts = years.slice().sort((a, b) => b - a).map(y => `<option value="${y}"${y === pick ? " selected" : ""}>${y}</option>`).join("");
         openDialog({
             title: "Duplikovat rozpočet " + b.code,
             body: field("code", "Kód kopie (A–Z, číslice, _)", suggestCopyCode(b.code, pick), { required: true, maxlength: 20 })
