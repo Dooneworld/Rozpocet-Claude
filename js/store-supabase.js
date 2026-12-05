@@ -157,6 +157,10 @@
             const me = await this.client.from("app_users").select("must_change_password, blocked_at").eq("user_id", this.user.id).maybeSingle();
             this.user.mustChangePassword = !me.error && !!(me.data && me.data.must_change_password);
             this.user.blocked = !me.error && !!(me.data && me.data.blocked_at);
+            // vzhled uložený u účtu (migrace 022; bez ní se vzhled pamatuje jen v prohlížeči)
+            const look = await this.client.from("app_users").select("theme").eq("user_id", this.user.id).maybeSingle();
+            this.user.themeReady = !look.error;
+            this.user.theme = !look.error && look.data ? look.data.theme || null : null;
             this.user.isAdmin = admin === true;
             // právo Správa roků (migrace 020; bez ní jen administrátor)
             const years = await this.client.rpc("can_manage_years");
@@ -171,6 +175,12 @@
             if (!r.error) (r.data || []).forEach(u => { if (u.display_name) names.set(u.user_id, u.display_name); });
             if (this.user && this.user.displayName) names.set(this.user.id, this.user.displayName);
             this.userNames = names;
+        },
+        /** Uloží motiv k účtu přihlášeného uživatele (null = výchozí motiv administrátora). */
+        async setMyTheme(theme) {
+            if (!this.user || !this.user.themeReady) return;
+            await this._rpc("set_my_theme", { p_theme: theme || null });
+            this.user.theme = theme || null;
         },
         /** Jméno uživatele pro výpisy, nebo "" (pak se použije e-mail). */
         userName(userId) { return (userId && this.userNames && this.userNames.get(userId)) || ""; },

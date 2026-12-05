@@ -42,7 +42,7 @@ krok za krokem je v **[docs/NASAZENI.md](docs/NASAZENI.md)**.
 | Rozepsaný formulář | okno položky a kapitoly se při každé změně ukládá jako koncept v tomto zařízení (localStorage, odděleně pro každého uživatele); po výpadku spojení, obnovení stránky nebo nechtěném zavření okna se při dalším otevření stejné položky obnoví (s tlačítkem *Zahodit změny*); koncept se smaže po uložení nebo tlačítkem Zrušit, starší než 14 dní se zahodí; prohlížeč se před opuštěním stránky s neuloženými změnami zeptá; bez připojení hláška „Jste offline, změna se neuložila“ (koncept zůstává) |
 | Bezpečí dat | databáze: oprávnění kontroluje server (Row Level Security), denní šifrovaná záloha přes GitHub Actions; v prohlížeči: tlačítko **Zpět** (30 změn) a export JSON |
 | Export | záloha JSON (export, v režimu prohlížeče i import), Excel (.xlsx) za rozpočet nebo celý rok, tisk / PDF rozpočtu nebo celého roku |
-| Nastavení | ☰ → Nastavení: režim zobrazení světlý / tmavý / podle systému, účet (zobrazované jméno, e-mail, role) a změna hesla (se zadáním současného hesla); jinde v aplikaci se místo e-mailu ukazuje zobrazované jméno |
+| Nastavení | ☰ → Nastavení: režim zobrazení světlý / tmavý / podle systému (ukládá se k účtu a platí na všech zařízeních, migrace 022; kdo si nevybral, má výchozí motiv od administrátora), účet (zobrazované jméno, e-mail, role) a změna hesla (se zadáním současného hesla); jinde v aplikaci se místo e-mailu ukazuje zobrazované jméno |
 | Ostatní | hledání v položkách a poznámkách, sbalení/rozbalení kapitol; formuláře se ukládají klávesou **Enter** (v poznámce Ctrl+Enter) |
 
 Pravidla převzatá z Budget-CSMP: kapitola sčítá přímé položky + podkapitoly (každá položka právě jednou),
