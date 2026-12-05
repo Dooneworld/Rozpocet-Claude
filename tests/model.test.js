@@ -253,10 +253,10 @@ test("přesun položky: jiné sloupce cíle → prázdné hodnoty, stejné sloup
     assert.equal(c1.items[0], a);
 });
 
-test("přesun podkapitoly převede hodnoty sloupců podle názvu", () => {
+test("přesun podkapitoly: stejné sloupce cíle hodnoty zachovají, jiné je vyprázdní", () => {
     const { b, c1, c2 } = fixture();
     const t1 = M.addColumn(b, c1.id, { name: "Termín" });
-    M.addColumn(b, c1.id, { name: "Místo" });
+    const m1 = M.addColumn(b, c1.id, { name: "Místo" });
     const t2 = M.addColumn(b, c2.id, { name: "termín" });
     const sub = M.addChapter(b, null, c1.id, { name: "Pod" });
     const it = M.addItem(b, sub.id, { name: "X", allocated: 1, extra: { [t1.id]: "září" } });
@@ -264,9 +264,32 @@ test("přesun podkapitoly převede hodnoty sloupců podle názvu", () => {
     assert.deepEqual(sub.columns.map(c => c.name), ["Termín", "Místo"]);
     assert.notEqual(sub.columns[0].id, t1.id);
     assert.deepEqual(it.extra, { [sub.columns[0].id]: "září" });
-    M.moveChapter(b, sub.id, { parentId: c2.id });
+    // zpět pod Zaměstnance: stejné sloupce → hodnoty zůstanou
+    assert.deepEqual(M.moveChapterLostColumns(b, sub.id, { parentId: c1.id }), []);
+    M.moveChapter(b, sub.id, { parentId: c1.id });
     assert.deepEqual(sub.columns, []);
-    assert.deepEqual(it.extra, { [t2.id]: "září" });
+    assert.deepEqual(it.extra, { [t1.id]: "září" });
+    // pod Služby (jen „termín“): jiné sloupce → ztratí se vyplněný „Termín“, ne prázdné „Místo“
+    assert.deepEqual(M.moveChapterLostColumns(b, sub.id, { parentId: c2.id }).map(c => c.id), [t1.id]);
+    assert.deepEqual(M.moveChapterLostColumns(b, sub.id, { parentId: null, kind: "expense" }), []);
+    M.moveChapter(b, sub.id, { parentId: c2.id });
+    assert.deepEqual(it.extra, {});
+    assert.ok(m1 && t2);
+});
+
+test("přesun kapitoly na zadanou pozici a vnoření do sourozence", () => {
+    const { b, c1 } = fixture();
+    const p1 = M.addChapter(b, null, c1.id, { name: "P1" });
+    const p2 = M.addChapter(b, null, c1.id, { name: "P2" });
+    const p3 = M.addChapter(b, null, c1.id, { name: "P3" });
+    M.moveChapter(b, p3.id, { parentId: c1.id, index: 0 });
+    assert.deepEqual(c1.children.map(c => c.name), ["P3", "P1", "P2"]);
+    M.moveChapter(b, p3.id, { parentId: c1.id, index: 2 });
+    assert.deepEqual(c1.children.map(c => c.name), ["P1", "P2", "P3"]);
+    // vnoření: P2 puštěná na P1 = poslední podkapitola P1, o úroveň níž
+    M.moveChapter(b, p2.id, { parentId: p1.id });
+    assert.equal(M.findChapter(b, p2.id).number, "1.3.1");
+    assert.equal(M.findChapter(b, p2.id).depth, 3);
 });
 
 test("převod starších dat: sloupce rozpočtu (verze 2) se zkopírují do hlavních kapitol", () => {

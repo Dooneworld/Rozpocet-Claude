@@ -532,7 +532,8 @@
         async moveChapter(b, id, target) {
             this._dry(b, c => M.moveChapter(c, id, target));
             await this._rpc("move_chapter", {
-                p_chapter: id, p_version: null, p_parent: target.parentId || null, p_kind: target.kind || null, p_index: null
+                p_chapter: id, p_version: null, p_parent: target.parentId || null, p_kind: target.kind || null,
+                p_index: typeof target.index === "number" ? target.index : null
             });
         },
 

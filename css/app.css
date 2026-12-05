@@ -319,13 +319,20 @@ body.read-only .edit-only { display: none; }
     color: var(--muted); opacity: .45; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
 .grip::before { content: "⠿"; font-size: 18px; line-height: 1; }
-.item-row:hover .grip, .grip:hover { opacity: 1; color: var(--accent); }
+.item-row:hover .grip, .chapter-row:hover .grip, .grip:hover { opacity: 1; color: var(--accent); }
+/* podkapitoly: úchyt před šipkou sbalení */
+.chapter-row { position: relative; }
+.chapter-row.can-move { padding-left: calc(36px + max(0, var(--lvl, 0) - 1) * var(--ind)); }
+.chapter-row > .grip { left: calc(8px + max(0, var(--lvl, 0) - 1) * var(--ind)); }
 body.item-dragging, body.item-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
-.item-row.dragging { opacity: .4; }
+.item-row.dragging, .tree .chapter.dragging { opacity: .4; }
 .tree .row.drop-before { box-shadow: inset 0 3px 0 var(--accent); }
 .tree .row.drop-after { box-shadow: inset 0 -3px 0 var(--accent); }
 .tree .row.drop-into { box-shadow: inset 0 0 0 2px var(--accent); }
 body.item-dragging .tree > .chapter.no-drop { opacity: .45; }
+/* podkapitola za jinou podkapitolu (za celý její obsah): čára pod celým blokem */
+.tree .chapter.drop-below { position: relative; }
+.tree .chapter.drop-below::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); z-index: 2; pointer-events: none; }
 .tree .row.drop-denied { box-shadow: inset 0 0 0 2px var(--danger); cursor: no-drop; }
 .drag-ghost {
     position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; max-width: min(360px, 80vw);
@@ -557,6 +564,8 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .item-row.can-move { padding-left: calc(36px + var(--lvl, 0) * var(--ind)); }
     .grip { left: calc(4px + var(--lvl, 0) * var(--ind)); width: 30px; opacity: .6; }
     .chapter-row { padding-left: calc(12px + max(0, var(--lvl, 0) - 1) * var(--ind)); }
+    .chapter-row.can-move { padding-left: calc(28px + max(0, var(--lvl, 0) - 1) * var(--ind)); }
+    .chapter-row > .grip { left: calc(2px + max(0, var(--lvl, 0) - 1) * var(--ind)); width: 26px; }
     .row > .c-x { grid-row: 2; grid-column: span 3; font-size: 13px; }
     .row > .c-x.x-empty { display: none; }
     .x-pad, .c-sep { display: none; }
