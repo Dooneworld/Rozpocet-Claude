@@ -27,6 +27,9 @@
         this.storageOk = true;
         this.warning = null;
         this.listeners = [];
+        // nastavení aplikace (Administrace → Nastavení) je jen v režimu s databází; tady platí výchozí hodnoty
+        this.appSettings = M.normalizeAppSettings(null);
+        this.settingsReady = false;
     }
 
     LocalStore.prototype = {
@@ -60,6 +63,10 @@
 
         // ---------------------------------------------------------------- oprávnění (lokálně vše)
         isAdmin() { return true; },
+        async listYearBudgets(year) {
+            const y = M.getYear(this.state, year);
+            return y ? y.budgets.map(b => ({ code: b.code, name: b.name })) : [];
+        },
         canManageYears() { return true; },
         isBudgetLocked(budget) { return M.isBudgetLocked(this.state, budget); },
         canEdit(budget) { return !this.isBudgetLocked(budget); },

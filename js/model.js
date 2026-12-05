@@ -553,7 +553,11 @@
         if (copyFrom !== undefined && copyFrom !== null && copyFrom !== "") {
             const src = getYear(state, copyFrom);
             if (!src) throw new Error("Zdrojový rok neexistuje.");
-            entry.budgets = src.budgets.map(b => copyBudgetStructure(b, options));
+            // options.codes = kódy rozpočtů ke zkopírování (chybí = všechny); options.structure === false = jen prázdné rozpočty
+            const codes = options && Array.isArray(options.codes) ? new Set(options.codes) : null;
+            const structure = !(options && options.structure === false);
+            entry.budgets = src.budgets.filter(b => !codes || codes.has(b.code))
+                .map(b => structure ? copyBudgetStructure(b, options) : createBudget(b.code, b.name));
         }
         state.years.push(entry);
         state.years.sort((a, b) => a.year - b.year);
@@ -1226,6 +1230,57 @@
         return null;
     }
 
+    // ------------------------------------------------------------ nastavení aplikace (Administrace → Nastavení)
+
+    const THEME_VALUES = ["system", "light", "dark"];
+    const APP_SETTINGS_DEFAULTS = Object.freeze({
+        orgName: "ČSMP", warnPercent: 90, adminContact: "", announcement: "", announcementAt: null,
+        idleMinutes: 0, defaultTheme: "system", updatedAt: null, updatedBy: null
+    });
+
+    /** Řádek app_settings (nebo uložená kopie) → úplné a ověřené nastavení; chybějící/neplatné hodnoty = výchozí. */
+    function normalizeAppSettings(raw) {
+        const d = APP_SETTINGS_DEFAULTS;
+        const r = raw && typeof raw === "object" ? raw : {};
+        const pick = (a, b) => r[a] !== undefined ? r[a] : r[b];
+        const str = (v, max, def) => typeof v === "string" ? v.trim().slice(0, max) : def;
+        const int = (v, lo, hi, def) => { const n = Number(v); return Number.isInteger(n) && n >= lo && n <= hi ? n : def; };
+        const theme = pick("defaultTheme", "default_theme");
+        return {
+            orgName: str(pick("orgName", "org_name"), 60, d.orgName),
+            warnPercent: int(pick("warnPercent", "warn_percent"), 1, 100, d.warnPercent),
+            adminContact: str(pick("adminContact", "admin_contact"), 200, d.adminContact),
+            announcement: str(pick("announcement", "announcement"), 1000, d.announcement),
+            announcementAt: pick("announcementAt", "announcement_at") || null,
+            idleMinutes: int(pick("idleMinutes", "idle_minutes"), 0, 1440, d.idleMinutes),
+            defaultTheme: THEME_VALUES.indexOf(theme) >= 0 ? theme : d.defaultTheme,
+            updatedAt: pick("updatedAt", "updated_at") || null,
+            updatedBy: pick("updatedBy", "updated_by") || null
+        };
+    }
+
+    /** Název aplikace podle nastavení: „Rozpočet ČSMP“, bez názvu organizace jen „Rozpočet“. */
+    function appTitle(settings) {
+        const org = settings && settings.orgName ? String(settings.orgName).trim() : "";
+        return org ? "Rozpočet " + org : "Rozpočet";
+    }
+
+    /**
+     * Barva ukazatele čerpání: "over" (nad 100 %, červená), "full" (přesně 100 %, zelená),
+     * "warn" (od warnPercent %, oranžová) nebo "" (běžná). Bez rozpočtu a s čerpáním = "over".
+     */
+    function ratioLevel(spent, allocated, warnPercent) {
+        spent = Number(spent) || 0;
+        allocated = Number(allocated) || 0;
+        if (!allocated) return spent > 0 ? "over" : "";
+        const ratio = spent / allocated;
+        if (ratio > 1 + 1e-9) return "over";
+        if (Math.abs(ratio - 1) < 1e-9) return "full";
+        const warn = Number(warnPercent);
+        if (warn > 0 && warn < 100 && ratio * 100 >= warn - 1e-9) return "warn";
+        return "";
+    }
+
     const api = {
         SCHEMA_VERSION, KIND, COLUMN_TYPES, AMOUNT_COLUMNS, RIGHT_KEYS, SPENDING_LEVELS, FULL_RIGHTS, NO_RIGHTS, canEditAnyField, canViewSpending,
         setYearLocked, isYearLocked, isBudgetLocked, readOnlyRights,
@@ -1240,6 +1295,7 @@
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets, sameColumns, moveItemLostColumns,
         historyColumn, historyVisible, historyFormField,
+        THEME_VALUES, APP_SETTINGS_DEFAULTS, normalizeAppSettings, appTitle, ratioLevel,
         normalizeState, flattenBudget, budgetToCsv, budgetToSheet, maskBudget, sampleState
     };
 
