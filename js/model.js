@@ -1315,14 +1315,15 @@
     const PREF_HIDDEN_KEYS = ["allocated", "spent", "remaining", "note"]; // + "col:<název sloupce>"
     const PREFS_DEFAULTS = Object.freeze({
         start: "last", startYear: null, startBudget: null, lastYear: null, lastBudget: null,
-        expand: "all", density: "normal", collapsed: {}, hidden: {}
+        expand: "last", density: "normal", collapsed: {}, hidden: {}
     });
     const PREFS_MAX_BUDGETS = 60; // kolik rozpočtů si pamatuje sbalení kapitol (nejstarší se zapomínají)
 
     /**
      * Osobní nastavení (app_users.prefs nebo kopie v prohlížeči) → úplné a ověřené.
-     * startYear: číslo roku nebo "current" (aktuální kalendářní rok); collapsed: { idRozpočtu: [id kapitol] };
-     * hidden: { KÓD rozpočtu: [klíče skrytých sloupců] } – platí pro rozpočet ve všech letech.
+     * startYear: číslo roku nebo "current" (aktuální kalendářní rok); expand: "last" (pamatovat si z minula),
+     * "all" nebo "main"; collapsed: { idRozpočtu: [id kapitol] } (ukládá se jen při "last");
+     * hidden: { "rok:KÓD": [klíče skrytých sloupců] } – pro rozpočet v konkrétním roce.
      */
     function normalizePrefs(raw) {
         const d = PREFS_DEFAULTS;
@@ -1338,7 +1339,7 @@
         const collapsed = map(r.collapsed, k => k.length <= 64, ids);
         const keys = Object.keys(collapsed);
         keys.slice(0, Math.max(0, keys.length - PREFS_MAX_BUDGETS)).forEach(k => { delete collapsed[k]; });
-        const hidden = map(r.hidden, k => !!code(k), v => ids(v).filter(k => PREF_HIDDEN_KEYS.indexOf(k) >= 0 || /^col:.{1,200}$/.test(k)));
+        const hidden = map(r.hidden, k => /^\d{4}:[A-Z0-9_-]{1,20}$/.test(k), v => ids(v).filter(k => PREF_HIDDEN_KEYS.indexOf(k) >= 0 || /^col:.{1,200}$/.test(k)));
         Object.keys(hidden).forEach(k => { if (!hidden[k].length) delete hidden[k]; });
         return {
             start: r.start === "fixed" ? "fixed" : d.start,
@@ -1346,7 +1347,7 @@
             startBudget: code(r.startBudget),
             lastYear: year(r.lastYear) === "current" ? null : year(r.lastYear),
             lastBudget: code(r.lastBudget),
-            expand: r.expand === "main" ? "main" : d.expand,
+            expand: r.expand === "main" || r.expand === "all" ? r.expand : d.expand,
             density: r.density === "compact" ? "compact" : d.density,
             collapsed, hidden
         };
@@ -1361,7 +1362,7 @@
         return { year: p.lastYear, budget: p.lastBudget };
     }
 
-    /** Výchozí sbalené kapitoly rozpočtu: "all" = nic sbaleného, "main" = sbalené hlavní kapitoly (vidět jen ony). */
+    /** Výchozí sbalené kapitoly rozpočtu: "main" = sbalené hlavní kapitoly (vidět jen ony), jinak nic sbaleného. */
     function defaultCollapsed(budget, expand) {
         const out = [];
         if (budget && expand === "main") walkChapters(budget, (ch, info) => { if (info.depth === 1) out.push(ch.id); });
