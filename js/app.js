@@ -812,17 +812,23 @@
                         <select class="acc" name="p_startBudget" aria-label="Rozpočet po přihlášení"${fixed && codes.length ? "" : " disabled"}>${codes.map(([v, l]) => `<option value="${esc(v)}"${v === startBudget ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
                     </div>
                 </fieldset>
+            </div>
+            <div class="card settings-card">
                 <fieldset class="settings-group">
                     <legend>Výchozí rozbalení kapitol</legend>
                     ${radio("p_expand", "last", "Pamatovat si z minula", "Kapitoly zůstanou sbalené tak, jak jste je v rozpočtu nechali naposledy.")}
                     ${radio("p_expand", "all", "Vše rozbalené")}
                     ${radio("p_expand", "main", "Jen hlavní kapitoly", "Podkapitoly a položky se ukážou po rozbalení.")}
                 </fieldset>
+            </div>
+            <div class="card settings-card">
                 <fieldset class="settings-group">
-                    <legend>Hustota tabulky</legend>
-                    ${radio("p_density", "normal", "Běžná")}
+                    <legend>Zobrazení položek</legend>
+                    ${radio("p_density", "normal", "Běžné")}
                     ${radio("p_density", "compact", "Kompaktní", "Nižší řádky, víc položek na obrazovce.")}
                 </fieldset>
+            </div>
+            <div class="card settings-card">
                 <fieldset class="settings-group">
                     <legend>Moje skryté sloupce</legend>
                     <p class="muted small">Zaškrtnuté sloupce v tabulce rozpočtu neuvidíte. Platí pro rozpočet ve vybraném roce${ui.year !== null ? ` (${esc(String(ui.year))})` : ""}, jiný rok vyberete nahoře v aplikaci. Na oprávnění to nemá vliv.</p>

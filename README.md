@@ -43,7 +43,7 @@ krok za krokem je v **[docs/NASAZENI.md](docs/NASAZENI.md)**.
 | Bezpečí dat | databáze: oprávnění kontroluje server (Row Level Security), denní šifrovaná záloha přes GitHub Actions; v prohlížeči: tlačítko **Zpět** (30 změn) a export JSON |
 | Export | záloha JSON (export, v režimu prohlížeče i import), Excel (.xlsx) za rozpočet nebo celý rok, tisk / PDF rozpočtu nebo celého roku |
 | Nastavení | ☰ → Nastavení: režim zobrazení světlý / tmavý / podle systému (ukládá se k účtu a platí na všech zařízeních, migrace 022; kdo si nevybral, má výchozí motiv od administrátora), účet (zobrazované jméno, e-mail, role) a změna hesla (se zadáním současného hesla); jinde v aplikaci se místo e-mailu ukazuje zobrazované jméno |
-| Osobní nastavení | ☰ → Nastavení (ukládá se k účtu, migrace 023): co otevřít po přihlášení (naposledy otevřený, nebo pevně zvolený rok a rozpočet), rozbalení kapitol (pamatovat si z minula pro každý rozpočet / vše rozbalené / jen hlavní kapitoly), vlastní skryté sloupce pro rozpočet v konkrétním roce (jen zobrazení, oprávnění nemění) a hustota tabulky (běžná / kompaktní) |
+| Osobní nastavení | ☰ → Nastavení (ukládá se k účtu, migrace 023): co otevřít po přihlášení (naposledy otevřený, nebo pevně zvolený rok a rozpočet), rozbalení kapitol (pamatovat si z minula pro každý rozpočet / vše rozbalené / jen hlavní kapitoly), vlastní skryté sloupce pro rozpočet v konkrétním roce (jen zobrazení, oprávnění nemění) a zobrazení položek (běžné / kompaktní) |
 | Ostatní | hledání v položkách a poznámkách, sbalení/rozbalení kapitol; formuláře se ukládají klávesou **Enter** (v poznámce Ctrl+Enter) |
 
 Pravidla převzatá z Budget-CSMP: kapitola sčítá přímé položky + podkapitoly (každá položka právě jednou),
