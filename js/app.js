@@ -280,6 +280,7 @@
     function measureSummary() {
         const summary = $("summary");
         document.documentElement.style.setProperty("--topbar-h", document.querySelector(".topbar").offsetHeight + "px");
+        document.documentElement.style.setProperty("--vw", document.documentElement.clientWidth + "px");
         if (summary.hidden) return;
         const compact = summary.classList.contains("compact");
         summary.classList.remove("animated", "compact"); // měří se plná podoba, synchronně, takže nic nebliká
@@ -2401,22 +2402,24 @@
         const y = currentYear();
         const local = store.mode === "local";
         const yl = y ? " " + y.year : "";
-        const entries = [
-            { label: "Exportovat zálohu (JSON)", value: "export", icon: "download" },
+        const entries = [];
+        // Záloha JSON obsahuje data všech rozpočtů – nabízí se jen administrátorovi (v lokálním režimu je jím uživatel vždy).
+        if (store.isAdmin()) entries.push({ label: "Exportovat zálohu (JSON)", value: "export", icon: "download" });
+        entries.push(
             { label: "Exportovat rok" + yl + " do Excelu", value: "xlsx", icon: "sheet", disabled: !y || !y.budgets.length },
             { label: "Tisk / PDF – celý rok" + yl, value: "print", icon: "print", disabled: !y || !y.budgets.length }
-        ];
+        );
         if (!local) entries.push({ label: "Načíst znovu ze serveru", value: "refresh", icon: "refresh" });
         if (local) {
             entries.push({ sep: true },
                 { label: "Importovat zálohu…", value: "import", icon: "upload" },
                 { label: "Obnovit ukázková data…", value: "reset", icon: "trash", danger: true });
         }
-        entries.push({ sep: true }, { label: local ? "Nastavení (vzhled)" : "Nastavení (účet a vzhled)", value: "settings", icon: "settings" });
+        entries.push({ sep: true }, { label: "Nastavení", value: "settings", icon: "settings" });
         if (!local) entries.push({ sep: true }, { label: "Odhlásit se", value: "signout", icon: "logout" });
         const r = $("menuBtn").getBoundingClientRect();
         const choice = await popupMenu(entries, { x: r.right, y: r.bottom + 4, alignRight: true, returnFocus: $("menuBtn") });
-        if (choice === "export") exportJson();
+        if (choice === "export" && store.isAdmin()) exportJson();
         else if (choice === "xlsx") exportYearXlsx();
         else if (choice === "print") printYear();
         else if (choice === "refresh") runSafe("Načteno ze serveru", () => store.refresh());

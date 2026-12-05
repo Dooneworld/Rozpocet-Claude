@@ -21,6 +21,10 @@
     --warn-text: #6b4e00;
     --bar-bg: #e3e9f0;
     --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .08);
+    --glass-bg: rgba(244, 246, 249, .55);
+    --glass-edge: rgba(255, 255, 255, .7);
+    --glass-rim: rgba(255, 255, 255, .95);
+    --glass-rim-glow: rgba(255, 255, 255, .45);
     --radius: 10px;
     --tap: 44px;
     color-scheme: light;
@@ -50,6 +54,10 @@
         --warn-text: #f3d98b;
         --bar-bg: #2a3440;
         --shadow: none;
+        --glass-bg: rgba(15, 20, 26, .55);
+        --glass-edge: rgba(255, 255, 255, .10);
+        --glass-rim: rgba(255, 255, 255, .28);
+        --glass-rim-glow: rgba(255, 255, 255, .06);
         color-scheme: dark;
     }
 }
@@ -77,6 +85,10 @@
     --warn-text: #f3d98b;
     --bar-bg: #2a3440;
     --shadow: none;
+    --glass-bg: rgba(15, 20, 26, .55);
+    --glass-edge: rgba(255, 255, 255, .10);
+    --glass-rim: rgba(255, 255, 255, .28);
+    --glass-rim-glow: rgba(255, 255, 255, .06);
     color-scheme: dark;
 }
 
@@ -183,9 +195,20 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 .summary.animated > .stat { transition: height .25s ease, padding .25s ease; }
 .summary.animated .stat-value { transition: font-size .25s ease; }
 .summary.animated .stat-sub, .summary.animated .stat > .bar { transition: opacity .15s ease; }
+/* Podklad pod zploštělými kartami: poloprůhledné sklo s rozmazáním a spodní hranou zaoblenou
+   jako okraj sklenice (eliptické rohy, světlý odlesk na hraně, jemný stín pod ní). */
 .summary::before {
-    content: ""; position: absolute; left: -16px; right: -16px; top: -8px; height: calc(var(--cmp-h) + 16px);
-    background: var(--bg); opacity: 0; transition: opacity .2s ease; pointer-events: none;
+    /* přes celou šířku okna (--vw = šířka bez posuvníku), takže navazuje na horní lištu bez schodu po stranách */
+    content: ""; position: absolute; left: calc(50% - var(--vw, 100vw) / 2); right: calc(50% - var(--vw, 100vw) / 2);
+    top: -8px; height: calc(var(--cmp-h) + 16px);
+    background:
+        linear-gradient(to bottom, transparent 55%, var(--glass-rim-glow) 100%),
+        var(--glass-bg);
+    -webkit-backdrop-filter: blur(14px) saturate(160%); backdrop-filter: blur(14px) saturate(160%);
+    border-bottom: 1px solid var(--glass-edge);
+    border-radius: 0 0 28px 28px / 0 0 18px 18px;
+    box-shadow: inset 0 -2px 1px -1px var(--glass-rim), 0 10px 22px -12px rgba(16, 24, 40, .35);
+    opacity: 0; transition: opacity .2s ease; pointer-events: none;
 }
 .summary.compact::before { opacity: 1; pointer-events: auto; }
 .summary.compact > .stat { height: var(--stat-c); padding-top: 8px; padding-bottom: 8px; }
@@ -511,7 +534,6 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .stat { padding: 10px 12px; }
     .stat-value { font-size: 18px; }
     .summary { --stat-c: 54px; --cmp-h: calc(2 * var(--stat-c) + 8px); }
-    .summary::before { left: -12px; right: -12px; }
     .summary.compact > .stat { padding-top: 7px; padding-bottom: 7px; }
     .summary.compact .stat-value { font-size: 15px; }
     .col-head { display: none; }
