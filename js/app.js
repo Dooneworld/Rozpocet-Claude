@@ -208,7 +208,8 @@
     function renderYears() {
         const sel = $("yearSelect");
         sel.innerHTML = state().years.map(y => `<option value="${y.year}"${y.year === ui.year ? " selected" : ""}>${y.year}</option>`).join("")
-            + (store.isAdmin() ? `<option value="__new">+ Nový rok…</option>` : "");
+            + (store.isAdmin() ? `<option value="__new">+ Nový rok…</option>` : "")
+            + (store.isAdmin() && currentYear() ? `<option value="__rename">Přejmenovat rok ${esc(ui.year)}…</option><option value="__delete">Smazat rok ${esc(ui.year)}…</option>` : "");
         sel.hidden = !state().years.length && !store.isAdmin();
     }
 
@@ -2380,6 +2381,56 @@
         }).then(() => renderYears());
     }
 
+    function renameYearDialog() {
+        const year = ui.year;
+        if (!M.getYear(state(), year)) return;
+        openDialog({
+            title: "Přejmenovat rok " + year,
+            body: field("year", "Nový rok", String(year), { number: true, required: true })
+                + `<p class="muted small">Všechny rozpočty roku ${esc(year)} se i s kapitolami, položkami, čerpáním, právy a historií přesunou pod nový rok.</p>`,
+            actions: [{ label: "Zrušit", value: "cancel" }, { label: "Přejmenovat", value: "ok", cls: "btn-primary" }],
+            onSubmit: async (_, form) => {
+                const v = formValues(form);
+                const next = Number(v.year);
+                if (!Number.isInteger(next) || next < 1900 || next > 2999) throw new Error("Neplatný rok.");
+                if (next === year) return;
+                if (M.getYear(state(), next)) throw new Error("Rok " + next + " už existuje.");
+                await run("Rok " + year + " přejmenován na " + next, async () => {
+                    await store.renameYear(year, next);
+                    ui.year = next;
+                });
+            }
+        }).then(() => renderYears());
+    }
+
+    function deleteYearDialog() {
+        const year = ui.year;
+        const y = M.getYear(state(), year);
+        if (!y) return;
+        const count = y.budgets.length;
+        const what = count === 0 ? "Rok zatím nemá žádný rozpočet."
+            : count === 1 ? "Smaže se i <b>1 rozpočet</b> se všemi kapitolami, položkami, čerpáním a historií."
+            : `Smažou se i <b>všechny rozpočty roku (${count})</b> se všemi kapitolami, položkami, čerpáním a historií.`;
+        openDialog({
+            title: "Smazat rok " + year + "?",
+            body: `<p>${what}`
+                + (store.mode === "local" ? " Akci lze vrátit tlačítkem Zpět." : " Akci nelze vrátit (obnova jen ze zálohy).") + `</p>`
+                + field("confirm", "Pro potvrzení napište rok " + year, "", { required: true, maxlength: 4, number: true }),
+            actions: [{ label: "Zrušit", value: "cancel" }, { label: "Smazat rok", value: "ok", cls: "btn-danger" }],
+            onSubmit: async (_, form) => {
+                const v = formValues(form);
+                if (String(v.confirm || "").trim() !== String(year)) throw new Error("Rok nesouhlasí – nic nebylo smazáno.");
+                await run("Smazán rok " + year, async () => {
+                    await store.deleteYear(year);
+                    ui.year = null;
+                    ui.budget = null;
+                    ensureSelection();
+                    if (ui.year !== null) await store.loadYear(ui.year);
+                });
+            }
+        }).then(() => renderYears());
+    }
+
     function addBudgetDialog() {
         openDialog({
             title: "Nový rozpočet v roce " + ui.year,
@@ -2836,6 +2887,8 @@
         $("authForm").addEventListener("submit", onLogin);
         $("yearSelect").addEventListener("change", e => {
             if (e.target.value === "__new") { renderYears(); addYearDialog(); return; }
+            if (e.target.value === "__rename") { renderYears(); renameYearDialog(); return; }
+            if (e.target.value === "__delete") { renderYears(); deleteYearDialog(); return; }
             selectYear(e.target.value);
         });
         $("menuBtn").addEventListener("click", manageDialog);
