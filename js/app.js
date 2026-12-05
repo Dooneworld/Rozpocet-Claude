@@ -280,6 +280,7 @@
     function measureSummary() {
         const summary = $("summary");
         document.documentElement.style.setProperty("--topbar-h", document.querySelector(".topbar").offsetHeight + "px");
+        document.documentElement.style.setProperty("--vw", document.documentElement.clientWidth + "px");
         if (summary.hidden) return;
         const compact = summary.classList.contains("compact");
         summary.classList.remove("animated", "compact"); // měří se plná podoba, synchronně, takže nic nebliká
