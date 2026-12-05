@@ -1281,6 +1281,77 @@
         return "";
     }
 
+    // ------------------------------------------------------------ osobní nastavení uživatele (migrace 023)
+
+    const PREF_HIDDEN_KEYS = ["allocated", "spent", "remaining", "note"]; // + "col:<název sloupce>"
+    const PREFS_DEFAULTS = Object.freeze({
+        start: "last", startYear: null, startBudget: null, lastYear: null, lastBudget: null,
+        expand: "all", density: "normal", collapsed: {}, hidden: {}
+    });
+    const PREFS_MAX_BUDGETS = 60; // kolik rozpočtů si pamatuje sbalení kapitol (nejstarší se zapomínají)
+
+    /**
+     * Osobní nastavení (app_users.prefs nebo kopie v prohlížeči) → úplné a ověřené.
+     * startYear: číslo roku nebo "current" (aktuální kalendářní rok); collapsed: { idRozpočtu: [id kapitol] };
+     * hidden: { KÓD rozpočtu: [klíče skrytých sloupců] } – platí pro rozpočet ve všech letech.
+     */
+    function normalizePrefs(raw) {
+        const d = PREFS_DEFAULTS;
+        const r = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+        const year = v => v === "current" ? v : (Number.isInteger(v) && v >= 1900 && v <= 3000 ? v : null);
+        const code = v => typeof v === "string" && /^[A-Z0-9_-]{1,20}$/.test(v) ? v : null;
+        const ids = v => Array.isArray(v) ? v.filter(x => typeof x === "string" && x.length <= 64).slice(0, 2000) : [];
+        const map = (v, keyOk, valOk) => {
+            const out = {};
+            if (v && typeof v === "object" && !Array.isArray(v)) Object.keys(v).forEach(k => { if (keyOk(k)) out[k] = valOk(v[k]); });
+            return out;
+        };
+        const collapsed = map(r.collapsed, k => k.length <= 64, ids);
+        const keys = Object.keys(collapsed);
+        keys.slice(0, Math.max(0, keys.length - PREFS_MAX_BUDGETS)).forEach(k => { delete collapsed[k]; });
+        const hidden = map(r.hidden, k => !!code(k), v => ids(v).filter(k => PREF_HIDDEN_KEYS.indexOf(k) >= 0 || /^col:.{1,200}$/.test(k)));
+        Object.keys(hidden).forEach(k => { if (!hidden[k].length) delete hidden[k]; });
+        return {
+            start: r.start === "fixed" ? "fixed" : d.start,
+            startYear: year(r.startYear),
+            startBudget: code(r.startBudget),
+            lastYear: year(r.lastYear) === "current" ? null : year(r.lastYear),
+            lastBudget: code(r.lastBudget),
+            expand: r.expand === "main" ? "main" : d.expand,
+            density: r.density === "compact" ? "compact" : d.density,
+            collapsed, hidden
+        };
+    }
+
+    /** Rok a rozpočet, které se otevřou po přihlášení: { year, budget } (null = nechat na aplikaci). */
+    function startTarget(prefs, nowYear) {
+        const p = normalizePrefs(prefs);
+        if (p.start === "fixed" && (p.startYear || p.startBudget)) {
+            return { year: p.startYear === "current" ? nowYear : p.startYear, budget: p.startBudget };
+        }
+        return { year: p.lastYear, budget: p.lastBudget };
+    }
+
+    /** Výchozí sbalené kapitoly rozpočtu: "all" = nic sbaleného, "main" = sbalené hlavní kapitoly (vidět jen ony). */
+    function defaultCollapsed(budget, expand) {
+        const out = [];
+        if (budget && expand === "main") walkChapters(budget, (ch, info) => { if (info.depth === 1) out.push(ch.id); });
+        return out;
+    }
+
+    /** Nastaví sbalení kapitoly v rozpočtu (klíč = id rozpočtu); první změna v rozpočtu vychází z výchozího rozbalení. Mění prefs. */
+    function setChapterCollapsed(prefs, budget, chapterId, collapsed, key) {
+        key = key || budget.id; // lokálně rozpočty id nemají – aplikace předá „rok:KÓD“
+        const current = prefs.collapsed[key] || defaultCollapsed(budget, prefs.expand);
+        const next = current.filter(id => id !== chapterId);
+        if (collapsed && chapterId) next.push(chapterId);
+        delete prefs.collapsed[key]; // naposledy změněný rozpočet na konec (zapomínají se nejstarší)
+        prefs.collapsed[key] = next;
+        const keys = Object.keys(prefs.collapsed);
+        keys.slice(0, Math.max(0, keys.length - PREFS_MAX_BUDGETS)).forEach(k => { delete prefs.collapsed[k]; });
+        return prefs;
+    }
+
     const api = {
         SCHEMA_VERSION, KIND, COLUMN_TYPES, AMOUNT_COLUMNS, RIGHT_KEYS, SPENDING_LEVELS, FULL_RIGHTS, NO_RIGHTS, canEditAnyField, canViewSpending,
         setYearLocked, isYearLocked, isBudgetLocked, readOnlyRights,
@@ -1296,6 +1367,7 @@
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets, sameColumns, moveItemLostColumns,
         historyColumn, historyVisible, historyFormField,
         THEME_VALUES, APP_SETTINGS_DEFAULTS, normalizeAppSettings, appTitle, ratioLevel,
+        PREF_HIDDEN_KEYS, PREFS_DEFAULTS, normalizePrefs, startTarget, defaultCollapsed, setChapterCollapsed,
         normalizeState, flattenBudget, budgetToCsv, budgetToSheet, maskBudget, sampleState
     };
 

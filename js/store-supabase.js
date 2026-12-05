@@ -161,6 +161,10 @@
             const look = await this.client.from("app_users").select("theme").eq("user_id", this.user.id).maybeSingle();
             this.user.themeReady = !look.error;
             this.user.theme = !look.error && look.data ? look.data.theme || null : null;
+            // osobní nastavení u účtu (migrace 023; bez ní se pamatují jen v prohlížeči)
+            const own2 = await this.client.from("app_users").select("prefs").eq("user_id", this.user.id).maybeSingle();
+            this.user.prefsReady = !own2.error;
+            this.user.prefs = !own2.error && own2.data ? own2.data.prefs || {} : null;
             this.user.isAdmin = admin === true;
             // právo Správa roků (migrace 020; bez ní jen administrátor)
             const years = await this.client.rpc("can_manage_years");
@@ -181,6 +185,12 @@
             if (!this.user || !this.user.themeReady) return;
             await this._rpc("set_my_theme", { p_theme: theme || null });
             this.user.theme = theme || null;
+        },
+        /** Uloží osobní nastavení k účtu přihlášeného uživatele (celý objekt). */
+        async savePrefs(prefs) {
+            if (!this.user || !this.user.prefsReady) return;
+            await this._rpc("set_my_prefs", { p_prefs: prefs });
+            this.user.prefs = prefs;
         },
         /** Jméno uživatele pro výpisy, nebo "" (pak se použije e-mail). */
         userName(userId) { return (userId && this.userNames && this.userNames.get(userId)) || ""; },

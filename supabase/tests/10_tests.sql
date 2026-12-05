@@ -1216,3 +1216,24 @@ select expect_error($q$ update app_users set theme = 'modry' where true $q$, '23
 set role anon;
 select expect_error($q$ select set_my_theme('dark') $q$, '42501');
 reset role;
+
+-- ---------------------------------------------------------------- osobní nastavení (migrace 023)
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+do $$ begin
+    assert (select prefs = '{}'::jsonb from app_users where user_id = auth.uid()), 'výchozí prázdné nastavení';
+    perform set_my_prefs('{"start": "fixed", "startYear": 2026, "density": "compact"}');
+    assert (select prefs ->> 'density' from app_users where user_id = auth.uid()) = 'compact', 'uživatel si uloží nastavení';
+    update app_users set prefs = '{}' where user_id = auth.uid();
+    assert (select prefs ->> 'start' from app_users where user_id = auth.uid()) = 'fixed', 'přímý zápis jen admin (RLS)';
+end $$;
+select expect_error($q$ select set_my_prefs('[1, 2]') $q$, '22023');
+select expect_error($q$ select set_my_prefs(null) $q$, '22023');
+select expect_error($q$ select set_my_prefs(jsonb_build_object('x', repeat('a', 70000))) $q$, '23514');
+reset role;
+do $$ begin
+    assert (select count(*) from app_users where prefs <> '{}'::jsonb) = 1, 'mění jen vlastní řádek';
+end $$;
+set role anon;
+select expect_error($q$ select set_my_prefs('{}') $q$, '42501');
+reset role;

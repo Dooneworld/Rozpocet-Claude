@@ -17,6 +17,7 @@
     const APPSET_KEY = "rozpocet-csmp:app-settings:v1"; // kopie nastavení aplikace (název, motiv) pro rychlé vykreslení
     const ANNOUNCE_KEY = "rozpocet-csmp:announcement-hidden:v1"; // skryté oznámení (čas jeho poslední změny)
     const ACTIVITY_KEY = "rozpocet-csmp:activity:v1"; // poslední aktivita uživatele (sdílená mezi okny)
+    const PREFS_KEY = "rozpocet-csmp:prefs:v1"; // kopie osobního nastavení (u účtu od migrace 023) + userId, komu patří
     const THEMES = [
         { value: "system", label: "Podle systému", hint: "Řídí se nastavením telefonu nebo počítače." },
         { value: "light", label: "Světlý" },
@@ -32,11 +33,17 @@
     const config = window.APP_CONFIG || {};
     const remote = !!(config.supabaseUrl && config.supabaseAnonKey);
     let store;
-    let ui = { year: null, budget: null, view: "budget", adminTab: "users", collapsed: {}, search: "" };
+    let ui = { year: null, budget: null, view: "budget", adminTab: "users", search: "" };
     // null = výchozí motiv podle administrátora (Administrace → Nastavení). Volba se ukládá k účtu
     // (migrace 022); localStorage drží jen kopii pro rychlé vykreslení a userId, komu patří.
     let settings = { theme: null, userId: null };
     let cachedAppSettings = M.normalizeAppSettings(readJsonSafe(APPSET_KEY));
+    // osobní nastavení: start, sbalené kapitoly, výchozí rozbalení, vlastní skryté sloupce, hustota (Nastavení → Osobní nastavení)
+    let prefs = M.normalizePrefs(readJsonSafe(PREFS_KEY));
+    let prefsOwner = (readJsonSafe(PREFS_KEY) || {}).userId || null;
+    let prefsTimer = null;
+    let starting = true; // během otevírání po přihlášení se „naposledy otevřený rozpočet“ nepřepisuje
+    let prefsBudget = null; // rozpočet zvolený v Nastavení → Skryté sloupce
     let meta = { lastExport: null, changesSinceExport: 0 };
     let editing = null; // { kind: "item"|"chapter", id, version } – otevřený formulář úprav
     let formGuard = null; // { key, initial, version, original, dirty } – rozepsaný formulář s konceptem
@@ -68,7 +75,99 @@
         }
     }
 
-    function saveUi() { writeJson(UI_KEY, ui); }
+    function saveUi() {
+        writeJson(UI_KEY, ui);
+        if (!starting && ui.year !== null && ui.budget && (prefs.lastYear !== ui.year || prefs.lastBudget !== ui.budget)) {
+            prefs.lastYear = ui.year;
+            prefs.lastBudget = ui.budget;
+            savePrefs();
+        }
+    }
+
+    // ------------------------------------------------------------ osobní nastavení
+
+    /** Uloží osobní nastavení: hned do prohlížeče, k účtu se zpožděním (víc změn = jeden zápis). */
+    function savePrefs() {
+        writeJson(PREFS_KEY, Object.assign({ userId: prefsOwner }, prefs));
+        if (!(store && store.mode === "remote" && store.user && store.user.prefsReady)) return;
+        clearTimeout(prefsTimer);
+        prefsTimer = setTimeout(flushPrefs, 600);
+    }
+
+    /** Odešle čekající změnu osobního nastavení do databáze hned. */
+    function flushPrefs() {
+        if (!prefsTimer) return Promise.resolve();
+        clearTimeout(prefsTimer);
+        prefsTimer = null;
+        if (!(store && store.mode === "remote" && store.user && store.user.prefsReady)) return Promise.resolve();
+        return store.savePrefs(JSON.parse(JSON.stringify(prefs)))
+            .catch(e => toast("Osobní nastavení se nepodařilo uložit: " + e.message));
+    }
+
+    /**
+     * Po přihlášení převezme osobní nastavení z účtu. Je-li u účtu prázdné, nahraje tam
+     * nastavení z tohoto prohlížeče (pokud nepatří jinému uživateli).
+     */
+    function syncUserPrefs() {
+        const user = store.mode === "remote" ? store.user : null;
+        if (!user || !user.prefsReady) return;
+        const fromDb = user.prefs && typeof user.prefs === "object" ? user.prefs : {};
+        let upload = false;
+        if (Object.keys(fromDb).length) prefs = M.normalizePrefs(fromDb);
+        else if (prefsOwner && prefsOwner !== user.id) prefs = M.normalizePrefs(null);
+        else upload = JSON.stringify(prefs) !== JSON.stringify(M.normalizePrefs(null));
+        prefsOwner = user.id;
+        writeJson(PREFS_KEY, Object.assign({ userId: prefsOwner }, prefs));
+        applyDensity();
+        if (upload) { savePrefs(); flushPrefs(); }
+    }
+
+    function applyDensity() {
+        const root = document.documentElement;
+        if (prefs.density === "compact") root.setAttribute("data-density", "compact");
+        else root.removeAttribute("data-density");
+    }
+
+    /** Klíč rozpočtu pro zapamatované sbalení: id v databázi, lokálně „rok:KÓD“. */
+    function collapseKey(b) { return b.id || ui.year + ":" + b.code; }
+
+    const defaultCollapsedMemo = new WeakMap();
+    /** Je kapitola sbalená? Uložené sbalení rozpočtu, jinak výchozí rozbalení z osobního nastavení. */
+    function isCollapsed(b, chapterId) {
+        const saved = prefs.collapsed[collapseKey(b)];
+        if (saved) return saved.indexOf(chapterId) >= 0;
+        let memo = defaultCollapsedMemo.get(b);
+        if (!memo || memo.expand !== prefs.expand) {
+            memo = { expand: prefs.expand, set: new Set(M.defaultCollapsed(b, prefs.expand)) };
+            defaultCollapsedMemo.set(b, memo);
+        }
+        return memo.set.has(chapterId);
+    }
+
+    function setCollapsed(b, chapterId, collapsed) {
+        if (!b || isCollapsed(b, chapterId) === collapsed) return;
+        M.setChapterCollapsed(prefs, b, chapterId, collapsed, collapseKey(b));
+        savePrefs();
+    }
+
+    /** Vlastní skryté sloupce aktuálního rozpočtu (jen zobrazení, oprávnění nemění). */
+    function ownHidden() {
+        const b = currentBudget();
+        return new Set(b && prefs.hidden[b.code] || []);
+    }
+    /** Skryté částky a poznámka v tabulce: podle práv role + vlastní volby. */
+    function viewHidden(rights) {
+        const own = ownHidden();
+        if (!own.size) return rights.hidden;
+        const all = new Set(rights.hidden);
+        own.forEach(k => all.add(k));
+        return all;
+    }
+    /** Vlastní sloupce v tabulce: viditelné podle práv a neskryté uživatelem. */
+    function tableColumns(root, rights) {
+        const own = ownHidden();
+        return visibleColumns(root, rights).filter(c => !own.has("col:" + c.name));
+    }
     function saveMeta() { writeJson(META_KEY, meta); }
 
     function showBanner(text) {
@@ -447,7 +546,7 @@
     /** Spočítá rámec stránky, měřítko vlastních sloupců a stopy mřížky pro každou hlavní kapitolu. */
     function layoutColumns(b) {
         const main = $("main"), rootEl = document.documentElement;
-        if (b) layoutSpecs = ["expense", "income"].flatMap(k => b[k]).map(r => ({ id: r.id, widths: visibleColumns(r).map(M.widthOf) }));
+        if (b) layoutSpecs = ["expense", "income"].flatMap(k => b[k]).map(r => ({ id: r.id, widths: tableColumns(r).map(M.widthOf) }));
         if (!b && b !== undefined) layoutSpecs = [];
         const hasCols = layoutSpecs.some(x => x.widths.length);
         const pad = parseFloat(getComputedStyle(main).paddingLeft) || 0;
@@ -512,7 +611,8 @@
         const manage = rights.columns;
         const amounts = canManageBudget(); // pořadí částek je společné pro celý rozpočet
         const all = root.columns || [];
-        const cols = visibleColumns(root, rights);
+        const cols = tableColumns(root, rights);
+        const hid = viewHidden(rights);
         const rid = esc(root.id);
         const drag = (group, key, index, label) => (group === "amt" ? amounts : manage)
             ? ` draggable="true" data-drag="${group}" data-key="${esc(key)}" data-root="${rid}" data-index="${index}" title="${esc(label)} – přetažením změníte pořadí${group === "x" ? ", kliknutím upravíte" : ""}"`
@@ -524,7 +624,7 @@
                 ? `<button type="button" class="h-col h-x${c.type === "number" ? " num" : ""}" data-action="column-menu" data-id="${esc(c.id)}"${drag("x", c.id, all.indexOf(c), c.name)}>${esc(c.name)}</button>`
                 : `<span class="h-col${c.type === "number" ? " num" : ""}"${drag("x", c.id, all.indexOf(c), c.name)}>${esc(c.name)}</span>`).join("")}${xPad(cols)}
             <span class="h-sep">${manage ? `<button type="button" class="col-add" data-action="column-add" data-id="${rid}" aria-label="Přidat další pole do kapitoly ${esc(root.name)}" data-tip="Přidat další pole">+</button>` : ""}</span>
-            ${amountOrderOf(root).map((k, i) => rights.hidden.has(k)
+            ${amountOrderOf(root).map((k, i) => hid.has(k)
                 ? `<span class="h-col h-amt num" aria-hidden="true"></span>`
                 : `<span class="h-col h-amt num"${drag("amt", k, i, AMOUNT_LABEL[kind][k])}>${AMOUNT_LABEL[kind][k]}</span>`).join("")}
             <span></span>
@@ -563,12 +663,13 @@
     function renderChapter(ch, infos) {
         const info = infos[ch.id];
         const t = M.chapterTotals(ch);
-        const collapsed = !ui.search && ui.collapsed[ch.id];
         const b = currentBudget();
+        const collapsed = !ui.search && isCollapsed(b, ch.id);
         const items = ch.items.map((it, i) => ({ it, i })).filter(x => !ui.search || itemMatches(x.it) || matchesSearch(ch.name));
         const children = ch.children.filter(chapterMatches);
         const rights = store.chapterRights(b, info.root.id);
-        const cols = visibleColumns(info.root, rights);
+        const cols = tableColumns(info.root, rights);
+        const hid = viewHidden(rights);
         const menu = canEdit() && (rights.structure || rights.columns || canManageBudget());
         return `
         <article class="chapter depth-${Math.min(info.depth, 4)}" style="--lvl:${info.depth - 1};${info.depth === 1 ? xcolsStyle(ch) : ""}" data-chapter="${esc(ch.id)}">
@@ -580,12 +681,12 @@
                     <span class="name" title="${esc(ch.name)}">${esc(ch.name) || '<em class="muted">(bez názvu)</em>'}</span>
                 </span>
                 ${extraCells(cols, null, ch)}
-                ${amountCells(info.root, info.kind, t.allocated, t.spent, rights.hidden)}
+                ${amountCells(info.root, info.kind, t.allocated, t.spent, hid)}
                 ${menu ? `<button type="button" class="icon-btn more" data-action="chapter-menu" data-id="${esc(ch.id)}" aria-label="Akce kapitoly ${esc(info.number)}">⋯</button>` : `<span></span>`}
             </div>
             ${collapsed ? "" : `
             <div class="chapter-body">
-                ${items.map(({ it, i }) => renderItem(b, it, M.itemNumber(info, ch, i), info, rights, cols)).join("")}
+                ${items.map(({ it, i }) => renderItem(b, it, M.itemNumber(info, ch, i), info, rights, cols, hid)).join("")}
                 ${children.map(c => renderChapter(c, infos)).join("")}
                 ${rights.structure ? `<div class="row add-row">
                     <button type="button" class="btn btn-ghost btn-sm" data-action="add-item" data-id="${esc(ch.id)}">+ Položka</button>
@@ -595,7 +696,7 @@
         </article>`;
     }
 
-    function renderItem(b, it, number, info, rights, cols) {
+    function renderItem(b, it, number, info, rights, cols, hid) {
         const name = esc(it.name) || '<em class="muted">(bez názvu)</em>';
         const edit = M.canEditAnyField(rights);
         const open = edit; // okno položky jen pro toho, kdo v ní smí něco měnit (ne v uzavřeném roce)
@@ -606,10 +707,10 @@
                 <span class="c-num">${esc(number)}</span>
                 <span class="c-name">
                     ${open ? `<button type="button" class="link name" data-action="edit-item" data-id="${esc(it.id)}" title="${esc(it.name)}">${name}</button>` : `<span class="name" title="${esc(it.name)}">${name}</span>`}
-                    ${it.note && !rights.hidden.has("note") ? `<span class="note" title="${esc(it.note)}">${esc(it.note)}</span>` : ""}
+                    ${it.note && !hid.has("note") ? `<span class="note" title="${esc(it.note)}">${esc(it.note)}</span>` : ""}
                 </span>
                 ${extraCells(cols, it, null)}
-                ${amountCells(info.root, info.kind, it.allocated, it.spent, rights.hidden)}
+                ${amountCells(info.root, info.kind, it.allocated, it.spent, hid)}
                 ${edit ? `<button type="button" class="icon-btn more" data-action="item-menu" data-id="${esc(it.id)}" aria-label="Akce položky ${esc(number)}">⋯</button>` : `<span></span>`}
             </div>`;
     }
@@ -652,7 +753,101 @@
                         <span><b>${esc(t.label)}</b>${t.hint ? `<small>${esc(t.hint)}</small>` : ""}</span>
                     </label>`).join("")}
                 </fieldset>
+            </div>
+            ${renderPersonalSettings()}`;
+    }
+
+    const HIDDEN_LABEL = { allocated: "Naplánováno / Přiděleno", spent: "Čerpáno", remaining: "Zbývá", note: "Poznámka" };
+
+    /** Nastavení → Osobní nastavení: start, rozbalení, hustota, vlastní skryté sloupce. */
+    function renderPersonalSettings() {
+        const p = prefs;
+        const y = currentYear();
+        const budgets = y ? y.budgets : [];
+        const fixed = p.start === "fixed";
+        const years = state().years.map(x => x.year);
+        const yearOpts = [["current", "Aktuální rok (" + new Date().getFullYear() + ")"]].concat(years.slice().reverse().map(v => [v, String(v)]));
+        if (typeof p.startYear === "number" && years.indexOf(p.startYear) < 0) yearOpts.push([p.startYear, String(p.startYear)]);
+        const startYear = p.startYear === null ? "current" : p.startYear;
+        const codes = budgets.map(b => [b.code, b.code + " – " + b.name]);
+        if (p.startBudget && !codes.some(c => c[0] === p.startBudget)) codes.push([p.startBudget, p.startBudget]);
+        const startBudget = p.startBudget || (codes[0] && codes[0][0]) || "";
+        const radio = (name, value, label, hint) => `
+                    <label class="radio">
+                        <input type="radio" name="${name}" value="${value}"${p[name.slice(2)] === value ? " checked" : ""}>
+                        <span><b>${esc(label)}</b>${hint ? `<small>${hint}</small>` : ""}</span>
+                    </label>`;
+        // skryté sloupce: rozpočet vybraný v nastavení (výchozí aktuální), platí pro jeho kód ve všech letech
+        if (!budgets.some(b => b.code === prefsBudget)) prefsBudget = ui.budget;
+        const hb = budgets.find(b => b.code === prefsBudget) || null;
+        let hiddenHtml = `<p class="muted small">V tomto roce nemáte žádný rozpočet.</p>`;
+        if (hb) {
+            const own = new Set(p.hidden[hb.code] || []);
+            const names = [];
+            ["expense", "income"].forEach(k => hb[k].forEach(root => visibleColumns(root, store.chapterRights(hb, root.id))
+                .forEach(c => { if (names.indexOf(c.name) < 0) names.push(c.name); })));
+            own.forEach(k => { if (k.indexOf("col:") === 0 && names.indexOf(k.slice(4)) < 0) names.push(k.slice(4)); });
+            const keys = M.PREF_HIDDEN_KEYS.map(k => [k, HIDDEN_LABEL[k]]).concat(names.map(n => ["col:" + n, n]));
+            hiddenHtml = `
+                    ${budgets.length > 1 ? `<label class="pref-line"><span>Rozpočet</span> <select class="acc" name="p_hiddenBudget">${budgets.map(b => `<option value="${esc(b.code)}"${b.code === hb.code ? " selected" : ""}>${esc(b.code + " – " + b.name)}</option>`).join("")}</select></label>` : ""}
+                    <div class="pref-chips">${keys.map(([k, l]) => `<label class="chip-check"><input type="checkbox" name="p_hidden" value="${esc(k)}"${own.has(k) ? " checked" : ""}> ${esc(l)}</label>`).join("")}</div>`;
+        }
+        return `
+            <div class="card settings-card">
+                <fieldset class="settings-group">
+                    <legend>Po přihlášení otevřít</legend>
+                    ${radio("p_start", "last", "Naposledy otevřený rok a rozpočet")}
+                    ${radio("p_start", "fixed", "Vždy tento rok a rozpočet")}
+                    <div class="pref-line pref-indent">
+                        <select class="acc" name="p_startYear" aria-label="Rok po přihlášení"${fixed ? "" : " disabled"}>${yearOpts.map(([v, l]) => `<option value="${v}"${String(v) === String(startYear) ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
+                        <select class="acc" name="p_startBudget" aria-label="Rozpočet po přihlášení"${fixed && codes.length ? "" : " disabled"}>${codes.map(([v, l]) => `<option value="${esc(v)}"${v === startBudget ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
+                    </div>
+                </fieldset>
+                <fieldset class="settings-group">
+                    <legend>Výchozí rozbalení kapitol</legend>
+                    ${radio("p_expand", "all", "Vše rozbalené")}
+                    ${radio("p_expand", "main", "Jen hlavní kapitoly", "Podkapitoly a položky se ukážou po rozbalení.")}
+                    <p class="muted small">Sbalení kapitol si aplikace pamatuje pro každý rozpočet zvlášť. Změna výchozího rozbalení ho ve všech rozpočtech nastaví znovu.</p>
+                </fieldset>
+                <fieldset class="settings-group">
+                    <legend>Hustota tabulky</legend>
+                    ${radio("p_density", "normal", "Běžná")}
+                    ${radio("p_density", "compact", "Kompaktní", "Nižší řádky, víc položek na obrazovce.")}
+                </fieldset>
+                <fieldset class="settings-group">
+                    <legend>Moje skryté sloupce</legend>
+                    <p class="muted small">Zaškrtnuté sloupce v tabulce rozpočtu neuvidíte (platí pro rozpočet ve všech letech). Na oprávnění to nemá vliv.</p>
+                    ${hiddenHtml}
+                </fieldset>
             </div>`;
+    }
+
+    /** Změna v Osobním nastavení. */
+    function onPersonalChange(t) {
+        const name = t.name;
+        if (name === "p_start") {
+            prefs.start = t.value === "fixed" ? "fixed" : "last";
+            if (prefs.start === "fixed" && prefs.startYear === null) prefs.startYear = "current";
+            if (prefs.start === "fixed" && !prefs.startBudget) prefs.startBudget = ui.budget || null;
+        } else if (name === "p_startYear") prefs.startYear = t.value === "current" ? "current" : Number(t.value);
+        else if (name === "p_startBudget") prefs.startBudget = t.value || null;
+        else if (name === "p_expand") { prefs.expand = t.value === "main" ? "main" : "all"; prefs.collapsed = {}; }
+        else if (name === "p_density") { prefs.density = t.value === "compact" ? "compact" : "normal"; applyDensity(); }
+        else if (name === "p_hiddenBudget") { prefsBudget = t.value; renderSettings(); return; }
+        else if (name === "p_hidden") {
+            const code = prefsBudget || ui.budget;
+            if (!code) return;
+            const own = new Set(prefs.hidden[code] || []);
+            if (t.checked) own.add(t.value); else own.delete(t.value);
+            if (own.size) prefs.hidden[code] = Array.from(own); else delete prefs.hidden[code];
+        } else return;
+        prefs = M.normalizePrefs(prefs);
+        savePrefs();
+        if (name === "p_start") {
+            renderSettings();
+            const el = $("settingsView").querySelector(`input[name="p_start"][value="${prefs.start}"]`);
+            if (el) el.focus();
+        }
     }
 
     // ------------------------------------------------------------ administrace (jen administrátor)
@@ -1380,10 +1575,19 @@
             showLogin("Účet je zablokovaný. Obraťte se na administrátora.");
             return;
         }
+        starting = true;
         syncUserTheme();
+        syncUserPrefs();
+        // co otevřít: poslední, nebo pevně zvolený rok a rozpočet (Nastavení → Osobní nastavení)
+        const start = M.startTarget(prefs, new Date().getFullYear());
+        if (start.year !== null && M.getYear(state(), start.year)) ui.year = start.year;
+        const wantBudget = start.budget || ui.budget;
         ensureSelection();
         if (ui.year !== null) await store.loadYear(ui.year);
+        if (wantBudget && currentYear() && currentYear().budgets.some(b => b.code === wantBudget)) ui.budget = wantBudget;
         ensureSelection();
+        starting = false;
+        saveUi();
         render();
         Object.assign(bell, { open: false, tab: "new", budgetCode: null, lists: {}, unread: 0, seen: false });
         if (hasHistory()) loadBellTab("new", true); // počet novinek na zvonečku
@@ -2537,7 +2741,7 @@
             onSubmit: async (_, form) => {
                 const v = formValues(form);
                 if (!v.name) throw new Error("Vyplňte název kapitoly.");
-                if (parentId) delete ui.collapsed[parentId];
+                if (parentId) setCollapsed(currentBudget(), parentId, false);
                 await run("Přidána kapitola „" + v.name + "“", () => store.addChapter(currentBudget(), parent ? null : kind, parentId || null, v));
             }
         });
@@ -3356,8 +3560,8 @@
             case "column-add": if (canManageColumns(id)) columnFormDialog(null, id); break;
             case "column-menu": columnMenu(id); break;
             case "toggle":
-                if (ui.collapsed[id]) delete ui.collapsed[id]; else ui.collapsed[id] = true;
-                saveUi(); render(); break;
+                setCollapsed(currentBudget(), id, !isCollapsed(currentBudget(), id));
+                render(); break;
             case "undo": $("toast").hidden = true; undo(); break;
             case "change-password": changePasswordDialog(); break;
             case "hide-announcement":
@@ -3365,6 +3569,7 @@
                 renderAnnouncement();
                 break;
             case "sign-out":
+                flushPrefs();
                 adminData = null;
                 closeBell();
                 stopIdleTimer();
@@ -3376,15 +3581,21 @@
     function setAllCollapsed(collapsed) {
         const b = currentBudget();
         if (!b) return;
-        ui.collapsed = {};
-        if (collapsed) M.walkChapters(b, ch => { ui.collapsed[ch.id] = true; });
-        saveUi();
+        const ids = [];
+        if (collapsed) M.walkChapters(b, ch => { ids.push(ch.id); });
+        const key = collapseKey(b);
+        delete prefs.collapsed[key];
+        prefs.collapsed[key] = ids;
+        M.setChapterCollapsed(prefs, b, "", false, key); // jen zkrátí seznam zapamatovaných rozpočtů
+        savePrefs();
         render();
     }
 
     async function init() {
         const savedUi = readJson(UI_KEY);
-        if (savedUi) ui = Object.assign(ui, savedUi, { search: "" });
+        if (savedUi) { ui = Object.assign(ui, savedUi, { search: "" }); delete ui.collapsed; }
+        applyDensity();
+        document.addEventListener("visibilitychange", () => { if (document.hidden) flushPrefs(); });
         const savedSettings = readJson(SETTINGS_KEY);
         if (savedSettings && THEMES.some(t => t.value === savedSettings.theme)) settings = Object.assign(settings, savedSettings);
         applyBranding(cachedAppSettings);
@@ -3418,7 +3629,7 @@
         $("settingsView").addEventListener("change", e => {
             if (e.target.name === "theme") {
                 setTheme(e.target.value);
-            }
+            } else if (e.target.name && e.target.name.indexOf("p_") === 0) onPersonalChange(e.target);
         });
         $("adminView").addEventListener("change", onAdminChange);
         $("adminView").addEventListener("submit", onAdminSubmit);
