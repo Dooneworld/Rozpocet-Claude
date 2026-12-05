@@ -10,6 +10,7 @@
     "use strict";
 
     const M = window.BudgetModel;
+    const D = window.BudgetDrafts;
     const UI_KEY = "rozpocet-csmp:ui:v1";
     const META_KEY = "rozpocet-csmp:meta:v1";
     const SETTINGS_KEY = "rozpocet-csmp:settings:v1";
@@ -32,6 +33,8 @@
     let settings = { theme: "system" };
     let meta = { lastExport: null, changesSinceExport: 0 };
     let editing = null; // { kind: "item"|"chapter", id, version } – otevřený formulář úprav
+    let formGuard = null; // { key, initial, version, original, dirty } – rozepsaný formulář s konceptem
+    const drafts = new D.DraftStore((() => { try { return window.localStorage; } catch (e) { return null; } })());
     let adminData = null; // poslední načtená data záložky Administrace
     const rightsSel = { role: null, budget: null }; // výběr v kartě Podrobná práva v kapitolách
 
@@ -1159,6 +1162,7 @@
         $("dialogBody").innerHTML = opts.body || "";
         $("dialogError").hidden = true;
         $("dialogNotice").hidden = true;
+        delete $("dialogNotice").dataset.offline;
         const actions = opts.actions || [{ label: "Zavřít", value: "cancel" }];
         $("dialogActions").innerHTML = actions.map(a =>
             `<button type="submit" value="${esc(a.value)}" class="btn ${a.cls || "btn-ghost"}"${a.value === "cancel" ? " formnovalidate" : ""}>${esc(a.label)}</button>`).join("");
@@ -1175,6 +1179,7 @@
         const dlg = $("dialog");
         if (dlg.open) { if (typeof dlg.close === "function") dlg.close(); else dlg.removeAttribute("open"); }
         editing = null;
+        formGuard = null; // koncept zůstává (zavření Esc / gestem zpět); maže ho jen uložení nebo Zrušit
         if (dialogResolve) { const r = dialogResolve.resolve; dialogResolve = null; r(value); }
     }
 
@@ -1183,16 +1188,17 @@
         form.addEventListener("submit", async e => {
             e.preventDefault();
             const value = e.submitter ? e.submitter.value : "ok";
+            if (value === "cancel") discardDraft();
             if (value === "cancel" || !dialogResolve || !dialogResolve.onSubmit) { closeDialog(value === "cancel" ? null : value); return; }
             const buttons = form.querySelectorAll("#dialogActions button");
             buttons.forEach(b => { b.disabled = true; });
             try {
                 const ok = await dialogResolve.onSubmit(value, form);
-                if (ok !== false) closeDialog(value);
+                if (ok !== false) { discardDraft(); closeDialog(value); }
             } catch (err) {
-                if (err && err.handled) { closeDialog(null); return; }
+                if (err && err.handled) { discardDraft(); closeDialog(null); return; }
                 const el = $("dialogError");
-                el.textContent = err.message;
+                el.textContent = offlineMessage(err) || err.message;
                 el.hidden = false;
             } finally {
                 buttons.forEach(b => { b.disabled = false; });
@@ -1210,6 +1216,15 @@
             e.preventDefault();
             if (main && !main.disabled) form.requestSubmit(main);
         });
+        form.addEventListener("input", saveDraft);
+        form.addEventListener("change", saveDraft);
+        $("dialogNotice").addEventListener("click", e => { if (e.target.closest("[data-discard-draft]")) restoreInitial(); });
+        // obnovení nebo zavření stránky s rozepsaným formulářem: prohlížeč se zeptá (koncept je uložený i tak)
+        window.addEventListener("beforeunload", e => {
+            if (formGuard && formGuard.dirty && $("dialog").open) { e.preventDefault(); e.returnValue = ""; }
+        });
+        window.addEventListener("offline", () => showOfflineNotice(true));
+        window.addEventListener("online", () => showOfflineNotice(false));
         $("dialog").addEventListener("cancel", e => { e.preventDefault(); if (!(dialogResolve && dialogResolve.locked)) closeDialog(null); });
         $("dialog").addEventListener("click", e => {
             // klik na pozadí zavře jen nabídku akcí (formulář se nezavře omylem)
@@ -1225,6 +1240,97 @@
         const body = `<div class="sheet-list">${entries.map(en => en.sep ? `<hr>` :
             `<button type="button" class="sheet-btn${en.danger ? " danger" : ""}" data-sheet-action="${esc(en.value)}"${en.disabled ? " disabled" : ""}>${esc(en.label)}</button>`).join("")}</div>`;
         return openDialog({ title, body, actions: [{ label: "Zrušit", value: "cancel" }], sheet: true });
+    }
+
+    // ------------------------------------------------------------ koncepty rozepsaných formulářů
+
+    /**
+     * Ochrana rozepsaného formuláře (volá se hned po openDialog): hodnoty se při každé změně ukládají
+     * jako koncept do tohoto zařízení; při dalším otevření stejného formuláře se koncept obnoví.
+     * target = "item:<id>" / "new-item:<idKapitoly>" … ; version/original = verze záznamu pro kontrolu
+     * souběžných úprav. Vrací stav ochrany: jeho version/original platí pro uložení (u konceptu ze starší
+     * verze záznamu se tak při uložení ukáže dialog s rozdíly místo tichého přepsání).
+     */
+    function guardForm(target, version, original) {
+        const b = currentBudget();
+        const form = $("dialogForm");
+        const key = D.draftKey(store.user && store.user.id, b && b.id, target);
+        const initial = formValues(form);
+        const g = { key, initial, version, original, dirty: false };
+        const draft = drafts.load(key);
+        if (draft && D.changed(initial, draft.values)) {
+            Object.keys(draft.values).forEach(name => {
+                const el = form.elements[name];
+                if (el && !el.disabled && el.value !== undefined) el.value = draft.values[name];
+            });
+            if (draft.version !== undefined) { g.version = draft.version; g.original = draft.original; }
+            g.dirty = true;
+            const any = form.querySelector("#dialogBody input[name^='src_']");
+            if (any) any.dispatchEvent(new Event("input", { bubbles: true })); // přepočítat součet zdrojů
+            const when = new Date(draft.savedAt || Date.now());
+            const time = when.toLocaleString("cs-CZ", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+            const stale = version !== undefined && draft.version !== undefined && draft.version !== version
+                ? " Záznam mezitím upravil někdo jiný – při uložení uvidíte rozdíly." : "";
+            const el = $("dialogNotice");
+            el.innerHTML = esc("Obnoveny neuložené změny z " + time + "." + stale) + ` <button type="button" class="link-btn" data-discard-draft>Zahodit změny</button>`;
+            el.hidden = false;
+        } else if (draft) {
+            drafts.remove(key);
+        }
+        formGuard = g;
+        if (store.mode !== "local" && navigator.onLine === false) showOfflineNotice(true);
+        return g;
+    }
+
+    /** Uloží rozepsané hodnoty otevřeného formuláře jako koncept (nebo koncept smaže, když se nic nezměnilo). */
+    function saveDraft() {
+        const g = formGuard;
+        if (!g || !$("dialog").open) return;
+        const values = formValues($("dialogForm"));
+        g.dirty = D.changed(g.initial, values);
+        if (g.dirty) drafts.save(g.key, { values, version: g.version, original: g.original });
+        else drafts.remove(g.key);
+    }
+
+    function discardDraft() {
+        if (formGuard) drafts.remove(formGuard.key);
+    }
+
+    /** Tlačítko „Zahodit změny“ u obnoveného konceptu: vrátí formulář do původního stavu. */
+    function restoreInitial() {
+        const g = formGuard;
+        if (!g) return;
+        const form = $("dialogForm");
+        Object.keys(g.initial).forEach(name => { const el = form.elements[name]; if (el && !el.disabled) el.value = g.initial[name]; });
+        g.version = editing ? editing.version : g.version;
+        if (editing) g.original = editing.original;
+        drafts.remove(g.key);
+        g.dirty = false;
+        const any = form.querySelector("#dialogBody input[name^='src_']");
+        if (any) any.dispatchEvent(new Event("input", { bubbles: true }));
+        $("dialogNotice").hidden = true;
+    }
+
+    /** Hláška pro uložení, které selhalo kvůli výpadku spojení (jinak null). */
+    function offlineMessage(err) {
+        if (store.mode === "local" || !D.isNetworkError(err)) return null;
+        return "Jste offline, změna se neuložila." + (formGuard
+            ? " Rozepsané hodnoty zůstávají uložené v tomto zařízení – až bude připojení zpět, klikněte znovu na Uložit."
+            : " Zkuste to znovu, až bude připojení zpět.");
+    }
+
+    /** Při ztrátě / obnovení připojení upozorní v otevřeném formuláři. */
+    function showOfflineNotice(offline) {
+        if (store.mode === "local" || !formGuard || !$("dialog").open) return;
+        const el = $("dialogNotice");
+        if (offline) {
+            el.textContent = "Jste offline. Rozepsané změny se ukládají v tomto zařízení; uložit je půjde po obnovení připojení.";
+            el.dataset.offline = "1";
+            el.hidden = false;
+        } else if (el.dataset.offline) {
+            el.textContent = "Připojení je zpět, změny můžete uložit.";
+            delete el.dataset.offline;
+        }
     }
 
     // ------------------------------------------------------------ plovoucí nabídka (pravé tlačítko, ☰)
@@ -1633,7 +1739,6 @@
         return field("name", "Název položky", item ? item.name : "", { required: true, maxlength: 300, disabled: !r.structure })
             + (amounts.length ? `<div class="field-pair">${amounts.join("")}</div>` : "")
             + spent.block
-            + (kind === "expense" && r.allocated && r.spent ? `<p class="hint">Čerpáno nesmí být vyšší než naplánováno.</p>` : "")
             + (r.hidden.has("note") ? "" : field("note", "Poznámka", item ? item.note : "", { textarea: true, disabled: !r.note }))
             + (visible.length ? `<div class="field-grid">${visible.map(c => field("x_" + c.id, c.name + (c.type === "number" ? " (číslo)" : ""),
                 item ? item.extra[c.id] || "" : "", { maxlength: 200, number: c.type === "number", disabled: !r.extra })).join("")}</div>` : "")
@@ -1682,13 +1787,13 @@
             }
         });
         wireSourcesTotal();
+        guardForm("new-item:" + chapterId);
     }
 
     function editItemDialog(itemId) {
         const b = currentBudget();
         const f = M.findItem(b, itemId);
         if (!f) return;
-        const version = f.item.version;
         const original = flatItem(f.item);
         const kind = f.chapterInfo.kind;
         const cols = f.chapterInfo.root.columns || [];
@@ -1702,15 +1807,16 @@
                 const v = lockedValues(applySpentFields(formValues(form), f.item, kind, rights), f.item, cols, rights);
                 validateItemValues(v, cols, kind);
                 try {
-                    await run("Upravena položka „" + v.name + "“", () => store.updateItem(currentBudget(), itemId, toItemData(v, cols), version));
+                    await run("Upravena položka „" + v.name + "“", () => store.updateItem(currentBudget(), itemId, toItemData(v, cols), g.version));
                 } catch (e) {
-                    if (isConflict(e)) throw deferConflict(e, () => handleItemConflict(e, itemId, v, original));
+                    if (isConflict(e)) throw deferConflict(e, () => handleItemConflict(e, itemId, v, g.original));
                     throw e;
                 }
             }
         });
         wireSourcesTotal();
-        editing = { kind: "item", id: itemId, version };
+        const g = guardForm("item:" + itemId, f.item.version, original);
+        editing = { kind: "item", id: itemId, version: f.item.version, original };
     }
 
     // ------------------------------------------------------------ historie změn: panel historie (databázový režim)
@@ -2190,14 +2296,14 @@
                 await run("Přidána kapitola „" + v.name + "“", () => store.addChapter(currentBudget(), parent ? null : kind, parentId || null, v));
             }
         });
+        guardForm("new-chapter:" + (parentId || kind));
     }
 
     function editChapterDialog(chapterId) {
         const b = currentBudget();
         const f = M.findChapter(b, chapterId);
         if (!f) return;
-        const version = f.chapter.version;
-        const original = Object.assign({}, f.chapter);
+        const original = { name: f.chapter.name };
         openDialog({
             title: "Kapitola " + f.number,
             body: chapterForm(f.chapter),
@@ -2206,14 +2312,15 @@
                 const v = formValues(form);
                 if (!v.name) throw new Error("Vyplňte název kapitoly.");
                 try {
-                    await run("Upravena kapitola „" + v.name + "“", () => store.updateChapter(currentBudget(), chapterId, v, version));
+                    await run("Upravena kapitola „" + v.name + "“", () => store.updateChapter(currentBudget(), chapterId, v, g.version));
                 } catch (e) {
-                    if (isConflict(e)) throw deferConflict(e, () => handleChapterConflict(e, chapterId, v, original));
+                    if (isConflict(e)) throw deferConflict(e, () => handleChapterConflict(e, chapterId, v, g.original));
                     throw e;
                 }
             }
         });
-        editing = { kind: "chapter", id: chapterId, version };
+        const g = guardForm("chapter:" + chapterId, f.chapter.version, original);
+        editing = { kind: "chapter", id: chapterId, version: f.chapter.version, original };
     }
 
     // ------------------------------------------------------------ akce: vlastní sloupce hlavních kapitol
