@@ -228,7 +228,8 @@
         const btn = $("yearBtn");
         const admin = store.isAdmin();
         const manage = store.canManageYears();
-        const entries = state().years.map(y => ({
+        // nejnovější rok nahoře (sestupně podle čísla roku)
+        const entries = state().years.slice().sort((a, b) => b.year - a.year).map(y => ({
             label: String(y.year), value: "y:" + y.year, icon: false, current: y.year === ui.year, muted: !!y.locked,
             actions: y.locked
                 ? [manage ? { value: "u:" + y.year, icon: "lock", label: "Rok " + y.year + " je uzavřený – odemknout" }
@@ -2447,7 +2448,7 @@
         const years = state().years;
         const last = years.length ? years[years.length - 1].year : null;
         const suggestion = last ? last + 1 : new Date().getFullYear();
-        const copyOpts = years.map(y => `<option value="${y.year}"${y.year === last ? " selected" : ""}>Zkopírovat strukturu z roku ${y.year}</option>`).join("");
+        const copyOpts = years.slice().sort((a, b) => b.year - a.year).map(y => `<option value="${y.year}"${y.year === last ? " selected" : ""}>Zkopírovat strukturu z roku ${y.year}</option>`).join("");
         openDialog({
             title: "Nový rok",
             body: field("year", "Rok", String(suggestion), { number: true, required: true })
@@ -2680,7 +2681,7 @@
         const years = state().years.filter(y => !y.locked).map(y => y.year); // do uzavřeného roku kopírovat nelze
         if (!years.length) return;
         const pick = years.includes(srcYear) ? srcYear : years[years.length - 1];
-        const yearOpts = years.map(y => `<option value="${y}"${y === pick ? " selected" : ""}>${y}</option>`).join("");
+        const yearOpts = years.slice().sort((a, b) => b - a).map(y => `<option value="${y}"${y === pick ? " selected" : ""}>${y}</option>`).join("");
         openDialog({
             title: "Duplikovat rozpočet " + b.code,
             body: field("code", "Kód kopie (A–Z, číslice, _)", suggestCopyCode(b.code, pick), { required: true, maxlength: 20 })
