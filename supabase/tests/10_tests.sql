@@ -1041,3 +1041,39 @@ do $$ begin
     assert (select display_name from user_names() where user_id = '00000000-0000-0000-0000-00000000000e') = 'Trenér Repre', 'jméno vidí i běžný uživatel';
     assert not exists (select 1 from user_names() where display_name = ''), 'jen uživatelé se jménem';
 end $$;
+
+-- přejmenování a mazání roku (migrace 019)
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select create_year(2040, 2026, false);
+do $$
+declare n int := (select count(*) from budgets where year = 2040);
+        c int := (select count(*) from items i join budgets b on b.id = i.budget_id where b.year = 2040);
+begin
+    assert n > 0 and c > 0, 'kopie roku 2040 má rozpočty a položky';
+    perform expect_error('select rename_year(2040, 2026)', 'RB400');
+    perform expect_error('select rename_year(2040, 3500)', 'RB400');
+    perform expect_error('select rename_year(1999, 2041)', 'RB400');
+    perform rename_year(2040, 2041);
+    assert not exists (select 1 from years where year = 2040), 'starý rok zmizel';
+    assert (select count(*) from budgets where year = 2041) = n, 'rozpočty přešly do nového roku';
+    assert (select count(*) from items i join budgets b on b.id = i.budget_id where b.year = 2041) = c, 'položky zůstaly';
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+    perform expect_error('select rename_year(2041, 2042)', '42501');
+    delete from years where year = 2041;
+    assert exists (select 1 from years where year = 2041), 'neadmin rok nesmaže (RLS)';
+    perform set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+    delete from years where year = 2041;
+    assert not exists (select 1 from budgets where year = 2041), 'smazání roku smaže i rozpočty';
+end $$;
+-- kopie rozpočtu přenese i podrobná práva rolí (migrace 019)
+do $$
+declare src uuid; d uuid;
+begin
+    select budget_id into src from role_chapter_rights group by budget_id order by count(*) desc limit 1;
+    assert src is not null, 'test potřebuje rozpočet s podrobnými právy';
+    d := duplicate_budget(src, 2026, 'PRAVA_KOPIE', 'Kopie s právy', 'none');
+    assert (select count(*) from role_chapter_rights where budget_id = d) = (select count(*) from role_chapter_rights where budget_id = src), 'práva zkopírována';
+    assert not exists (select 1 from role_chapter_rights x, unnest(x.hidden) h
+                       where x.budget_id = d and h not in ('allocated', 'spent', 'remaining', 'note')
+                       and not exists (select 1 from chapter_columns c where c.budget_id = d and c.id::text = h)), 'skryté sloupce ukazují na kopii';
+end $$;

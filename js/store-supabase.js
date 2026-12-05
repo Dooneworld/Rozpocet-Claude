@@ -356,7 +356,30 @@
             });
         },
         async deleteYear(year) {
-            await this._write(this.client.from("years").delete().eq("year", Number(year)));
+            year = Number(year);
+            const loaded = this.loadedYear;
+            if (loaded === year) this.loadedYear = null;
+            try {
+                await this._write(this.client.from("years").delete().eq("year", year));
+            } catch (e) {
+                this.loadedYear = loaded;
+                throw e;
+            }
+            if (M.getYear(this.state, year)) {
+                this.loadedYear = loaded;
+                throw new Error("Rok se nepodařilo smazat (smí jen administrátor).");
+            }
+        },
+        async renameYear(year, newYear) {
+            year = Number(year); newYear = Number(newYear);
+            const loaded = this.loadedYear;
+            if (loaded === year) this.loadedYear = newYear;
+            try {
+                await this._rpc("rename_year", { p_old: year, p_new: newYear });
+            } catch (e) {
+                this.loadedYear = loaded;
+                throw e;
+            }
         },
         async addBudget(year, code, name, starter) {
             code = String(code || "").trim().toUpperCase();

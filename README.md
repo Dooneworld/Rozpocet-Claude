@@ -21,7 +21,7 @@ krok za krokem je v **[docs/NASAZENI.md](docs/NASAZENI.md)**.
 
 | Oblast | Funkce |
 |---|---|
-| Roky a rozpočty | více roků, v každém libovolné rozpočty (výchozí REPRE, MLADEZ, SVAZ); nový rok jako kopie struktury předchozího (s vynulovaným čerpáním nebo všemi částkami) |
+| Roky a rozpočty | více roků, v každém libovolné rozpočty (výchozí REPRE, MLADEZ, SVAZ); nový rok jako kopie struktury předchozího (s vynulovaným čerpáním nebo všemi částkami) včetně přístupů a podrobných práv rolí; administrátor rok v nabídce výběru roku přejmenuje (změní letopočet) nebo smaže i se všemi rozpočty (potvrzení napsáním roku) |
 | Struktura | Rozpočet → Kapitola → Podkapitoly (libovolná hloubka) → Položky; výdajové i příjmové kapitoly se číslují každé samostatně od `1` |
 | Číslování | automatické: položky `N.M`; přímé položky jsou před podkapitolami a sdílejí s nimi pořadí (kapitola 1 se dvěma položkami má položky `1.1`, `1.2` a podkapitolu `1.3`, její položky `1.3.1` …) |
 | Položka | název, naplánováno (u příjmů *přiděleno*), čerpáno, zbývá (dopočet), poznámka; u výdajů nesmí čerpáno přesáhnout naplánováno a naplánované výdaje celkem nesmí přesáhnout příjmy rozpočtu (hlídá aplikace i databáze; zlepšení stavu projde vždy) |

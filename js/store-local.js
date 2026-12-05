@@ -110,6 +110,9 @@
         async deleteYear(year) {
             this._mutate("Smazán rok " + year, () => M.deleteYear(this.state, year));
         },
+        async renameYear(year, newYear) {
+            this._mutate("Rok " + year + " přejmenován na " + newYear, () => M.renameYear(this.state, year, newYear));
+        },
         async addBudget(year, code, name, starter) {
             let created;
             this._mutate("Založen rozpočet " + String(code).toUpperCase(), () => {

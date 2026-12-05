@@ -591,6 +591,18 @@
         state.years.splice(i, 1);
     }
 
+    function renameYear(state, year, newYear) {
+        const y = getYear(state, year);
+        if (!y) throw new Error("Rok neexistuje.");
+        newYear = Number(newYear);
+        if (!Number.isInteger(newYear) || newYear < 1900 || newYear > 2999) throw new Error("Neplatný rok.");
+        if (newYear === y.year) return y;
+        if (getYear(state, newYear)) throw new Error("Rok " + newYear + " už existuje.");
+        y.year = newYear;
+        state.years.sort((a, b) => a.year - b.year);
+        return y;
+    }
+
     function normalizeCode(code) {
         return String(code || "").trim().toUpperCase();
     }
@@ -1201,7 +1213,7 @@
         chapterTotals, kindTotals, budgetSummary, checkSpent, checkPlan, checkPlanMove, chapterColumnSum,
         COLUMN_WIDTH, COLUMN_WIDTH_MIN, COLUMN_WIDTH_MAX, columnWidth, widthOf,
         columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder, amountOrderOf,
-        addYear, deleteYear, copyBudgetStructure, addBudget, moveBudget, renameBudget, duplicateBudget, deleteBudget,
+        addYear, deleteYear, renameYear, copyBudgetStructure, addBudget, moveBudget, renameBudget, duplicateBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets, sameColumns, moveItemLostColumns,
         historyColumn, historyVisible, historyFormField,

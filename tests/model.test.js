@@ -464,3 +464,15 @@ test("historie změn: pole formuláře, do kterého jde hodnotu vrátit", () => 
     assert.equal(M.historyFormField(e(null, "delete")), null);
     assert.equal(M.historyFormField({ entity: "chapter", action: "update", field: "name" }), null);
 });
+
+test("rok lze přejmenovat a smazat", () => {
+    const { s } = fixture();
+    M.addYear(s, 2027, 2026);
+    assert.throws(() => M.renameYear(s, 2026, 2027), /už existuje/);
+    assert.throws(() => M.renameYear(s, 2026, 3500), /Neplatný rok/);
+    M.renameYear(s, 2026, 2030);
+    assert.deepEqual(s.years.map(y => y.year), [2027, 2030]);
+    assert.equal(M.getYear(s, 2030).budgets[0].code, "SVAZ");
+    M.deleteYear(s, 2030);
+    assert.deepEqual(s.years.map(y => y.year), [2027]);
+});
