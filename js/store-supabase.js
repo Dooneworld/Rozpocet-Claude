@@ -43,7 +43,11 @@
         if (code === "23505") return new Error("Záznam se stejným názvem nebo kódem už existuje.");
         if (code === "23514") return new Error("Neplatná hodnota (zkontrolujte kód, délku textu nebo rok).");
         if (code === "PGRST301" || /JWT/i.test(msg)) return new Error("Přihlášení vypršelo. Obnovte stránku a přihlaste se znovu.");
-        if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) return new Error("Nelze se spojit se serverem. Zkontrolujte připojení k internetu.");
+        if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) {
+            const e = new Error("Nelze se spojit se serverem. Zkontrolujte připojení k internetu.");
+            e.offline = true;
+            return e;
+        }
         return new Error(msg || "Operace se nezdařila.");
     }
 
