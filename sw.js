@@ -1,7 +1,7 @@
 // Service worker: aplikace funguje i bez připojení. Strategie „nejdřív síť, při výpadku cache“,
 // takže nová verze se projeví hned po načtení a stará zůstane jako záloha offline. Požadavek obchází
 // mezipaměť prohlížeče (cache: "no-cache" = vždy ověřit u serveru), aby se nepoužil starý CSS/JS.
-const CACHE = "rozpocet-csmp-v30";
+const CACHE = "rozpocet-csmp-v31";
 const FILES = ["./", "index.html", "css/app.css", "js/config.js", "js/theme-init.js", "js/vendor/supabase-2.119.0.js", "js/model.js", "js/xlsx.js", "js/store-local.js", "js/store-supabase.js", "js/app.js", "manifest.webmanifest", "icon.svg"];
 
 self.addEventListener("install", e => {

@@ -110,6 +110,10 @@
     function currentYear() { return M.getYear(state(), ui.year); }
     function currentBudget() { return M.getBudget(state(), ui.year, ui.budget); }
     function canEdit() { return store.canEdit(currentBudget()); }
+    /** Je vybraný rok uzavřený (jen ke čtení pro všechny)? */
+    function yearLocked() { const y = currentYear(); return !!(y && y.locked); }
+    /** Administrátorské úpravy rozpočtů roku (přidat, přejmenovat, přesunout, smazat) – ne v uzavřeném roce. */
+    function adminEdit() { return store.isAdmin() && !yearLocked(); }
     /** Správce rozpočtu a admin (lokálně vždy): hlavní kapitoly, příjmy, čerpáno, pořadí částek. */
     function canManageBudget() { const b = currentBudget(); return !!b && store.canManageBudget(b); }
     /** Podrobná práva ke kapitole (podle její hlavní kapitoly); hlídá je i databáze. */
@@ -187,10 +191,11 @@
         if (!has) { layoutColumns(null); updateSummaryCompact(); }
         $("emptyState").hidden = has;
         if (!has) {
-            const admin = store.isAdmin();
+            const admin = adminEdit();
             if (state().years.length) {
                 $("emptyState").innerHTML = admin
                     ? `<p>V roce ${esc(ui.year)} zatím není žádný rozpočet.</p><button class="btn btn-primary" data-action="add-budget">+ Přidat rozpočet</button>`
+                    : yearLocked() && store.isAdmin() ? `<p>V uzavřeném roce ${esc(ui.year)} není žádný rozpočet.</p>`
                     : `<p>V roce ${esc(ui.year)} nemáte přístup k žádnému rozpočtu.</p><p class="muted">Požádejte administrátora o přidělení přístupu.</p>`;
             } else {
                 $("emptyState").innerHTML = admin
@@ -208,20 +213,31 @@
     function renderYears() {
         const btn = $("yearBtn");
         $("yearLabel").textContent = currentYear() ? String(ui.year) : (store.isAdmin() ? "Rok" : "");
-        btn.setAttribute("aria-label", currentYear() ? "Rok " + ui.year : "Rok");
+        $("yearLock").hidden = !yearLocked();
+        btn.setAttribute("aria-label", currentYear() ? "Rok " + ui.year + (yearLocked() ? " (uzavřený, jen ke čtení)" : "") : "Rok");
+        btn.title = yearLocked() ? "Rok je uzavřený – jen ke čtení" : "";
         btn.hidden = !state().years.length && !store.isAdmin();
     }
 
-    /** Nabídka výběru roku; administrátor má u každého roku tužku (přejmenovat) a koš (smazat). */
+    /**
+     * Nabídka výběru roku. Kdo má Správu roků (admin nebo role s tímto právem), má u otevřeného roku
+     * tužku (přejmenovat), otevřený zámek (uzavřít) a koš (smazat); u uzavřeného jen zavřený zámek (odemknout).
+     * Uzavřený rok je zašedlý, ale dá se vybrat k prohlížení; ostatní u něj vidí jen neaktivní zámek.
+     */
     async function yearMenu() {
         const btn = $("yearBtn");
         const admin = store.isAdmin();
+        const manage = store.canManageYears();
         const entries = state().years.map(y => ({
-            label: String(y.year), value: "y:" + y.year, icon: false, current: y.year === ui.year,
-            actions: admin ? [
-                { value: "r:" + y.year, icon: "edit", label: "Přejmenovat rok " + y.year },
-                { value: "d:" + y.year, icon: "trash", label: "Smazat rok " + y.year }
-            ] : []
+            label: String(y.year), value: "y:" + y.year, icon: false, current: y.year === ui.year, muted: !!y.locked,
+            actions: y.locked
+                ? [manage ? { value: "u:" + y.year, icon: "lock", label: "Rok " + y.year + " je uzavřený – odemknout" }
+                          : { icon: "lock", label: "Rok " + y.year + " je uzavřený (jen ke čtení)", disabled: true }]
+                : manage ? [
+                    { value: "r:" + y.year, icon: "edit", label: "Přejmenovat rok " + y.year },
+                    { value: "l:" + y.year, icon: "unlock", label: "Uzavřít rok " + y.year },
+                    { value: "d:" + y.year, icon: "trash", label: "Smazat rok " + y.year }
+                ] : []
         }));
         if (admin) {
             if (entries.length) entries.push({ sep: true });
@@ -236,6 +252,8 @@
         if (choice[0] === "y") { if (year !== ui.year || ui.view !== "budget") selectYear(year); }
         else if (choice[0] === "r") renameYearDialog(year);
         else if (choice[0] === "d") deleteYearDialog(year);
+        else if (choice[0] === "l") lockYearDialog(year, true);
+        else if (choice[0] === "u") lockYearDialog(year, false);
     }
 
     function renderTabs() {
@@ -244,12 +262,12 @@
         const inAdmin = ui.view === "admin";
         const onBudget = !inSettings && !inAdmin;
         const showAdmin = store.mode === "remote" && store.isAdmin();
-        const reorder = store.isAdmin() && y && y.budgets.length > 1; // pořadí záložek mění administrátor přetažením
+        const reorder = adminEdit() && y && y.budgets.length > 1; // pořadí záložek mění administrátor přetažením
         const tabs = y ? y.budgets.map((b, i) =>
             `<button type="button" role="tab" class="tab${onBudget && b.code === ui.budget ? " active" : ""}" aria-selected="${onBudget && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}" aria-haspopup="menu" title="${esc(b.name)} – ${reorder ? "přetažením změníte pořadí, " : ""}pravým tlačítkem (na mobilu podržením) nabídka rozpočtu"${reorder ? ` draggable="true" data-drag="budget" data-key="${esc(b.code)}" data-root="year-${y.year}" data-index="${i}"` : ""}>
                 <span class="tab-code">${esc(b.code)}</span><span class="tab-name">${esc(b.name)}</span></button>`).join("") : "";
         $("budgetTabs").innerHTML = tabs
-            + (y && store.isAdmin() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
+            + (y && adminEdit() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
             + (showAdmin ? `<button type="button" role="tab" class="tab tab-admin${inAdmin ? " active" : ""}" aria-selected="${inAdmin}" data-action="open-admin" aria-label="Administrace" title="Administrace">
                 <span class="tab-code">🛡<span class="tab-settings-label"> Administrace</span></span><span class="tab-name">role a práva</span></button>` : "")
             + bellButton();
@@ -805,12 +823,14 @@
         return `
             <div class="card admin-card">
                 <h3>Role</h3>
-                <p class="muted small">Plný přístup má jen role administrátora, ostatním rolím se práva nastavují na záložce Oprávnění. Název změníte přepsáním.</p>
+                <p class="muted small">Plný přístup má jen role administrátora, ostatním rolím se práva nastavují na záložce Oprávnění. Název změníte přepsáním.
+                <b>Správa roků</b> = ve výběru roku smí rok přejmenovat, smazat, uzavřít a odemknout (uzavřený rok je pro všechny jen ke čtení).</p>
                 <ul class="role-rows">
                 ${d.roles.map(r => `
                     <li class="role-row">
                         <input type="text" class="role-name" value="${esc(r.name)}" maxlength="60" data-role-name="${esc(r.id)}" aria-label="Název role ${esc(r.name)}">
-                        ${r.is_admin ? `<span class="chip chip-admin" title="Administrátor vidí a upravuje vše, včetně této záložky">plný přístup</span>` : ""}
+                        ${r.is_admin ? `<span class="chip chip-admin" title="Administrátor vidí a upravuje vše, včetně této záložky">plný přístup</span>`
+                            : "can_manage_years" in r ? `<label class="check" title="Přejmenovat, smazat, uzavřít a odemknout rok"><input type="checkbox" data-role-years="${esc(r.id)}"${r.can_manage_years ? " checked" : ""}> Správa roků</label>` : ""}
                         <span class="muted small role-count">${plural(userCount(r.id))}</span>
                         ${r.is_admin ? "" : `<button type="button" class="icon-btn" data-action="delete-role" data-id="${esc(r.id)}" aria-label="Smazat roli ${esc(r.name)}" title="Smazat roli">✕</button>`}
                     </li>`).join("")}
@@ -1019,6 +1039,8 @@
             const u = adminData && adminData.users.find(x => x.user_id === t.getAttribute("data-user-name"));
             if (u && t.value.trim() === (u.display_name || "")) return;
             adminChange("Jméno uloženo", () => store.setDisplayName(t.getAttribute("data-user-name"), t.value));
+        } else if (t.hasAttribute("data-role-years")) {
+            adminChange(t.checked ? "Role smí spravovat roky" : "Role už nespravuje roky", () => store.setRoleManageYears(t.getAttribute("data-role-years"), t.checked));
         } else if (t.hasAttribute("data-role-name")) {
             const role = adminData && adminData.roles.find(r => r.id === t.getAttribute("data-role-name"));
             if (role && t.value.trim() === role.name) return;
@@ -1221,7 +1243,9 @@
         plus: '<path d="M12 5v14M5 12h14"/>',
         settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
         logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
-        history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>'
+        history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
+        lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+        unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/>'
     };
     let closeMenu = null; // zavře právě otevřenou plovoucí nabídku
 
@@ -1236,10 +1260,12 @@
         menu.className = "ctx-menu" + (opts.className ? " " + opts.className : "");
         menu.setAttribute("role", "menu");
         if (opts.label) menu.setAttribute("aria-label", opts.label);
-        const itemHtml = en => `<button type="button" role="menuitem" class="ctx-item${en.danger ? " danger" : ""}${en.current ? " current" : ""}" data-menu-value="${esc(en.value)}"${en.disabled ? " disabled" : ""}${en.current ? ` aria-current="true"` : ""}>`
+        const itemHtml = en => `<button type="button" role="menuitem" class="ctx-item${en.danger ? " danger" : ""}${en.current ? " current" : ""}${en.muted ? " muted" : ""}" data-menu-value="${esc(en.value)}"${en.disabled ? " disabled" : ""}${en.current ? ` aria-current="true"` : ""}>`
             + (en.icon !== false ? `<svg class="ctx-icon" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[en.icon] || ""}</svg>` : "") + `<span>${esc(en.label)}</span></button>`;
-        // en.actions = ikonová tlačítka na konci řádku: [{ value, icon, label }]
-        const actHtml = a => `<button type="button" role="menuitem" class="ctx-item ctx-act" data-menu-value="${esc(a.value)}" title="${esc(a.label)}" aria-label="${esc(a.label)}">`
+        // en.actions = ikonová tlačítka na konci řádku: [{ value, icon, label, disabled }]; disabled = jen značka (např. zámek)
+        const actHtml = a => a.disabled
+            ? `<span class="ctx-act ctx-mark" title="${esc(a.label)}" role="img" aria-label="${esc(a.label)}"><svg class="ctx-icon" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[a.icon] || ""}</svg></span>`
+            : `<button type="button" role="menuitem" class="ctx-item ctx-act" data-menu-value="${esc(a.value)}" title="${esc(a.label)}" aria-label="${esc(a.label)}">`
             + `<svg class="ctx-icon" viewBox="0 0 24 24" aria-hidden="true">${MENU_ICONS[a.icon] || ""}</svg></button>`;
         menu.innerHTML = entries.map(en => en.sep ? `<div class="ctx-sep" role="separator"></div>`
             : en.actions && en.actions.length ? `<div class="ctx-row">${itemHtml(en)}${en.actions.map(actHtml).join("")}</div>`
@@ -2434,6 +2460,21 @@
         }).then(() => renderYears());
     }
 
+    /** Uzavření (lock = true) nebo odemčení roku po potvrzení. */
+    async function lockYearDialog(year, lock) {
+        year = Number(year);
+        const y = M.getYear(state(), year);
+        if (!y || !!y.locked === lock) return;
+        const ok = lock
+            ? await confirmDialog("Uzavřít rok " + year + "?",
+                "Všechny rozpočty roku " + year + " budou pro všechny jen ke čtení – nepůjde v nich nic přidat, změnit ani smazat. "
+                + "Každý dál uvidí totéž co dosud. Rok půjde znovu odemknout.", "Uzavřít rok")
+            : await confirmDialog("Odemknout rok " + year + "?",
+                "Rozpočty roku " + year + " půjde znovu upravovat podle práv jednotlivých rolí.", "Odemknout");
+        if (!ok) return;
+        await runSafe((lock ? "Rok " + year + " uzavřen" : "Rok " + year + " odemčen"), () => store.setYearLocked(year, lock));
+    }
+
     function deleteYearDialog(year) {
         year = Number(year === undefined ? ui.year : year);
         const y = M.getYear(state(), year);
@@ -2526,14 +2567,15 @@
         const y = currentYear();
         const b = budgetByCode(code);
         if (!y || !b) return;
-        const admin = store.isAdmin();
+        const admin = adminEdit();
         const i = y.budgets.indexOf(b);
         const entries = [];
         if (b.code !== ui.budget || ui.view !== "budget") entries.push({ label: "Otevřít", value: "open", icon: "open" });
+        if (admin) entries.push({ label: "Přejmenovat…", value: "rename", icon: "edit" });
+        // kopie z uzavřeného roku do otevřeného jde (zdroj se nemění)
+        if (store.isAdmin() && state().years.some(x => !x.locked)) entries.push({ label: "Duplikovat…", value: "duplicate", icon: "copy" });
         if (admin) {
             entries.push(
-                { label: "Přejmenovat…", value: "rename", icon: "edit" },
-                { label: "Duplikovat…", value: "duplicate", icon: "copy" },
                 { label: "Posunout doleva", value: "left", icon: "left", disabled: i === 0 },
                 { label: "Posunout doprava", value: "right", icon: "right", disabled: i === y.budgets.length - 1 });
         }
@@ -2602,11 +2644,13 @@
         const b = budgetByCode(code || ui.budget);
         if (!b) return;
         const srcYear = ui.year;
-        const years = state().years.map(y => y.year);
-        const yearOpts = years.map(y => `<option value="${y}"${y === srcYear ? " selected" : ""}>${y}</option>`).join("");
+        const years = state().years.filter(y => !y.locked).map(y => y.year); // do uzavřeného roku kopírovat nelze
+        if (!years.length) return;
+        const pick = years.includes(srcYear) ? srcYear : years[years.length - 1];
+        const yearOpts = years.map(y => `<option value="${y}"${y === pick ? " selected" : ""}>${y}</option>`).join("");
         openDialog({
             title: "Duplikovat rozpočet " + b.code,
-            body: field("code", "Kód kopie (A–Z, číslice, _)", suggestCopyCode(b.code, srcYear), { required: true, maxlength: 20 })
+            body: field("code", "Kód kopie (A–Z, číslice, _)", suggestCopyCode(b.code, pick), { required: true, maxlength: 20 })
                 + field("name", "Název", (b.name + " (kopie)").slice(0, 100), { maxlength: 100 })
                 + `<label class="field"><span>Do roku</span><select name="year">${yearOpts}</select></label>
                    <label class="field"><span>Částky</span><select name="amounts">

@@ -476,3 +476,21 @@ test("rok lze přejmenovat a smazat", () => {
     M.deleteYear(s, 2030);
     assert.deepEqual(s.years.map(y => y.year), [2027]);
 });
+
+test("uzavřený rok: jen ke čtení, nejde přejmenovat ani smazat, zámek přežije uložení", () => {
+    const { s } = fixture();
+    const b = M.getYear(s, 2026).budgets[0];
+    assert.equal(M.isBudgetLocked(s, b), false);
+    M.setYearLocked(s, 2026, true);
+    assert.equal(M.isYearLocked(s, 2026), true);
+    assert.equal(M.isBudgetLocked(s, b), true);
+    assert.throws(() => M.renameYear(s, 2026, 2030), /uzavřený/);
+    assert.throws(() => M.deleteYear(s, 2026), /uzavřený/);
+    const r = M.readOnlyRights(M.FULL_RIGHTS);
+    assert.equal(r.structure || r.allocated || r.spent || r.extra || r.note || r.columns, false);
+    assert.equal(r.spending, "view");
+    assert.equal(M.normalizeState(JSON.parse(JSON.stringify(s))).years[0].locked, true);
+    M.setYearLocked(s, 2026, false);
+    assert.equal(M.isYearLocked(s, 2026), false);
+    M.renameYear(s, 2026, 2030);
+});

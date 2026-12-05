@@ -135,6 +135,8 @@ body {
     cursor: pointer;
 }
 .year-picker:hover { background: rgba(255, 255, 255, .2); }
+.year-picker svg[hidden] { display: none; }
+.year-picker .year-lock { width: 14px; height: 14px; opacity: .6; }
 .year-picker svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .8; }
 
 .icon-btn {
@@ -625,6 +627,11 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 .year-menu .ctx-item.ctx-act.active .ctx-icon, .year-menu .ctx-item.ctx-act:hover .ctx-icon, .year-menu .ctx-item.ctx-act:focus-visible .ctx-icon { opacity: 1; }
 .year-menu .ctx-item.ctx-act.active, .year-menu .ctx-item.ctx-act:hover:not(:disabled) { background: transparent; }
 .ctx-item.current { font-weight: 700; }
+/* uzavřený rok: zašedlý jako neaktivní ikony, ale dá se vybrat; zámek u něj jen jako značka (bez Správy roků) */
+.year-menu .ctx-item.muted > span { opacity: .45; }
+.year-menu .ctx-item.muted.active > span, .year-menu .ctx-item.muted:hover > span { opacity: .7; }
+.ctx-act.ctx-mark { display: inline-flex; align-items: center; justify-content: center; padding: 6px 8px; }
+.year-menu .ctx-act.ctx-mark .ctx-icon { opacity: .45; }
 /* výběr roku ve barvě horní lišty: bílý text a bílé obrysové ikony */
 .ctx-menu.year-menu { min-width: 180px; background: var(--primary); color: var(--primary-text); border-color: rgba(255, 255, 255, .25); }
 .year-menu .ctx-sep { background: rgba(255, 255, 255, .25); }
