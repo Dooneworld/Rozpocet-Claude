@@ -33,7 +33,9 @@
     const remote = !!(config.supabaseUrl && config.supabaseAnonKey);
     let store;
     let ui = { year: null, budget: null, view: "budget", adminTab: "users", collapsed: {}, search: "" };
-    let settings = { theme: null }; // null = výchozí motiv podle administrátora (Administrace → Nastavení)
+    // null = výchozí motiv podle administrátora (Administrace → Nastavení). Volba se ukládá k účtu
+    // (migrace 022); localStorage drží jen kopii pro rychlé vykreslení a userId, komu patří.
+    let settings = { theme: null, userId: null };
     let cachedAppSettings = M.normalizeAppSettings(readJsonSafe(APPSET_KEY));
     let meta = { lastExport: null, changesSinceExport: 0 };
     let editing = null; // { kind: "item"|"chapter", id, version } – otevřený formulář úprav
@@ -650,9 +652,8 @@
                         <span><b>${esc(t.label)}</b>${t.hint ? `<small>${esc(t.hint)}</small>` : ""}</span>
                     </label>`).join("")}
                 </fieldset>
-                <p class="muted small">Vzhled se ukládá jen v tomto prohlížeči.${settings.theme ? ""
-                    : " Zatím máte výchozí vzhled nastavený administrátorem."}${settings.theme && store.mode === "remote"
-                    ? ` <button type="button" class="link-btn" data-action="theme-default">Vrátit výchozí vzhled</button>` : ""}</p>
+                ${settings.theme && store.mode === "remote"
+                    ? `<p class="muted small"><button type="button" class="link-btn" data-action="theme-default">Vrátit výchozí vzhled</button></p>` : ""}
             </div>`;
     }
 
@@ -1086,6 +1087,40 @@
     /** Motiv uživatele; kdo si žádný nezvolil, má výchozí motiv z Administrace → Nastavení. */
     function effectiveTheme() { return settings.theme || appSettings().defaultTheme || "system"; }
 
+    /** Nastaví motiv uživatele (null = výchozí): projeví ho hned a uloží k účtu i jako kopii v prohlížeči. */
+    function setTheme(theme) {
+        const previous = settings.theme;
+        settings.theme = theme;
+        writeJson(SETTINGS_KEY, settings);
+        applyTheme();
+        if (store.mode === "remote" && store.user && store.user.themeReady) {
+            store.setMyTheme(theme).catch(e => {
+                settings.theme = previous;
+                writeJson(SETTINGS_KEY, settings);
+                applyTheme();
+                if (ui.view === "settings") renderSettings();
+                toast("Vzhled se nepodařilo uložit: " + e.message);
+            });
+        }
+    }
+
+    /**
+     * Po přihlášení převezme motiv uložený u účtu. Volbu z doby, kdy se vzhled ukládal jen
+     * v prohlížeči (kopie bez userId), jednou nahraje k účtu, pokud tam ještě žádná není.
+     */
+    function syncUserTheme() {
+        const user = store.mode === "remote" ? store.user : null;
+        if (!user || !user.themeReady) return;
+        if (!user.theme && settings.theme && !settings.userId) {
+            settings.userId = user.id;
+            setTheme(settings.theme);
+            return;
+        }
+        settings = { theme: user.theme || null, userId: user.id };
+        writeJson(SETTINGS_KEY, settings);
+        applyTheme();
+    }
+
     function applyTheme() {
         const root = document.documentElement;
         const theme = effectiveTheme();
@@ -1347,6 +1382,7 @@
             showLogin("Účet je zablokovaný. Obraťte se na administrátora.");
             return;
         }
+        syncUserTheme();
         ensureSelection();
         if (ui.year !== null) await store.loadYear(ui.year);
         ensureSelection();
@@ -3327,9 +3363,7 @@
             case "undo": $("toast").hidden = true; undo(); break;
             case "change-password": changePasswordDialog(); break;
             case "theme-default":
-                settings.theme = null;
-                writeJson(SETTINGS_KEY, settings);
-                applyTheme();
+                setTheme(null);
                 renderSettings();
                 break;
             case "hide-announcement":
@@ -3389,9 +3423,13 @@
         });
         $("settingsView").addEventListener("change", e => {
             if (e.target.name === "theme") {
-                settings.theme = e.target.value;
-                writeJson(SETTINGS_KEY, settings);
-                applyTheme();
+                const hadChoice = !!settings.theme;
+                setTheme(e.target.value);
+                if (!hadChoice && store.mode === "remote") { // ukáže „Vrátit výchozí vzhled“
+                    renderSettings();
+                    const radio = $("settingsView").querySelector(`input[name="theme"][value="${e.target.value}"]`);
+                    if (radio) radio.focus();
+                }
             }
         });
         $("adminView").addEventListener("change", onAdminChange);

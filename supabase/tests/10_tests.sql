@@ -1190,3 +1190,29 @@ do $$ begin
 end $$;
 select delete_year(2060); select delete_year(2061); select delete_year(2062);
 reset role;
+
+-- ---------------------------------------------------------------- vzhled uživatele (migrace 022)
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+do $$ begin
+    assert (select theme is null from app_users where user_id = auth.uid()), 'bez volby = výchozí motiv';
+    perform set_my_theme('dark');
+    assert (select theme from app_users where user_id = auth.uid()) = 'dark', 'čtenář si uloží vlastní motiv';
+    perform set_my_theme(null);
+    assert (select theme is null from app_users where user_id = auth.uid()), 'návrat k výchozímu motivu';
+    perform set_my_theme('light');
+end $$;
+select expect_error($q$ select set_my_theme('modry') $q$, '22023');
+do $$ begin
+    update app_users set theme = 'dark' where user_id = auth.uid();
+    assert (select theme from app_users where user_id = auth.uid()) = 'light', 'přímý zápis do app_users jen admin (RLS)';
+end $$;
+reset role;
+do $$ begin
+    assert (select theme from app_users where user_id = '00000000-0000-0000-0000-00000000000c') = 'light', 'motiv uložen';
+    assert (select count(*) from app_users where theme is not null) = 1, 'mění jen vlastní řádek';
+end $$;
+select expect_error($q$ update app_users set theme = 'modry' where true $q$, '23514');
+set role anon;
+select expect_error($q$ select set_my_theme('dark') $q$, '42501');
+reset role;
