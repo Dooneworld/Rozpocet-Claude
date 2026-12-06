@@ -788,7 +788,8 @@
         },
         /**
          * Správa účtů přes serverovou funkci admin-users (supabase/functions/admin-users):
-         * action "create" { email, password, displayName, roles } | "set-password" { userId, password } | "block" / "unblock" { userId }.
+         * action "create" { email, password, displayName, roles } | "set-password" { userId, password } | "block" / "unblock" { userId }
+         * | "set-email" { userId, email } | "delete" { userId }.
          */
         async manageUser(action, payload) {
             this.lastOwnWrite = Date.now();
@@ -802,6 +803,10 @@
                 }
                 if (!msg && /Failed to send|fetch/i.test(error.message || "")) msg = "Serverová funkce admin-users neodpovídá. Je nasazená (docs/NASAZENI.md, krok 5a)?";
                 throw new Error(msg || error.message || "Operace se nezdařila.");
+            }
+            if (action === "set-email" && this.user && payload.userId === this.user.id) {
+                this.user.email = String(payload.email).trim().toLowerCase();
+                await this.client.auth.refreshSession().catch(() => {});
             }
             await this.refresh();
             this.lastOwnWrite = Date.now();

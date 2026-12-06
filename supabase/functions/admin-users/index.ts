@@ -1,12 +1,12 @@
 // Rozpočet ČSMP – serverová funkce „admin-users“ (Supabase Edge Function, Free plán).
 //
-// Administrátor přes ni v aplikaci zakládá účty, nastavuje dočasná hesla a blokuje uživatele.
+// Administrátor přes ni v aplikaci zakládá účty, nastavuje dočasná hesla, mění e-maily, blokuje a maže uživatele.
 // Potřebuje tajný klíč (secret / service_role), který do prohlížeče nikdy nesmí – proto běží na serveru.
 // Supabase ho funkci předává sám (proměnné prostředí), nic se nenastavuje.
 //
 // Bezpečnost: funkce si sama ověří přihlášení volajícího a že je administrátor (databázová funkce
 // is_admin, zablokovaný administrátor neprojde). Proto se nasazuje s vypnutým „Verify JWT“.
-// Pravidla (nelze zablokovat sebe ani posledního administrátora) hlídá databáze (migrace 017).
+// Pravidla (nelze zablokovat ani smazat sebe ani posledního administrátora) hlídá databáze (migrace 017 a 025).
 //
 // Nasazení: docs/NASAZENI.md, krok 5a (v prohlížeči přes Supabase → Edge Functions, nebo
 // `supabase functions deploy admin-users --no-verify-jwt`).
@@ -15,6 +15,8 @@
 //   { action: "create", email, password, displayName?, roles?: uuid[] }  – nový účet, e-mail se nepotvrzuje
 //   { action: "set-password", userId, password }                         – nové dočasné heslo
 //   { action: "block", userId } / { action: "unblock", userId }          – zablokování bez smazání
+//   { action: "set-email", userId, email }                               – nový přihlašovací e-mail, nepotvrzuje se (migrace 025)
+//   { action: "delete", userId }                                         – smazání účtu, historie změn zůstane (migrace 025)
 // Odpověď: { ok: true, ... } nebo { error: "česká zpráva" } s chybovým kódem.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -143,6 +145,31 @@ Deno.serve(async (req: Request) => {
                 throw authError(error.message);
             }
             // Přihlášení zablokovaného se už neobnoví (ban) a databáze mu práva odebrala hned.
+            return reply(200, { ok: true });
+        }
+
+        if (action === "set-email") {
+            const userId = checkUserId(body.userId);
+            const email = String(body.email ?? "").trim().toLowerCase();
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "Neplatný e-mail.");
+            // databáze ověří administrátora, existenci uživatele a že e-mail nikdo jiný nemá
+            const { error: dbErr } = await asUser.rpc("admin_prepare_email", { p_user: userId, p_email: email });
+            if (dbErr) throw dbError(dbErr);
+            // email_confirm: nový e-mail platí hned, bez potvrzovacího e-mailu (jako při zakládání)
+            const { error } = await service.auth.admin.updateUserById(userId, { email, email_confirm: true });
+            if (error) throw authError(error.message);
+            // app_users.email přepíše trigger on_auth_user_email (migrace 025)
+            return reply(200, { ok: true });
+        }
+
+        if (action === "delete") {
+            const userId = checkUserId(body.userId);
+            // databáze ověří pravidla (ne sebe, ne posledního administrátora) a doplní jména v historii
+            const { error: dbErr } = await asUser.rpc("admin_prepare_delete", { p_user: userId });
+            if (dbErr) throw dbError(dbErr);
+            const { error } = await service.auth.admin.deleteUser(userId);
+            if (error) throw authError(error.message);
+            // s účtem zmizí app_users a user_roles (on delete cascade); historie změn zůstává
             return reply(200, { ok: true });
         }
 

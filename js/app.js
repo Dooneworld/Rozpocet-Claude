@@ -1005,7 +1005,7 @@
                         ${managed ? `<td class="user-status">${status(u)}</td>` : ""}
                         ${d.roles.map(r => `<td class="center"><input type="checkbox" class="big-check" data-user-role="${esc(u.user_id)}" value="${esc(r.id)}"${mine.includes(r.id) ? " checked" : ""} aria-label="${esc(u.email)}: ${esc(r.name)}"></td>`).join("")}
                         <td class="eff">${u.blocked_at ? `<span class="muted">nic (zablokován)</span>` : effText(u)}</td>
-                        ${managed ? `<td><button type="button" class="icon-btn" data-action="user-menu" data-id="${esc(u.user_id)}" aria-label="Akce uživatele ${esc(u.email)}" title="Dočasné heslo, zablokování">⋯</button></td>` : ""}</tr>`;
+                        ${managed ? `<td><button type="button" class="icon-btn" data-action="user-menu" data-id="${esc(u.user_id)}" aria-label="Akce uživatele ${esc(u.email)}" title="Dočasné heslo, e-mail, zablokování, smazání">⋯</button></td>` : ""}</tr>`;
                     }).join("")}
                     </tbody>
                 </table>
@@ -1123,8 +1123,10 @@
         const self = u.user_id === store.user.id;
         const entries = [
             { label: "Nastavit dočasné heslo…", value: "password", disabled: !!u.blocked_at },
+            { label: "Změnit e-mail…", value: "email" },
             { sep: true },
-            u.blocked_at ? { label: "Odblokovat", value: "unblock" } : { label: "Zablokovat…", value: "block", danger: true, disabled: self }
+            u.blocked_at ? { label: "Odblokovat", value: "unblock" } : { label: "Zablokovat…", value: "block", danger: true, disabled: self },
+            { label: "Smazat uživatele…", value: "delete", danger: true, disabled: self }
         ];
         const choice = await actionSheet(userLabel(u), entries);
         if (choice === "password") {
@@ -1146,6 +1148,26 @@
             }
         } else if (choice === "unblock") {
             adminChange("Uživatel odblokován", () => store.manageUser("unblock", { userId: u.user_id }));
+        } else if (choice === "email") {
+            openDialog({
+                title: "Změnit e-mail",
+                body: `<p class="muted small">Pro <b>${esc(userLabel(u))}</b>. Nový e-mail platí hned i pro přihlášení (nic se nepotvrzuje), heslo zůstává stejné. Dosavadní e-mail přestane fungovat.</p>`
+                    + field("email", "Nový e-mail", u.email, { required: true, autocomplete: "off", type: "email" }),
+                actions: [{ label: "Zrušit", value: "cancel" }, { label: "Změnit e-mail", value: "ok", cls: "btn-primary" }],
+                onSubmit: async (_, form) => {
+                    const email = String(new FormData(form).get("email") || "").trim().toLowerCase();
+                    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Zadejte platný e-mail.");
+                    if (email === String(u.email || "").toLowerCase()) return;
+                    await store.manageUser("set-email", { userId: u.user_id, email });
+                    setTimeout(() => { toast("E-mail změněn, přihlašuje se teď " + email); render(); }, 0);
+                }
+            });
+        } else if (choice === "delete") {
+            const ok = await confirmDialog("Smazat uživatele?",
+                `Účet <b>${esc(userLabel(u))}</b> (${esc(u.email)}) se trvale smaže i s jeho rolemi a nastavením. Akci nelze vrátit.<br><br>`
+                + `Historie změn zůstane a autor v ní bude dál uveden jménem. Pokud chcete jen zamezit přístupu, použijte raději Zablokovat.`,
+                "Smazat uživatele", true);
+            if (ok) adminChange("Uživatel smazán", () => store.manageUser("delete", { userId: u.user_id }));
         }
     }
 

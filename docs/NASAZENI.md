@@ -160,11 +160,16 @@ prohlížeče. Proto to dělá malá **serverová funkce Supabase** (Edge Functi
    - **⋯ u uživatele**: *Nastavit dočasné heslo* (zapomenuté heslo; staré přestane platit)
      a *Zablokovat* / *Odblokovat*. Zablokovaný se nepřihlásí a hned ztratí přístup ke všem rozpočtům;
      účet, role i historie změn zůstávají. Sebe ani posledního aktivního administrátora zablokovat nelze.
+   - **⋯ → Změnit e-mail** (migrace `025_smazani_a_email_uzivatele.sql`): nový e-mail platí hned i pro
+     přihlášení, nic se nepotvrzuje, heslo zůstává.
+   - **⋯ → Smazat uživatele** (migrace 025): účet se trvale smaže i s rolemi; historie změn zůstane
+     a autor je v ní dál uveden jménem. Sebe ani posledního aktivního administrátora smazat nelze.
    - Sloupec **Stav** ukazuje *zablokován*, *dočasné heslo* (uživatel si ho ještě nezměnil) a poslední přihlášení.
 
 Svoje heslo si každý mění v **☰ → Nastavení → Změnit heslo** (zadá současné a nové heslo).
 
-Aktualizace funkce: otevřete ji v **Edge Functions**, vložte nový obsah souboru a **Deploy updates**.
+Aktualizace funkce: otevřete ji v **Edge Functions**, vložte nový obsah souboru a **Deploy updates**
+(např. po migraci 025 kvůli změně e-mailu a mazání uživatelů; *Verify JWT* nechte vypnuté).
 Kdo používá Supabase CLI: `supabase functions deploy admin-users --no-verify-jwt`.
 
 ## 6. Zálohy zdarma (GitHub Actions)
