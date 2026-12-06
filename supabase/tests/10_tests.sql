@@ -70,7 +70,8 @@ select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b
 do $$ begin assert (select count(*) from budgets) = 1, 'správce vidí jen svůj rozpočet'; end $$;
 do $$ begin assert not is_admin(); end $$;
 do $$ begin assert (select array_agg(access) from my_budget_access(2026)) = array['manage'], 'my_budget_access'; end $$;
-select expect_error($q$ insert into budgets (year, code, name) values (2026, 'X', 'x') $q$, '42501');
+-- správce smí založit rozpočet (028), ale ne s kódem cizího rozpočtu
+select expect_error($q$ insert into budgets (year, code, name) values (2027, 'REPRE', 'x') $q$, '42501');
 -- správce nesmí měnit role ani práva
 select expect_error($q$ insert into roles (name) values ('Hacker') $q$, '42501');
 select expect_error($q$ insert into role_permissions (role_id, budget_code, access) select id, '*', 'edit' from roles where name = 'Správce svazu' $q$, '42501');
@@ -1363,3 +1364,27 @@ update budgets set name = 'x' where code = 'SVAZ';
 delete from budgets where code = 'SVAZ';
 reset role;
 do $$ begin assert (select name from budgets where year = 2026 and code = 'SVAZ') = 'Svaz', 'čtenář nic nezměnil'; end $$;
+
+-- ---------------------------------------------------------------- správce zakládá rozpočty a roky (028)
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+insert into budgets (year, name) values (2026, 'Od správce');
+do $$ begin
+    assert (select budget_access(id) from budgets where name = 'Od správce') = 'manage', 'nový rozpočet spravuje zakladatel';
+end $$;
+select create_year(2061, 2026, false);
+do $$ begin
+    assert exists (select 1 from years where year = 2061), 'správce založil rok';
+    assert (select budget_access(id) from budgets where year = 2061 and name = 'Od správce') = 'manage', 'kopie roku zachová práva';
+end $$;
+select create_year(2062);
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+select expect_error($q$ insert into budgets (year, name) values (2026, 'Od čtenáře') $q$, '42501');
+select expect_error($q$ select create_year(2063) $q$, '42501');
+reset role;
+do $$ begin
+    assert not exists (select 1 from role_permissions rp join roles r on r.id = rp.role_id
+                       where r.name = 'Správce svazu' and rp.budget_code = 'REPRE'), 'kopie roku nepřidělila cizí práva';
+    assert exists (select 1 from budgets where year = 2061 and code = 'REPRE'), 'kopie roku zkopírovala i rozpočty, které správce nevidí';
+end $$;
+delete from years where year in (2061, 2062);

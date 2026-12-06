@@ -169,6 +169,9 @@
             // právo Správa roků (migrace 020; bez ní jen administrátor)
             const years = await this.client.rpc("can_manage_years");
             this.user.canManageYears = this.user.isAdmin || (!years.error && years.data === true);
+            // správce rozpočtu smí zakládat rozpočty a roky (migrace 028; bez ní jen administrátor)
+            const mgr = this.user.isAdmin ? null : await this.client.rpc("is_budget_manager");
+            this.user.isBudgetManager = !!mgr && !mgr.error && mgr.data === true;
             this.user.roleNames = roles.filter(r => ids.has(r.id)).map(r => r.name);
         },
 
@@ -198,6 +201,7 @@
         // ---------------------------------------------------------------- oprávnění
         isAdmin() { return !!(this.user && this.user.isAdmin); },
         /** Přejmenovat, smazat, uzavřít a odemknout rok smí admin a role s právem Správa roků. */
+        canCreateBudgets() { return !!(this.user && (this.user.isAdmin || this.user.isBudgetManager)); },
         canManageYears() { return !!(this.user && (this.user.isAdmin || this.user.canManageYears)); },
         isBudgetLocked(budget) { return M.isBudgetLocked(this.state, budget); },
         canEdit(budget) {
@@ -476,7 +480,9 @@
             name = String(name || "").trim();
             if (!name) throw new Error("Zadejte název rozpočtu.");
             this.lastOwnWrite = Date.now();
-            const row = await this._q(this.client.from("budgets").insert({ year: Number(year), code, name }).select("id").single());
+            // bez vrácení řádku: správci ho zpřístupní až trigger (migrace 028), id se dočte zvlášť
+            await this._q(this.client.from("budgets").insert({ year: Number(year), code, name }));
+            const row = await this._q(this.client.from("budgets").select("id").eq("year", Number(year)).eq("code", code).single());
             if (starter) {
                 await this._q(this.client.rpc("add_chapter", { p_budget: row.id, p_kind: "expense", p_parent: null, p_name: "Výdaje" }));
                 await this._q(this.client.rpc("add_chapter", { p_budget: row.id, p_kind: "income", p_parent: null, p_name: "Příjmy" }));

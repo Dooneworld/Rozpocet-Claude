@@ -233,6 +233,8 @@
     function yearLocked() { const y = currentYear(); return !!(y && y.locked); }
     /** Administrátorské úpravy rozpočtů roku (přidat, přejmenovat, přesunout, smazat) – ne v uzavřeném roce. */
     function adminEdit() { return store.isAdmin() && !yearLocked(); }
+    /** Zakládat rozpočty a roky smí administrátor i správce rozpočtu (lokálně vždy). */
+    function canCreate() { return store.canCreateBudgets(); }
     /** Správce rozpočtu a admin (lokálně vždy): hlavní kapitoly, příjmy, čerpáno, pořadí částek. */
     function canManageBudget() { const b = currentBudget(); return !!b && store.canManageBudget(b); }
     /** Podrobná práva ke kapitole (podle její hlavní kapitoly); hlídá je i databáze. */
@@ -311,11 +313,11 @@
         if (!has) { layoutColumns(null); updateSummaryCompact(); }
         $("emptyState").hidden = has;
         if (!has) {
-            const admin = adminEdit();
+            const admin = canCreate() && !yearLocked();
             if (state().years.length) {
                 $("emptyState").innerHTML = admin
                     ? `<p>V roce ${esc(ui.year)} zatím není žádný rozpočet.</p><button class="btn btn-primary" data-action="add-budget">+ Přidat rozpočet</button>`
-                    : yearLocked() && store.isAdmin() ? `<p>V uzavřeném roce ${esc(ui.year)} není žádný rozpočet.</p>`
+                    : yearLocked() && canCreate() ? `<p>V uzavřeném roce ${esc(ui.year)} není žádný rozpočet.</p>`
                     : `<p>V roce ${esc(ui.year)} nemáte přístup k žádnému rozpočtu.</p><p class="muted">Požádejte administrátora o přidělení přístupu.</p>`;
             } else {
                 $("emptyState").innerHTML = admin
@@ -332,11 +334,11 @@
 
     function renderYears() {
         const btn = $("yearBtn");
-        $("yearLabel").textContent = currentYear() ? String(ui.year) : (store.isAdmin() ? "Rok" : "");
+        $("yearLabel").textContent = currentYear() ? String(ui.year) : (canCreate() ? "Rok" : "");
         $("yearLock").toggleAttribute("hidden", !yearLocked()); // SVG nemá vlastnost hidden
         btn.setAttribute("aria-label", currentYear() ? "Rok " + ui.year + (yearLocked() ? " (uzavřený, jen ke čtení)" : "") : "Rok");
         btn.title = yearLocked() ? "Rok je uzavřený – jen ke čtení" : "";
-        btn.hidden = !state().years.length && !store.isAdmin();
+        btn.hidden = !state().years.length && !canCreate();
     }
 
     /**
@@ -346,7 +348,6 @@
      */
     async function yearMenu() {
         const btn = $("yearBtn");
-        const admin = store.isAdmin();
         const manage = store.canManageYears();
         // nejnovější rok nahoře (sestupně podle čísla roku)
         const entries = state().years.slice().sort((a, b) => b.year - a.year).map(y => ({
@@ -360,7 +361,7 @@
                     { value: "d:" + y.year, icon: "trash", label: "Smazat rok " + y.year }
                 ] : []
         }));
-        if (admin) {
+        if (canCreate()) {
             if (entries.length) entries.push({ sep: true });
             entries.push({ label: "Nový rok…", value: "new", icon: "plus" });
         }
@@ -389,7 +390,7 @@
             `<button type="button" role="tab" class="tab tab-budget${onBudget && b.code === ui.budget ? " active" : ""}" aria-selected="${onBudget && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}" aria-haspopup="menu" title="${esc(b.name)} – ${reorder && store.canManageBudget(b) ? "přetažením změníte pořadí, " : ""}pravým tlačítkem (na mobilu podržením) nabídka rozpočtu"${reorder ? `${store.canManageBudget(b) ? ` draggable="true"` : ""} data-drag="budget" data-key="${esc(b.code)}" data-root="year-${y.year}" data-index="${i}"` : ""}>
                 <span class="tab-code">${esc(b.name)}</span></button>`).join("") : "";
         $("budgetTabs").innerHTML = tabs
-            + (y && adminEdit() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
+            + (y && canCreate() && !yearLocked() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
             + (showAdmin ? `<button type="button" role="tab" class="tab tab-admin${inAdmin ? " active" : ""}" aria-selected="${inAdmin}" data-action="open-admin" aria-label="Administrace" title="Administrace">
                 <span class="tab-code">🛡<span class="tab-settings-label"> Administrace</span></span><span class="tab-name">role a práva</span></button>` : "")
             + bellButton();
@@ -1034,7 +1035,7 @@
         return `
             <div class="card admin-card">
                 <h3>Práva rolí k rozpočtům</h3>
-                <p class="muted small"><b>nic</b> = rozpočet nevidí · <b>čtení</b> = vidí, nic nemění · <b>úpravy</b> = mění výdajové kapitoly podle podrobných práv níže (bez nastavení: položky, podkapitoly, naplánováno, poznámky a hodnoty sloupců) · <b>správce rozpočtu</b> = smí v rozpočtu vše, i rozpočet přejmenovat, přesunout, duplikovat a smazat (nový rozpočet zakládá jen administrátor).
+                <p class="muted small"><b>nic</b> = rozpočet nevidí · <b>čtení</b> = vidí, nic nemění · <b>úpravy</b> = mění výdajové kapitoly podle podrobných práv níže (bez nastavení: položky, podkapitoly, naplánováno, poznámky a hodnoty sloupců) · <b>správce rozpočtu</b> = smí v rozpočtu vše, i rozpočet přejmenovat, přesunout, duplikovat a smazat (i založit nový rozpočet nebo rok).
                 Příjmové kapitoly, čerpáno, hlavní kapitoly a pořadí částek mění jen správce rozpočtu a administrátor (čerpání po zdrojích i role s tímto podrobným právem).
                 Práva platí pro rozpočet ve všech letech (i po založení dalšího roku kopií); sloupec <b>Všechny</b> i pro rozpočty založené později.</p>
                 <div class="table-scroll">
