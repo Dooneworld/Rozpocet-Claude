@@ -72,6 +72,7 @@
         canEdit(budget) { return !this.isBudgetLocked(budget); },
         canManageBudget(budget) { return !this.isBudgetLocked(budget); },
         managesBudget() { return true; },
+        canCreateBudgets() { return true; },
         chapterRights(budget) { return this.isBudgetLocked(budget) ? M.readOnlyRights(M.FULL_RIGHTS) : M.FULL_RIGHTS; },
         roleLabel() { return "vše (data v prohlížeči)"; },
 
