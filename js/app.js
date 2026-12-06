@@ -383,9 +383,10 @@
         const inAdmin = ui.view === "admin";
         const onBudget = !inSettings && !inAdmin;
         const showAdmin = store.mode === "remote" && store.isAdmin();
-        const reorder = adminEdit() && y && y.budgets.length > 1; // pořadí záložek mění administrátor přetažením
+        // pořadí záložek mění přetažením administrátor a správce rozpočtu (u rozpočtů, které spravuje)
+        const reorder = y && y.budgets.length > 1 && y.budgets.some(b => store.canManageBudget(b));
         const tabs = y ? y.budgets.map((b, i) =>
-            `<button type="button" role="tab" class="tab tab-budget${onBudget && b.code === ui.budget ? " active" : ""}" aria-selected="${onBudget && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}" aria-haspopup="menu" title="${esc(b.name)} – ${reorder ? "přetažením změníte pořadí, " : ""}pravým tlačítkem (na mobilu podržením) nabídka rozpočtu"${reorder ? ` draggable="true" data-drag="budget" data-key="${esc(b.code)}" data-root="year-${y.year}" data-index="${i}"` : ""}>
+            `<button type="button" role="tab" class="tab tab-budget${onBudget && b.code === ui.budget ? " active" : ""}" aria-selected="${onBudget && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}" aria-haspopup="menu" title="${esc(b.name)} – ${reorder && store.canManageBudget(b) ? "přetažením změníte pořadí, " : ""}pravým tlačítkem (na mobilu podržením) nabídka rozpočtu"${reorder ? `${store.canManageBudget(b) ? ` draggable="true"` : ""} data-drag="budget" data-key="${esc(b.code)}" data-root="year-${y.year}" data-index="${i}"` : ""}>
                 <span class="tab-code">${esc(b.name)}</span></button>`).join("") : "";
         $("budgetTabs").innerHTML = tabs
             + (y && adminEdit() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
@@ -1033,12 +1034,12 @@
         return `
             <div class="card admin-card">
                 <h3>Práva rolí k rozpočtům</h3>
-                <p class="muted small"><b>nic</b> = rozpočet nevidí · <b>čtení</b> = vidí, nic nemění · <b>úpravy</b> = mění výdajové kapitoly podle podrobných práv níže (bez nastavení: položky, podkapitoly, naplánováno, poznámky a hodnoty sloupců) · <b>správce rozpočtu</b> = smí v rozpočtu vše.
+                <p class="muted small"><b>nic</b> = rozpočet nevidí · <b>čtení</b> = vidí, nic nemění · <b>úpravy</b> = mění výdajové kapitoly podle podrobných práv níže (bez nastavení: položky, podkapitoly, naplánováno, poznámky a hodnoty sloupců) · <b>správce rozpočtu</b> = smí v rozpočtu vše, i rozpočet přejmenovat, přesunout, duplikovat a smazat (nový rozpočet zakládá jen administrátor).
                 Příjmové kapitoly, čerpáno, hlavní kapitoly a pořadí částek mění jen správce rozpočtu a administrátor (čerpání po zdrojích i role s tímto podrobným právem).
                 Práva platí pro rozpočet ve všech letech (i po založení dalšího roku kopií); sloupec <b>Všechny</b> i pro rozpočty založené později.</p>
                 <div class="table-scroll">
                 <table class="matrix">
-                    <thead><tr><th scope="col">Role</th><th scope="col" title="Všechny rozpočty">Všechny</th>${codes.map(b => `<th scope="col">${b.name ? esc(b.name) : `<span class="muted" title="Rozpočet už v žádném roce neexistuje, zůstala jen práva">smazaný</span>`}</th>`).join("")}</tr></thead>
+                    <thead><tr><th scope="col">Role</th><th scope="col" title="Všechny rozpočty">Všechny</th>${codes.map(b => `<th scope="col" class="budget-head">${b.name ? esc(b.name) : `<span class="muted" title="Rozpočet už v žádném roce neexistuje, zůstala jen práva">smazaný</span>`}</th>`).join("")}</tr></thead>
                     <tbody>
                     ${d.roles.map(r => `<tr><th scope="row">${esc(r.name)}</th>${r.is_admin
                         ? `<td colspan="${codes.length + 1}" class="muted">plný přístup ke všemu</td>`
@@ -3333,13 +3334,13 @@
         const y = currentYear();
         const b = budgetByCode(code);
         if (!y || !b) return;
-        const admin = adminEdit();
+        const admin = store.canManageBudget(b); // administrátor a správce rozpočtu (ne v uzavřeném roce)
         const i = y.budgets.indexOf(b);
         const entries = [];
         if (b.code !== ui.budget || ui.view !== "budget") entries.push({ label: "Otevřít", value: "open", icon: "open" });
         if (admin) entries.push({ label: "Přejmenovat…", value: "rename", icon: "edit" });
         // kopie z uzavřeného roku do otevřeného jde (zdroj se nemění)
-        if (store.isAdmin() && state().years.some(x => !x.locked)) entries.push({ label: "Duplikovat…", value: "duplicate", icon: "copy" });
+        if (store.managesBudget(b) && state().years.some(x => !x.locked)) entries.push({ label: "Duplikovat…", value: "duplicate", icon: "copy" });
         if (admin) {
             entries.push(
                 { label: "Posunout doleva", value: "left", icon: "left", disabled: i === 0 },

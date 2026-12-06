@@ -210,6 +210,8 @@
             if (!budget || this.isBudgetLocked(budget)) return false;
             return this._manages(budget);
         },
+        /** Spravuje rozpočet (admin nebo správce rozpočtu), i v uzavřeném roce – např. pro kopii do jiného roku. */
+        managesBudget(budget) { return !!budget && this._manages(budget); },
         _manages(budget) { return this.isAdmin() || this._accessOf(budget.id) === "manage"; },
         /**
          * Podrobná práva ke kapitole podle její hlavní kapitoly (rootId):
@@ -485,7 +487,16 @@
         async moveBudget(year, code, index) {
             const b = M.getBudget(this.state, year, code);
             if (!b) return;
-            await this._rpc("move_budget", { p_budget: b.id, p_index: index });
+            // index je pořadí mezi rozpočty, které uživatel vidí (správce nemusí vidět všechny) – databáze
+            // dostane souseda, před kterého rozpočet patří (migrace 027); starší databáze jen index
+            const others = M.getYear(this.state, year).budgets.filter(x => x !== b);
+            const before = others[Math.max(0, Math.min(Number(index) || 0, others.length))] || null;
+            try {
+                await this._rpc("move_budget_before", { p_budget: b.id, p_before: before ? before.id : null });
+            } catch (e) {
+                if (!/move_budget_before|function/i.test(e.message || "")) throw e;
+                await this._rpc("move_budget", { p_budget: b.id, p_index: index });
+            }
         },
         async renameBudget(year, code, name, newCode) {
             const b = M.getBudget(this.state, year, code);
