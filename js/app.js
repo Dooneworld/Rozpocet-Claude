@@ -731,11 +731,19 @@
         const account = remoteMode ? `
             <div class="card settings-card">
                 <div class="settings-group">
-                    <div class="legend">Účet</div>
-                    <p class="settings-line">${store.user.displayName ? `<b>${esc(store.user.displayName)}</b><br>${esc(store.user.email)}` : `<b>${esc(store.user.email)}</b>`}<br><span class="muted">Role: ${store.user.roleNames.length ? esc(store.user.roleNames.join(", ")) : "zatím žádná (požádejte administrátora)"}${store.isAdmin() ? " · vidí a upravuje vše" : ""}</span></p>
-                    ${!store.isAdmin() && currentYear() ? `<ul class="role-list">${currentYear().budgets.map(b => `<li><b>${esc(b.code)}</b> ${esc(b.name)}: ${esc(store.roleLabel(b))}</li>`).join("")}</ul>` : ""}
-                    <div class="settings-actions">
-                        <button type="button" class="btn btn-ghost" data-action="change-password">Změnit heslo</button>
+                    <div class="legend">Účet – ${store.user.roleNames.length ? esc(store.user.roleNames.join(", ")) : "bez role"}</div>
+                    <div class="account-grid">
+                        <div>
+                            <p class="settings-line">${store.user.displayName ? `<b>${esc(store.user.displayName)}</b><br>${esc(store.user.email)}` : `<b>${esc(store.user.email)}</b>`}${store.user.roleNames.length ? "" : `<br><span class="muted">Požádejte administrátora o přidělení role.</span>`}</p>
+                            <div class="settings-actions">
+                                <button type="button" class="btn btn-ghost" data-action="change-password">Změnit heslo</button>
+                            </div>
+                        </div>
+                        ${currentYear() ? `<div class="account-rights">
+                            <p class="settings-line">Pro vybraný rok mám tato oprávnění:</p>
+                            ${store.isAdmin() ? `<p class="settings-line muted">Všechny rozpočty: administrátor, vidí a upravuje vše</p>`
+                                : `<ul class="role-list">${currentYear().budgets.map(b => `<li>${esc(b.name)}: ${esc(store.roleLabel(b))}</li>`).join("")}</ul>`}
+                        </div>` : ""}
                     </div>
                 </div>
             </div>` : `
@@ -756,11 +764,13 @@
             <div class="card settings-card">
                 <fieldset class="settings-group">
                     <legend>Režim zobrazení</legend>
-                    ${THEMES.map(t => `
-                    <label class="radio">
-                        <input type="radio" name="theme" value="${t.value}"${effectiveTheme() === t.value ? " checked" : ""}>
-                        <span><b>${esc(t.label)}</b>${t.hint ? `<small>${esc(t.hint)}</small>` : ""}</span>
-                    </label>`).join("")}
+                    ${[THEMES.slice(0, 1), THEMES.slice(1)].map(row => `
+                    <div class="radio-row">${row.map(t => `
+                        <label class="radio">
+                            <input type="radio" name="theme" value="${t.value}"${effectiveTheme() === t.value ? " checked" : ""}>
+                            <span><b>${esc(t.label)}</b>${t.hint ? `<small>${esc(t.hint)}</small>` : ""}</span>
+                        </label>`).join("")}
+                    </div>`).join("")}
                 </fieldset>
             </div>
             ${renderPersonalSettings()}`;
@@ -824,8 +834,10 @@
             <div class="card settings-card">
                 <fieldset class="settings-group">
                     <legend>Zobrazení položek</legend>
-                    ${radio("p_density", "normal", "Běžné")}
-                    ${radio("p_density", "compact", "Kompaktní", "Nižší řádky, víc položek na obrazovce.")}
+                    <div class="radio-row">
+                        ${radio("p_density", "normal", "Běžné")}
+                        ${radio("p_density", "compact", "Kompaktní")}
+                    </div>
                 </fieldset>
             </div>
             <div class="card settings-card">

@@ -411,6 +411,14 @@ body.no-root-edit .kind-head .btn { display: none; }
 .radio:first-of-type { border-top: 0; }
 .radio input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--primary); flex: none; }
 .radio small { display: block; color: var(--muted); font-size: 13px; }
+/* volby vedle sebe (Světlý | Tmavý, Běžné | Kompaktní) se zřetelnou mezerou */
+.radio-row { display: flex; flex-wrap: wrap; column-gap: 48px; border-top: 1px solid var(--border); }
+.radio-row:first-of-type { border-top: 0; }
+.radio-row .radio { border-top: 0; }
+/* Účet: jméno a e-mail vlevo, oprávnění pro vybraný rok vpravo */
+.account-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 32px; }
+.account-grid .role-list { margin-bottom: 0; }
+@media (max-width: 640px) { .account-grid { grid-template-columns: 1fr; } }
 .pref-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
 .pref-indent { padding-left: 32px; }
 .pref-line select.acc { max-width: 100%; }
