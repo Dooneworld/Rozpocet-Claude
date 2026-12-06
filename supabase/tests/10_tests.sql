@@ -394,8 +394,11 @@ do $$ begin
     assert (select array_agg(code order by position) from budgets where year = 2026) = array['SVAZ', 'REPRE', 'MLADEZ'], 'přesun na konec';
     assert (select array_agg(code order by position) from budgets where year = 2027) = array['SVAZ', 'REPRE', 'MLADEZ'], 'jiný rok beze změny';
 end $$;
+-- správce rozpočtu smí přesouvat svůj rozpočet (027), čtenář ne
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
-select expect_error(format('select move_budget(%L, 0)', (select id from budgets where year = 2026 and code = 'SVAZ')), '42501');
+select move_budget((select id from budgets where year = 2026 and code = 'SVAZ'), 0);
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+select expect_error(format('select move_budget(%L, 1)', (select id from budgets where year = 2026 and code = 'SVAZ')), '42501');
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 do $$
 declare b26 uuid := (select id from budgets where year = 2026 and code = 'SVAZ');
@@ -463,8 +466,8 @@ select expect_error($q$ select duplicate_budget(gen_random_uuid(), 2026, 'NOVY',
 -- změna kódu (přejmenování) smí jen administrátor
 update budgets set code = 'SVAZ_K2' where year = 2026 and code = 'SVAZ_KOPIE';
 do $$ begin assert exists (select 1 from budgets where year = 2026 and code = 'SVAZ_K2'); end $$;
--- jen administrátor
-select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+-- jen administrátor nebo správce rozpočtu (027) – čtenář ne
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
 select expect_error($q$ select duplicate_budget((select id from budgets where year = 2026 and code = 'SVAZ'), 2026, 'NOVY', 'x') $q$, '42501');
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 
@@ -1326,3 +1329,37 @@ begin
     assert (select code from budgets where id = d) <> (select code from budgets where id = b), 'obsazený kód = nový';
 end $$;
 reset role;
+
+-- ---------------------------------------------------------------- správce rozpočtu smí s rozpočtem totéž co admin (027)
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+do $$
+declare
+    s uuid := (select id from budgets where year = 2026 and code = 'SVAZ');
+    d uuid;
+begin
+    update budgets set name = 'Svaz přejmenovaný' where id = s;
+    assert (select name from budgets where id = s) = 'Svaz přejmenovaný', 'správce přejmenuje';
+    perform expect_error(format('update budgets set year = 2027 where id = %L', s), '42501');
+    perform expect_error(format('update budgets set code = %L where id = %L', 'JINY', s), '42501');
+    perform move_budget_before(s, null);
+    perform move_budget(s, 0);
+    d := duplicate_budget(s, 2026, null, 'Kopie správce');
+    assert (select budget_access(d)) = 'manage', 'kopii dál spravuje';
+    delete from budgets where id = d;
+    assert not exists (select 1 from budgets where id = d), 'správce smaže';
+    update budgets set name = 'Svaz' where id = s;
+end $$;
+reset role;
+do $$ begin
+    assert (select position from budgets where year = 2026 and code = 'SVAZ') = 0, 'správce přesunul na začátek';
+end $$;
+set role authenticated;
+-- čtenář ani úpravy nic z toho nesmí
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+select expect_error($q$ select move_budget((select id from budgets where year = 2026 and code = 'SVAZ'), 1) $q$, '42501');
+select expect_error($q$ select duplicate_budget((select id from budgets where year = 2026 and code = 'SVAZ'), 2026, null, 'x') $q$, '42501');
+update budgets set name = 'x' where code = 'SVAZ';
+delete from budgets where code = 'SVAZ';
+reset role;
+do $$ begin assert (select name from budgets where year = 2026 and code = 'SVAZ') = 'Svaz', 'čtenář nic nezměnil'; end $$;
