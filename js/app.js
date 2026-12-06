@@ -3515,8 +3515,12 @@
         return { budget: M.maskBudget(b, hiddenOf), hiddenOf };
     }
 
+    /** Sešit Excel: u více rozpočtů úvodní list Přehled, pak list za každý rozpočet (vzorce, formátování, bez maker). */
     function exportXlsx(budgets, filename) {
-        const bytes = window.XlsxWriter.build(budgets.map(b => { const v = exportView(b); return M.budgetToSheet(v.budget, ui.year, v.hiddenOf); }));
+        const s = appSettings();
+        const sheets = M.workbookSheets(budgets.map(exportView), ui.year, window.XlsxWriter.sheetNames,
+            { title: M.appTitle(s), warnPercent: s && s.warnPercent, date: new Date() });
+        const bytes = window.XlsxWriter.build(sheets);
         download(filename, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     }
 
@@ -3525,7 +3529,7 @@
         const y = currentYear();
         if (!y || !y.budgets.length) return;
         exportXlsx(y.budgets, "rozpocet_" + y.year + ".xlsx");
-        toast("Exportován rok " + y.year + " (" + y.budgets.length + " listů)");
+        toast("Exportován rok " + y.year + " do Excelu");
     }
 
     /** Tisk / PDF celého roku: všechny rozpočty za sebou, každý od nové stránky. */
@@ -3535,7 +3539,7 @@
         const amount = n => esc(money(n));
         const html = y.budgets.map(src => {
             const { budget: b, hiddenOf } = exportView(src);
-            const names = (M.budgetToSheet(b).rows[1] || []).slice(6).map(c => c.v);
+            const names = M.csvColumnNames(b);
             const s = M.budgetSummary(b);
             let kind = null;
             const rows = M.flattenBudget(b).map(r => {

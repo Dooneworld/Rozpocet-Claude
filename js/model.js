@@ -1177,40 +1177,264 @@
         return copy;
     }
 
+    // ------------------------------------------------------------ export do Excelu (vzhled „Úřední klasika“)
+
+    const XL = (() => {
+        const NAVY = "1F4E79", LINE = "BFC9D6", GREY = "7F8C9A", TEXT = "263238";
+        const MONEY = '#,##0" Kč";[Red]-#,##0" Kč";"–"';
+        const PCT = '0%;-0%;"–"';
+        const NUM = "#,##0.##";
+        const thin = { style: "thin", color: LINE };
+        const row = (bold, fill, sz) => ({ font: { b: bold, sz: sz || 10, color: TEXT }, fill, border: { bottom: thin } });
+        return {
+            NAVY, MONEY, PCT,
+            title: { font: { b: true, sz: 18, color: NAVY }, align: { v: "center" } },
+            subtitle: { font: { i: true, sz: 10, color: GREY } },
+            note: { font: { i: true, sz: 9, color: GREY } },
+            section: { font: { b: true, sz: 12, color: NAVY }, border: { bottom: { style: "medium", color: NAVY } } },
+            head: (h, indent) => ({ font: { b: true, sz: 10, color: "FFFFFF" }, fill: NAVY, align: { h, v: "center", wrap: true, indent } }),
+            // řádek kapitoly (hloubka 1 / hlubší) a položky; typ buňky: text | money | pct | num | note
+            cell(kind, type, depth, extra) {
+                const ch = kind === "chapter";
+                const base = row(ch, ch ? (depth === 1 ? "DCE6F1" : "EEF3F9") : undefined, ch && depth === 1 ? 11 : 10);
+                if (type === "money") base.numFmt = MONEY;
+                if (type === "num") base.numFmt = NUM;
+                if (type === "pct") { base.numFmt = PCT; base.align = { h: "right" }; }
+                if (type === "note") base.align = { indent: 1 };
+                if (type === "name" && depth > 1) base.align = { indent: (depth - 1) * 2 };
+                return Object.assign(base, extra || {});
+            },
+            total(type) {
+                const s = { font: { b: true, sz: 11, color: "FFFFFF" }, fill: NAVY, border: { top: { style: "medium", color: NAVY } } };
+                if (type === "money") s.numFmt = MONEY;
+                if (type === "pct") { s.numFmt = PCT; s.align = { h: "right" }; }
+                return s;
+            },
+            bilance(money) {
+                return { font: { b: true, sz: 11, color: TEXT }, border: { bottom: thin }, numFmt: money ? MONEY : undefined };
+            },
+            // barvy čerpání jako v aplikaci: od warn % oranžová, 100 % zelená, nad 100 % červená
+            ratioRules(ref, warnPercent) {
+                const w = Number(warnPercent) > 0 && Number(warnPercent) < 100 ? Number(warnPercent) / 100 : 0.9;
+                return [
+                    { formula: `AND(ISNUMBER(${ref}),${ref}>1.0000001)`, style: { font: { b: true, color: "C62828" }, fill: "FDECEA" } },
+                    { formula: `AND(ISNUMBER(${ref}),ABS(${ref}-1)<0.0000001)`, style: { font: { b: true, color: "2E7D32" }, fill: "E8F5E9" } },
+                    { formula: `AND(ISNUMBER(${ref}),${ref}>=${w})`, style: { font: { b: true, color: "E65100" }, fill: "FFF3E0" } }
+                ];
+            },
+            negative: ref => ({ formula: `${ref}<0`, style: { font: { b: true, color: "C62828" }, fill: "FDECEA" } })
+        };
+    })();
+
+    function czDate(d) {
+        d = d || new Date();
+        return d.getDate() + ". " + (d.getMonth() + 1) + ". " + d.getFullYear();
+    }
+
+    const ratio = (a, b) => b ? a / b : "";
+
     /**
-     * List sešitu Excel za rozpočet (pro XlsxWriter): nadpis, záhlaví, výdaje a příjmy s kapitolami
-     * (tučně) a položkami (odsazení podle hloubky), na konci součty. Styly: 1 tučně, 2 částka, 3 tučná částka, 4 záhlaví.
+     * List sešitu Excel za rozpočet (pro XlsxWriter): nadpis, výdaje a příjmy s kapitolami a položkami,
+     * součty kapitol jako vzorce SUBTOTAL (podkapitoly se nezapočtou dvakrát), Zbývá a Čerpáno % jako vzorce,
+     * barvy čerpání podmíněným formátem a bilance. Skryté částky (hiddenOf) zůstanou prázdné; součty, ve kterých
+     * by chyběly, jsou pevná čísla (jako dosud). Vrací i adresy součtů (totals) pro list Přehled.
+     *   opts: { date, warnPercent }
      */
-    function budgetToSheet(budget, year, hiddenOf) {
+    function budgetToSheet(budget, year, hiddenOf, opts) {
+        opts = opts || {};
         const extraNames = csvColumnNames(budget);
-        const head = ["Číslo", "Název", "Naplánováno (Kč)", "Čerpáno (Kč)", "Zbývá (Kč)", "Poznámka"].concat(extraNames);
-        const rows = [
-            [{ v: budget.name + (year ? " (" + year + ")" : ""), s: 1 }],
-            head.map(h => ({ v: h, s: 4 }))
-        ];
-        let kind = null;
-        flattenBudget(budget).forEach(r => {
-            if (r.kind !== kind) {
-                kind = r.kind;
-                rows.push([null, { v: kind === KIND.INCOME ? "PŘÍJMY" : "VÝDAJE", s: 1 }]);
-            }
-            const ch = r.type === "chapter";
-            const hidden = hiddenOf ? hiddenOf(r.root) : null;
-            const amount = (k, n) => hidden && hidden.has(k) ? null : { v: n, s: ch ? 3 : 2 };
-            rows.push([
-                { v: r.number, s: ch ? 1 : 0 },
-                { v: "    ".repeat(Math.max(0, r.depth - 1)) + (r.name || ""), s: ch ? 1 : 0 },
-                amount("allocated", r.allocated), amount("spent", r.spent), amount("remaining", r.remaining),
-                r.note || ""
-            ].concat(r.extra.map(v => typeof v === "number" ? { v, s: ch ? 3 : 2 } : v)));
+        const NC = 7 + extraNames.length; // Číslo, Název, Naplánováno, Čerpáno, Zbývá, Čerpáno %, Poznámka, …
+        const C = { num: 0, name: 1, alloc: 2, spent: 3, rem: 4, pct: 5, note: 6 };
+        const A = i => String.fromCharCode(65 + i); // sloupce A–G
+        const rows = [];
+        const conditional = [];
+        const push = r => { rows.push(r); return rows.length; }; // vrací číslo řádku (od 1)
+        const fill = (style, n) => Array.from({ length: n || NC }, () => ({ v: null, s: style }));
+
+        push([{ v: budget.name || budget.code, s: XL.title }]);
+        push([{ v: (year ? "Rozpočet " + year + "  ·  " : "") + "exportováno " + czDate(opts.date), s: XL.subtitle }]);
+        push([]);
+
+        const all = flattenBudget(budget);
+        const summary = budgetSummary(budget);
+        const totals = {};
+        let firstHeader = 0;
+        [KIND.EXPENSE, KIND.INCOME].forEach(kind => {
+            const list = all.filter(r => r.kind === kind);
+            const label = fill(XL.section);
+            label[0] = { v: kind === KIND.INCOME ? "PŘÍJMY" : "VÝDAJE", s: XL.section };
+            push(label);
+            const head = ["Číslo", "Název", kind === KIND.INCOME ? "Přiděleno" : "Naplánováno", "Čerpáno", "Zbývá", "Čerpáno %", "Poznámka"].concat(extraNames);
+            const hr = push(head.map((h, i) => ({ v: h, s: XL.head(i >= C.alloc && i <= C.pct ? "right" : "left", i === C.note ? 1 : undefined) })));
+            if (!firstHeader) firstHeader = hr;
+            const start = hr + 1;
+            const hiddenAny = { allocated: false, spent: false };
+            list.forEach((r, k) => {
+                const n = start + k;
+                const ch = r.type === "chapter";
+                const hidden = (hiddenOf && hiddenOf(r.root)) || new Set();
+                if (hidden.has("allocated")) hiddenAny.allocated = true;
+                if (hidden.has("spent")) hiddenAny.spent = true;
+                let last = n; // poslední řádek podstromu kapitoly
+                if (ch) while (last - start + 1 < list.length && list[last - start + 1].depth > r.depth) last++;
+                const st = type => XL.cell(r.type, type, r.depth);
+                const sum = (col, value) => ch
+                    ? (last > n ? { f: `SUBTOTAL(9,${col}${n + 1}:${col}${last})`, v: value, s: st("money") } : { v: value, s: st("money") })
+                    : { v: value, s: st("money") };
+                const cells = [{ v: r.number, s: st("text") }, { v: r.name || "", s: st("name") }];
+                const showA = !hidden.has("allocated"), showS = !hidden.has("spent");
+                cells.push(showA ? sum(A(C.alloc), r.allocated) : { v: null, s: st("money") });
+                cells.push(showS ? sum(A(C.spent), r.spent) : { v: null, s: st("money") });
+                if (hidden.has("remaining")) cells.push({ v: null, s: st("money") });
+                else if (showA && showS) cells.push({ f: `${A(C.alloc)}${n}-${A(C.spent)}${n}`, v: r.remaining, s: st("money") });
+                else cells.push({ v: r.remaining, s: st("money") });
+                cells.push(showA && showS
+                    ? { f: `IF(${A(C.alloc)}${n}=0,"",${A(C.spent)}${n}/${A(C.alloc)}${n})`, v: ratio(r.spent, r.allocated), s: st("pct") }
+                    : { v: null, s: st("pct") });
+                cells.push({ v: r.note || null, s: st("note") });
+                r.extra.forEach((v, i) => {
+                    const col = XlsxCol(C.note + 1 + i);
+                    if (typeof v === "number") cells.push(ch && last > n ? { f: `SUBTOTAL(9,${col}${n + 1}:${col}${last})`, v, s: st("num") } : { v, s: st("num") });
+                    else cells.push({ v: v === "" ? null : v, s: st("text") });
+                });
+                push(cells);
+            });
+            const end = start + list.length - 1;
+            const k = kindTotals(budget, kind);
+            const tr = rows.length + 1;
+            const tot = (col, value, hid) => !hid && list.length
+                ? { f: `SUBTOTAL(9,${col}${start}:${col}${end})`, v: value, s: XL.total("money") }
+                : { v: value, s: XL.total("money") };
+            const t = fill(XL.total("text"));
+            t[C.name] = { v: kind === KIND.INCOME ? "Příjmy celkem" : "Výdaje celkem", s: XL.total("text") };
+            t[C.alloc] = tot(A(C.alloc), k.allocated, hiddenAny.allocated);
+            t[C.spent] = tot(A(C.spent), k.spent, hiddenAny.spent);
+            t[C.rem] = { f: `${A(C.alloc)}${tr}-${A(C.spent)}${tr}`, v: k.allocated - k.spent, s: XL.total("money") };
+            t[C.pct] = { f: `IF(${A(C.alloc)}${tr}=0,"",${A(C.spent)}${tr}/${A(C.alloc)}${tr})`, v: ratio(k.spent, k.allocated), s: XL.total("pct") };
+            push(t);
+            conditional.push({ ref: `${A(C.pct)}${start}:${A(C.pct)}${tr}`, rules: XL.ratioRules(`${A(C.pct)}${start}`, opts.warnPercent) });
+            totals[kind] = { row: tr, allocated: k.allocated, spent: k.spent };
+            push([]);
         });
-        const s = budgetSummary(budget);
-        rows.push([]);
-        rows.push([null, { v: "Příjmy celkem", s: 1 }, { v: s.income, s: 3 }, { v: s.received, s: 3 }, { v: s.income - s.received, s: 3 }]);
-        rows.push([null, { v: "Výdaje celkem", s: 1 }, { v: s.allocated, s: 3 }, { v: s.spent, s: 3 }, { v: s.allocated - s.spent, s: 3 }]);
-        rows.push([null, { v: "K rozdělení (příjmy − naplánované výdaje)", s: 1 }, { v: s.unassigned, s: 3 }]);
-        rows.push([null, { v: "Zbývá dočerpat (příjmy − čerpané výdaje)", s: 1 }, null, null, { v: s.remaining, s: 3 }]);
-        return { name: budget.name || budget.code, rows, freeze: 2, widths: [10, 48, 16, 16, 16, 30].concat(extraNames.map(() => 16)) };
+
+        const label = fill(XL.section);
+        label[0] = { v: "BILANCE", s: XL.section };
+        push(label);
+        const e = totals[KIND.EXPENSE].row, i = totals[KIND.INCOME].row;
+        const bil = (text, f, v) => {
+            const r = fill(XL.bilance(false));
+            r[C.name] = { v: text, s: XL.bilance(false) };
+            r[C.alloc] = { f, v, s: XL.bilance(true) };
+            const n = push(r);
+            conditional.push({ ref: `${A(C.alloc)}${n}`, rules: [XL.negative(`${A(C.alloc)}${n}`)] });
+        };
+        bil("K rozdělení (příjmy − naplánované výdaje)", `C${i}-C${e}`, summary.unassigned);
+        bil("Zbývá dočerpat (příjmy − čerpané výdaje)", `C${i}-D${e}`, summary.remaining);
+        push([]);
+        push([null, { v: "Částky kapitol, součty a bilance jsou vzorce – po úpravě položek se přepočítají.", s: XL.note }]);
+
+        const footerName = String(budget.name || budget.code || "").replace(/&/g, "&&");
+        return {
+            name: budget.name || budget.code,
+            rows,
+            widths: [8, 44, 15, 15, 15, 11, 28].concat(extraNames.map(() => 14)),
+            heights: { 1: 30, [firstHeader]: 20 },
+            freeze: { rows: firstHeader, cols: 2 },
+            gridLines: false,
+            conditional,
+            print: { landscape: true, fitWidth: true, titleRows: firstHeader + ":" + firstHeader, footer: footerName + (year ? " – rozpočet " + year : "") + "   ·   strana &P z &N" },
+            totals: {
+                income: { ref: "C" + i, value: summary.income },
+                allocated: { ref: "C" + e, value: summary.allocated },
+                spent: { ref: "D" + e, value: summary.spent }
+            }
+        };
+    }
+
+    /** Písmena sloupce pro index od 0 (A, …, Z, AA, …). */
+    function XlsxCol(i) {
+        let s = "";
+        for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s;
+        return s;
+    }
+
+    /**
+     * Úvodní list „Přehled“ sešitu roku: řádek za každý rozpočet (název je odkaz na jeho list), čísla jsou vzorce
+     * navázané na součty listů rozpočtů. entries: [{ sheet: název listu, title: název rozpočtu, totals }].
+     *   opts: { title, date, warnPercent, name }
+     */
+    function overviewSheet(entries, year, opts) {
+        opts = opts || {};
+        const ref = name => "'" + String(name).replace(/'/g, "''") + "'!";
+        const rows = [];
+        const push = r => { rows.push(r); return rows.length; };
+        push([{ v: (opts.title || "Rozpočet") + (year ? " " + year : "") + " – přehled", s: Object.assign({}, XL.title, { font: { b: true, sz: 20, color: XL.NAVY } }) }]);
+        const count = entries.length;
+        push([{ v: "exportováno " + czDate(opts.date) + "  ·  rozpočtů: " + count, s: XL.subtitle }]);
+        push([]);
+        const head = ["Rozpočet", "Příjmy", "Naplánováno", "Čerpáno", "Zbývá", "Čerpáno %", "K rozdělení"];
+        const hr = push(head.map((h, i) => ({ v: h, s: XL.head(i ? "right" : "left") })));
+        const plain = type => XL.cell("item", type, 1, { font: { sz: 11, color: "263238" } });
+        let sum = { income: 0, allocated: 0, spent: 0 };
+        entries.forEach(en => {
+            const n = rows.length + 1;
+            const q = ref(en.sheet), t = en.totals;
+            sum.income += t.income.value; sum.allocated += t.allocated.value; sum.spent += t.spent.value;
+            const link = `HYPERLINK("#${q.replace(/"/g, '""')}A1","${String(en.title).replace(/"/g, '""')}")`;
+            push([
+                { f: link, v: en.title, s: XL.cell("item", "text", 1, { font: { b: true, u: true, sz: 11, color: XL.NAVY } }) },
+                { f: q + t.income.ref, v: t.income.value, s: plain("money") },
+                { f: q + t.allocated.ref, v: t.allocated.value, s: plain("money") },
+                { f: q + t.spent.ref, v: t.spent.value, s: plain("money") },
+                { f: `C${n}-D${n}`, v: t.allocated.value - t.spent.value, s: plain("money") },
+                { f: `IF(C${n}=0,"",D${n}/C${n})`, v: ratio(t.spent.value, t.allocated.value), s: plain("pct") },
+                { f: `B${n}-C${n}`, v: t.income.value - t.allocated.value, s: plain("money") }
+            ]);
+        });
+        const first = hr + 1, last = rows.length, tr = last + 1;
+        const range = c => count ? { f: `SUM(${c}${first}:${c}${last})` } : {};
+        push([
+            { v: "Celkem", s: XL.total("text") },
+            Object.assign(range("B"), { v: sum.income, s: XL.total("money") }),
+            Object.assign(range("C"), { v: sum.allocated, s: XL.total("money") }),
+            Object.assign(range("D"), { v: sum.spent, s: XL.total("money") }),
+            { f: `C${tr}-D${tr}`, v: sum.allocated - sum.spent, s: XL.total("money") },
+            { f: `IF(C${tr}=0,"",D${tr}/C${tr})`, v: ratio(sum.spent, sum.allocated), s: XL.total("pct") },
+            { f: `B${tr}-C${tr}`, v: sum.income - sum.allocated, s: XL.total("money") }
+        ]);
+        push([]);
+        push([{ v: "Rozpočty jsou na dalších listech, názvy výše jsou odkazy. Čísla jsou vzorce navázané na listy rozpočtů.", s: XL.note }]);
+        return {
+            name: opts.name || "Přehled",
+            rows,
+            widths: [28, 16, 16, 16, 16, 11, 16],
+            heights: { 1: 32, [hr]: 20 },
+            freeze: { rows: hr, cols: 1 },
+            gridLines: false,
+            conditional: [
+                { ref: `F${first}:F${tr}`, rules: XL.ratioRules(`F${first}`, opts.warnPercent) },
+                { ref: `G${first}:G${tr}`, rules: [XL.negative(`G${first}`)] }
+            ],
+            print: { landscape: true, fitWidth: true, footer: "strana &P z &N" }
+        };
+    }
+
+    /**
+     * Listy sešitu: u více rozpočtů nejdřív Přehled, pak list za každý rozpočet. views: [{ budget, hiddenOf }];
+     * sheetNames = XlsxWriter.sheetNames (jedinečné platné názvy listů, aby na ně vzorce v Přehledu sedily).
+     *   opts: { title, date, warnPercent, overview: true|false (výchozí: víc než jeden rozpočet) }
+     */
+    function workbookSheets(views, year, sheetNames, opts) {
+        opts = opts || {};
+        const withOverview = opts.overview !== undefined ? opts.overview : views.length > 1;
+        const sheets = views.map(v => budgetToSheet(v.budget, year, v.hiddenOf, opts));
+        const names = sheetNames((withOverview ? ["Přehled"] : []).concat(sheets.map(s => s.name)));
+        const own = withOverview ? names.slice(1) : names;
+        sheets.forEach((s, i) => { s.name = own[i]; });
+        if (!withOverview) return sheets;
+        const ov = overviewSheet(sheets.map((s, i) => ({ sheet: s.name, title: views[i].budget.name || views[i].budget.code, totals: s.totals })), year,
+            Object.assign({}, opts, { name: names[0] }));
+        return [ov].concat(sheets);
     }
 
     // ------------------------------------------------------------ ukázková data
@@ -1418,7 +1642,7 @@
         historyColumn, historyVisible, historyFormField,
         THEME_VALUES, APP_SETTINGS_DEFAULTS, normalizeAppSettings, appTitle, ratioLevel,
         PREF_HIDDEN_KEYS, PREFS_DEFAULTS, normalizePrefs, startTarget, defaultCollapsed, setChapterCollapsed,
-        normalizeState, flattenBudget, budgetToCsv, budgetToSheet, maskBudget, sampleState
+        normalizeState, flattenBudget, budgetToCsv, budgetToSheet, overviewSheet, workbookSheets, csvColumnNames, maskBudget, sampleState
     };
 
     if (typeof module !== "undefined" && module.exports) module.exports = api;
