@@ -1241,3 +1241,56 @@ end $$;
 set role anon;
 select expect_error($q$ select set_my_prefs('{}') $q$, '42501');
 reset role;
+
+-- ---------------------------------------------------------------- smazání a změna e-mailu uživatele (migrace 025)
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+do $$ begin
+    perform expect_error($q$ select admin_prepare_delete('00000000-0000-0000-0000-00000000000a') $q$, 'RB400'); -- sebe ne
+    perform expect_error($q$ select admin_prepare_delete('00000000-0000-0000-0000-0000000000ff') $q$, 'RB400'); -- neexistuje
+    perform expect_error($q$ select admin_prepare_email('00000000-0000-0000-0000-00000000000d', 'spatny') $q$, 'RB400');
+    perform expect_error($q$ select admin_prepare_email('00000000-0000-0000-0000-00000000000d', ' SPRAVCE@example.org ') $q$, 'RB400'); -- obsazený
+    perform admin_prepare_email('00000000-0000-0000-0000-00000000000d', 'cizi@example.org'); -- vlastní e-mail smí zůstat
+    perform admin_prepare_email('00000000-0000-0000-0000-00000000000d', 'novy@example.org');
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+select expect_error($q$ select admin_prepare_delete('00000000-0000-0000-0000-00000000000d') $q$, '42501');
+select expect_error($q$ select admin_prepare_email('00000000-0000-0000-0000-00000000000d', 'x@example.org') $q$, '42501');
+reset role;
+set role anon;
+select expect_error($q$ select admin_prepare_delete('00000000-0000-0000-0000-00000000000d') $q$, '42501');
+reset role;
+-- změna e-mailu v Auth se propíše do app_users; smazání zachová historii se jménem
+do $$
+declare
+    svaz uuid := (select id from budgets where year = 2026 and code = 'SVAZ');
+begin
+    update auth.users set email = 'novy@example.org' where id = '00000000-0000-0000-0000-00000000000d';
+    assert (select email from app_users where user_id = '00000000-0000-0000-0000-00000000000d') = 'novy@example.org', 'trigger e-mailu';
+    insert into change_log (budget_id, user_id, user_label, entity, entity_id, action)
+        values (svaz, '00000000-0000-0000-0000-00000000000d', '', 'item', gen_random_uuid(), 'update');
+end $$;
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+-- jiného administrátora smazat lze (volající administrátor zůstává)
+select set_user_roles('00000000-0000-0000-0000-00000000000d', array(select id from roles where is_admin));
+select admin_prepare_delete('00000000-0000-0000-0000-00000000000d');
+reset role;
+do $$ begin
+    assert (select user_label from change_log where user_id = '00000000-0000-0000-0000-00000000000d' order by id desc limit 1) = 'Cizí Člověk',
+        'jméno autora v historii doplněno';
+    delete from auth.users where id = '00000000-0000-0000-0000-00000000000d';
+    assert not exists (select 1 from app_users where user_id = '00000000-0000-0000-0000-00000000000d');
+    assert exists (select 1 from change_log where user_id = '00000000-0000-0000-0000-00000000000d'), 'historie zůstává';
+end $$;
+-- zablokovaný administrátor nikoho nesmaže
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select set_user_roles('00000000-0000-0000-0000-00000000000e', array(select id from roles where is_admin));
+select admin_set_blocked('00000000-0000-0000-0000-00000000000e', true);
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
+select expect_error($q$ select admin_prepare_delete('00000000-0000-0000-0000-00000000000c') $q$, '42501');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select admin_set_blocked('00000000-0000-0000-0000-00000000000e', false);
+select set_user_roles('00000000-0000-0000-0000-00000000000e', array(select id from roles where name in ('Repre trenér', 'Čtenář svazu')));
+reset role;
