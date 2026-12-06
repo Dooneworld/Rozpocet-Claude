@@ -1050,14 +1050,12 @@
         return `
             <div class="card admin-card">
                 <h3>Role</h3>
-                <p class="muted small">Plný přístup má jen role administrátora, ostatním rolím se práva nastavují na záložce Oprávnění. Název změníte přepsáním.
-                <b>Správa roků</b> = ve výběru roku smí rok přejmenovat, smazat, uzavřít a odemknout (uzavřený rok je pro všechny jen ke čtení).</p>
+                <p class="muted small">Plný přístup má jen role administrátora, ostatním rolím se práva nastavují na záložce Oprávnění. Název změníte přepsáním.</p>
                 <ul class="role-rows">
                 ${d.roles.map(r => `
                     <li class="role-row">
                         <input type="text" class="role-name" value="${esc(r.name)}" maxlength="60" data-role-name="${esc(r.id)}" aria-label="Název role ${esc(r.name)}">
-                        ${r.is_admin ? `<span class="chip chip-admin" title="Administrátor vidí a upravuje vše, včetně této záložky">plný přístup</span>`
-                            : "can_manage_years" in r ? `<label class="check" title="Přejmenovat, smazat, uzavřít a odemknout rok"><input type="checkbox" data-role-years="${esc(r.id)}"${r.can_manage_years ? " checked" : ""}> Správa roků</label>` : ""}
+                        ${r.is_admin ? `<span class="chip chip-admin" title="Administrátor vidí a upravuje vše, včetně této záložky">plný přístup</span>` : ""}
                         <span class="muted small role-count">${plural(userCount(r.id))}</span>
                         ${r.is_admin ? "" : `<button type="button" class="icon-btn" data-action="delete-role" data-id="${esc(r.id)}" aria-label="Smazat roli ${esc(r.name)}" title="Smazat roli">✕</button>`}
                     </li>`).join("")}
@@ -1174,16 +1172,19 @@
         const hiddenOpts = (ch, kind) => [["allocated", AMOUNT_LABEL[kind].allocated], ["spent", AMOUNT_LABEL[kind].spent], ["remaining", "Zbývá"], ["note", "Poznámka"]]
             .concat((ch.columns || []).map(c => [c.id, c.name]));
         const rid = esc(rightsSel.role);
+        const role = roles.find(r => r.id === rightsSel.role);
         return `
             <div class="card admin-card">
                 <h3>Podrobná práva v kapitolách</h3>
                 <p class="muted small">Co smí role s právem <b>úpravy</b> v jednotlivých hlavních kapitolách (platí i pro jejich podkapitoly) a které sloupce nevidí.
                 Bez nastavení platí výchozí stav (vše kromě správy sloupců a čerpání po zdrojích, nic skryté). Příjmy mění vždy jen správce rozpočtu a administrátor.
                 <b>Čerpání po zdrojích</b>: <i>nevidí</i> = role vidí jen součet ve sloupci Čerpáno, <i>vidí</i> = v okně položky vidí čerpání z jednotlivých zdrojů (příjmových položek), <i>mění</i> = může ho i zadávat (jen s právem úpravy, u práva čtení platí jako <i>vidí</i>).
-                Nastavení patří rozpočtu roku ${esc(ui.year)}; při založení dalšího roku kopií se přenese. Skryté sloupce se jen nezobrazují.</p>
+                Nastavení patří rozpočtu roku ${esc(ui.year)}; při založení dalšího roku kopií se přenese. Skryté sloupce se jen nezobrazují.
+                <b>Správa roků</b> = role smí ve výběru roku rok přejmenovat, smazat, uzavřít a odemknout (uzavřený rok je pro všechny jen ke čtení); platí pro celou roli bez ohledu na vybraný rozpočet.</p>
                 <div class="rights-pick">
                     <label>Role <select id="rightsRole">${roles.map(r => `<option value="${esc(r.id)}"${r.id === rightsSel.role ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select></label>
                     <label>Rozpočet ${esc(ui.year)} <select id="rightsBudget">${budgets.map(x => `<option value="${esc(x.code)}"${x.code === b.code ? " selected" : ""}>${esc(x.code)} – ${esc(x.name)}</option>`).join("")}</select></label>
+                    ${role && "can_manage_years" in role ? `<label class="check" title="Ve výběru roku smí rok přejmenovat, smazat, uzavřít a odemknout (platí pro všechny roky a rozpočty)"><input type="checkbox" data-role-years="${rid}"${role.can_manage_years ? " checked" : ""}> Správa roků</label>` : ""}
                 </div>
                 <p class="small rights-note">${esc(note)}</p>
                 <div class="table-scroll">
