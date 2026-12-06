@@ -127,7 +127,7 @@
         },
         async addBudget(year, code, name, starter) {
             let created;
-            this._mutate("Založen rozpočet " + String(code).toUpperCase(), () => {
+            this._mutate("Založen rozpočet " + String(name || code || "").trim(), () => {
                 created = M.addBudget(this.state, year, code, name);
                 if (starter) {
                     M.addChapter(created, "expense", null, { name: "Výdaje" });
@@ -146,13 +146,13 @@
         },
         async duplicateBudget(year, code, targetYear, newCode, newName, amounts) {
             let created;
-            this._mutate("Zkopírován rozpočet " + code, () => {
+            this._mutate("Zkopírován rozpočet " + ((M.getBudget(this.state, year, code) || {}).name || code), () => {
                 created = M.duplicateBudget(this.state, year, code, targetYear, newCode, newName, amounts);
             });
             return created.code;
         },
         async deleteBudget(year, code) {
-            this._mutate("Smazán rozpočet " + code, () => M.deleteBudget(this.state, year, code));
+            this._mutate("Smazán rozpočet " + ((M.getBudget(this.state, year, code) || {}).name || code), () => M.deleteBudget(this.state, year, code));
         },
 
         // ---------------------------------------------------------------- kapitoly

@@ -385,8 +385,8 @@
         const showAdmin = store.mode === "remote" && store.isAdmin();
         const reorder = adminEdit() && y && y.budgets.length > 1; // pořadí záložek mění administrátor přetažením
         const tabs = y ? y.budgets.map((b, i) =>
-            `<button type="button" role="tab" class="tab${onBudget && b.code === ui.budget ? " active" : ""}" aria-selected="${onBudget && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}" aria-haspopup="menu" title="${esc(b.name)} – ${reorder ? "přetažením změníte pořadí, " : ""}pravým tlačítkem (na mobilu podržením) nabídka rozpočtu"${reorder ? ` draggable="true" data-drag="budget" data-key="${esc(b.code)}" data-root="year-${y.year}" data-index="${i}"` : ""}>
-                <span class="tab-code">${esc(b.code)}</span><span class="tab-name">${esc(b.name)}</span></button>`).join("") : "";
+            `<button type="button" role="tab" class="tab tab-budget${onBudget && b.code === ui.budget ? " active" : ""}" aria-selected="${onBudget && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}" aria-haspopup="menu" title="${esc(b.name)} – ${reorder ? "přetažením změníte pořadí, " : ""}pravým tlačítkem (na mobilu podržením) nabídka rozpočtu"${reorder ? ` draggable="true" data-drag="budget" data-key="${esc(b.code)}" data-root="year-${y.year}" data-index="${i}"` : ""}>
+                <span class="tab-code">${esc(b.name)}</span></button>`).join("") : "";
         $("budgetTabs").innerHTML = tabs
             + (y && adminEdit() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
             + (showAdmin ? `<button type="button" role="tab" class="tab tab-admin${inAdmin ? " active" : ""}" aria-selected="${inAdmin}" data-action="open-admin" aria-label="Administrace" title="Administrace">
@@ -733,7 +733,7 @@
                 <div class="settings-group">
                     <div class="legend">Účet</div>
                     <p class="settings-line">${store.user.displayName ? `<b>${esc(store.user.displayName)}</b><br>${esc(store.user.email)}` : `<b>${esc(store.user.email)}</b>`}<br><span class="muted">Role: ${store.user.roleNames.length ? esc(store.user.roleNames.join(", ")) : "zatím žádná (požádejte administrátora)"}${store.isAdmin() ? " · vidí a upravuje vše" : ""}</span></p>
-                    ${!store.isAdmin() && currentYear() ? `<ul class="role-list">${currentYear().budgets.map(b => `<li><b>${esc(b.code)}</b> ${esc(b.name)}: ${esc(store.roleLabel(b))}</li>`).join("")}</ul>` : ""}
+                    ${!store.isAdmin() && currentYear() ? `<ul class="role-list">${currentYear().budgets.map(b => `<li><b>${esc(b.name)}</b>: ${esc(store.roleLabel(b))}</li>`).join("")}</ul>` : ""}
                     <div class="settings-actions">
                         <button type="button" class="btn btn-ghost" data-action="change-password">Změnit heslo</button>
                     </div>
@@ -778,8 +778,8 @@
         const yearOpts = [["current", "Aktuální rok (" + new Date().getFullYear() + ")"]].concat(years.slice().reverse().map(v => [v, String(v)]));
         if (typeof p.startYear === "number" && years.indexOf(p.startYear) < 0) yearOpts.push([p.startYear, String(p.startYear)]);
         const startYear = p.startYear === null ? "current" : p.startYear;
-        const codes = budgets.map(b => [b.code, b.code + " – " + b.name]);
-        if (p.startBudget && !codes.some(c => c[0] === p.startBudget)) codes.push([p.startBudget, p.startBudget]);
+        const codes = budgets.map(b => [b.code, b.name]);
+        if (p.startBudget && !codes.some(c => c[0] === p.startBudget)) codes.push([p.startBudget, "(rozpočet z jiného roku)"]);
         const startBudget = p.startBudget || (codes[0] && codes[0][0]) || "";
         const radio = (name, value, label, hint) => `
                     <label class="radio">
@@ -798,7 +798,7 @@
             own.forEach(k => { if (k.indexOf("col:") === 0 && names.indexOf(k.slice(4)) < 0) names.push(k.slice(4)); });
             const keys = M.PREF_HIDDEN_KEYS.map(k => [k, HIDDEN_LABEL[k]]).concat(names.map(n => ["col:" + n, n]));
             hiddenHtml = `
-                    ${budgets.length > 1 ? `<label class="pref-line"><span>Rozpočet ${esc(String(ui.year))}</span> <select class="acc" name="p_hiddenBudget">${budgets.map(b => `<option value="${esc(b.code)}"${b.code === hb.code ? " selected" : ""}>${esc(b.code + " – " + b.name)}</option>`).join("")}</select></label>` : ""}
+                    ${budgets.length > 1 ? `<label class="pref-line"><span>Rozpočet ${esc(String(ui.year))}</span> <select class="acc" name="p_hiddenBudget">${budgets.map(b => `<option value="${esc(b.code)}"${b.code === hb.code ? " selected" : ""}>${esc(b.name)}</option>`).join("")}</select></label>` : ""}
                     <div class="pref-chips">${keys.map(([k, l]) => `<label class="chip-check"><input type="checkbox" name="p_hidden" value="${esc(k)}"${own.has(k) ? " checked" : ""}> ${esc(l)}</label>`).join("")}</div>`;
         }
         return `
@@ -961,7 +961,8 @@
             if (e === "admin") return `<span class="chip chip-admin">vše (administrátor)</span>`;
             const keys = Object.keys(e);
             if (!keys.length) return `<span class="muted">nic</span>`;
-            return keys.map(k => `<span class="chip acc-${e[k]}"><b>${esc(k)}</b> ${ACCESS_LABEL[e[k]] || e[k]}</span>`).join(" ");
+            const nameOf = k => (d.budgetCodes.find(b => b.code === k) || {}).name || "smazaný rozpočet";
+            return keys.map(k => `<span class="chip acc-${e[k]}"><b>${esc(nameOf(k))}</b> ${ACCESS_LABEL[e[k]] || e[k]}</span>`).join(" ");
         };
         const status = u => {
             if (!managed) return "";
@@ -1022,14 +1023,14 @@
                 <h3>Práva rolí k rozpočtům</h3>
                 <p class="muted small"><b>nic</b> = rozpočet nevidí · <b>čtení</b> = vidí, nic nemění · <b>úpravy</b> = mění výdajové kapitoly podle podrobných práv níže (bez nastavení: položky, podkapitoly, naplánováno, poznámky a hodnoty sloupců) · <b>správce rozpočtu</b> = smí v rozpočtu vše.
                 Příjmové kapitoly, čerpáno, hlavní kapitoly a pořadí částek mění jen správce rozpočtu a administrátor (čerpání po zdrojích i role s tímto podrobným právem).
-                Práva platí pro rozpočet daného kódu ve všech letech; sloupec <b>Všechny</b> i pro rozpočty založené později.</p>
+                Práva platí pro rozpočet ve všech letech (i po založení dalšího roku kopií); sloupec <b>Všechny</b> i pro rozpočty založené později.</p>
                 <div class="table-scroll">
                 <table class="matrix">
-                    <thead><tr><th scope="col">Role</th><th scope="col" title="Všechny rozpočty">Všechny</th>${codes.map(b => `<th scope="col" title="${esc(b.name)}">${esc(b.code)}</th>`).join("")}</tr></thead>
+                    <thead><tr><th scope="col">Role</th><th scope="col" title="Všechny rozpočty">Všechny</th>${codes.map(b => `<th scope="col">${b.name ? esc(b.name) : `<span class="muted" title="Rozpočet už v žádném roce neexistuje, zůstala jen práva">smazaný</span>`}</th>`).join("")}</tr></thead>
                     <tbody>
                     ${d.roles.map(r => `<tr><th scope="row">${esc(r.name)}</th>${r.is_admin
                         ? `<td colspan="${codes.length + 1}" class="muted">plný přístup ke všemu</td>`
-                        : accessCell(r, "*", "všechny rozpočty") + codes.map(b => accessCell(r, b.code, b.code)).join("")}</tr>`).join("")}
+                        : accessCell(r, "*", "všechny rozpočty") + codes.map(b => accessCell(r, b.code, b.name || "smazaný rozpočet")).join("")}</tr>`).join("")}
                     </tbody>
                 </table>
                 </div>
@@ -1205,7 +1206,7 @@
                 <b>Správa roků</b> = role smí ve výběru roku rok přejmenovat, smazat, uzavřít a odemknout (uzavřený rok je pro všechny jen ke čtení); platí pro celou roli bez ohledu na vybraný rozpočet.</p>
                 <div class="rights-pick">
                     <label>Role <select id="rightsRole">${roles.map(r => `<option value="${esc(r.id)}"${r.id === rightsSel.role ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select></label>
-                    <label>Rozpočet ${esc(ui.year)} <select id="rightsBudget">${budgets.map(x => `<option value="${esc(x.code)}"${x.code === b.code ? " selected" : ""}>${esc(x.code)} – ${esc(x.name)}</option>`).join("")}</select></label>
+                    <label>Rozpočet ${esc(ui.year)} <select id="rightsBudget">${budgets.map(x => `<option value="${esc(x.code)}"${x.code === b.code ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
                     ${role && "can_manage_years" in role ? `<label class="check" title="Ve výběru roku smí rok přejmenovat, smazat, uzavřít a odemknout (platí pro všechny roky a rozpočty)"><input type="checkbox" data-role-years="${rid}"${role.can_manage_years ? " checked" : ""}> Správa roků</label>` : ""}
                 </div>
                 <p class="small rights-note">${esc(note)}</p>
@@ -2401,7 +2402,7 @@
 
     function historyMeta(e, withBudget) {
         const who = (store.userName && store.userName(e.user_id)) || e.user_label || (e.user_id ? "neznámý uživatel" : "správa databáze");
-        const where = withBudget && e.budgets ? " · " + e.budgets.code + " " + e.budgets.year : "";
+        const where = withBudget && e.budgets ? " · " + (e.budgets.name || "rozpočet") + " " + e.budgets.year : "";
         return `<span class="history-meta">${esc(fmtTime(e.at))} · ${esc(who)}${esc(where)}</span>`;
     }
 
@@ -2432,7 +2433,7 @@
                     const b = (bell.budgetCode && M.getBudget(state(), ui.year, bell.budgetCode)) || currentBudget();
                     if (!b) { list.error = "Není otevřený žádný rozpočet."; list.loaded = true; return; }
                     opts.budgetId = b.id;
-                    list.budget = b.code + " " + ui.year;
+                    list.budget = b.name + " " + ui.year;
                 }
                 if (tab === "new") {
                     if (!store.lastOpened) { list.loaded = true; list.first = true; return; }
@@ -3136,7 +3137,7 @@
                      <fieldset class="ny-budgets"><legend>Rozpočty ke zkopírování</legend><div id="nyBudgets" class="ny-list"><p class="muted small">Načítám…</p></div></fieldset>
                      <label class="check"><input type="checkbox" name="structure" id="nyStructure" checked> Kopírovat strukturu (kapitoly, podkapitoly, položky, sloupce)</label>
                      <label class="check"><input type="checkbox" name="amounts" id="nyAmounts" checked> Kopírovat naplánované a přidělené částky</label>
-                     <p class="muted small">Čerpání se do nového roku nekopíruje. Bez struktury vzniknou prázdné rozpočty se stejným kódem a názvem.${store.mode === "remote" ? " Přístupy uživatelů k rozpočtům platí i v novém roce." : ""}</p>
+                     <p class="muted small">Čerpání se do nového roku nekopíruje. Bez struktury vzniknou prázdné rozpočty se stejným názvem.${store.mode === "remote" ? " Přístupy uživatelů k rozpočtům platí i v novém roce." : ""}</p>
                    </div>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Založit", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
@@ -3174,7 +3175,7 @@
                 const list = await store.listYearBudgets(Number(year));
                 if (my !== seq || !$("nyBudgets")) return;
                 $("nyBudgets").innerHTML = list.length
-                    ? list.map(b => `<label class="check"><input type="checkbox" data-ny-code="${esc(b.code)}" checked> <b>${esc(b.code)}</b>&nbsp;${esc(b.name)}</label>`).join("")
+                    ? list.map(b => `<label class="check"><input type="checkbox" data-ny-code="${esc(b.code)}" checked> ${esc(b.name)}</label>`).join("")
                     : `<p class="muted small">V roce ${esc(year)} není žádný rozpočet.</p>`;
             } catch (e) {
                 if (my === seq && $("nyBudgets")) $("nyBudgets").innerHTML = `<p class="form-error">${esc(e.message)}</p>`;
@@ -3262,14 +3263,13 @@
     function addBudgetDialog() {
         openDialog({
             title: "Nový rozpočet v roce " + ui.year,
-            body: field("code", "Kód (např. REPRE)", "", { required: true, maxlength: 20 })
-                + field("name", "Název", "", { maxlength: 100 })
+            body: field("name", "Název", "", { required: true, maxlength: 100 })
                 + `<label class="check"><input type="checkbox" name="starter" checked> Založit první výdajovou a příjmovou kapitolu</label>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Založit", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
-                await run("Založen rozpočet " + v.code.toUpperCase(), async () => {
-                    ui.budget = await store.addBudget(ui.year, v.code, v.name, !!v.starter);
+                await run("Založen rozpočet " + String(v.name || "").trim(), async () => {
+                    ui.budget = await store.addBudget(ui.year, "", v.name, !!v.starter);
                     ui.view = "budget";
                 });
             }
@@ -3340,7 +3340,7 @@
             { label: "Tisk / PDF", value: "print", icon: "print" });
         if (admin) entries.push({ sep: true }, { label: "Smazat rozpočet…", value: "delete", icon: "trash", danger: true });
 
-        const choice = await popupMenu(entries, Object.assign({ label: "Rozpočet " + b.code }, pos));
+        const choice = await popupMenu(entries, Object.assign({ label: "Rozpočet " + b.name }, pos));
         if (!choice) return;
         const open = () => { ui.budget = b.code; ui.view = "budget"; saveUi(); render(); };
         if (choice === "open") { open(); window.scrollTo({ top: 0 }); }
@@ -3348,7 +3348,7 @@
         else if (choice === "duplicate") duplicateBudgetDialog(b.code);
         else if (choice === "left" || choice === "right") shiftBudget(b.code, choice === "left" ? -1 : 1);
         else if (choice === "history") openBell("budget", b.code);
-        else if (choice === "xlsx") exportXlsx([b], b.code + "_" + ui.year + ".xlsx");
+        else if (choice === "xlsx") exportXlsx([b], fileName(b.name) + "_" + ui.year + ".xlsx");
         else if (choice === "print") { open(); setTimeout(() => window.print(), 50); }
         else if (choice === "delete") deleteBudgetDialog(b.code);
     }
@@ -3365,33 +3365,14 @@
         if (!b) return;
         const year = ui.year;
         openDialog({
-            title: "Přejmenovat rozpočet " + b.code,
-            body: field("name", "Název", b.name, { required: true, maxlength: 100 })
-                + field("code", "Kód (A–Z, číslice, _)", b.code, { required: true, maxlength: 20 })
-                + (store.mode === "remote" ? `<p class="muted small">Práva rolí jsou vázaná na kód rozpočtu. Po změně kódu je zkontrolujte v Administraci.</p>` : ""),
+            title: "Přejmenovat rozpočet",
+            body: field("name", "Název", b.name, { required: true, maxlength: 100 }),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
-                const old = b.code;
-                await run("Rozpočet přejmenován", async () => {
-                    const next = await store.renameBudget(year, old, v.name, v.code);
-                    if (next && ui.budget === old) ui.budget = next;
-                });
+                await run("Rozpočet přejmenován", () => store.renameBudget(year, b.code, v.name));
             }
         });
-    }
-
-    /** Navrhne volný kód pro kopii: KOD_2, KOD_3, … (max. 20 znaků). */
-    function suggestCopyCode(code, year) {
-        const y = M.getYear(state(), year);
-        const taken = new Set(y ? y.budgets.map(b => b.code) : []);
-        if (!taken.has(code)) return code;
-        for (let n = 2; n < 1000; n++) {
-            const suffix = "_" + n;
-            const c = code.slice(0, 20 - suffix.length) + suffix;
-            if (!taken.has(c)) return c;
-        }
-        return "";
     }
 
     function duplicateBudgetDialog(code) {
@@ -3403,35 +3384,28 @@
         const pick = years.includes(srcYear) ? srcYear : years[years.length - 1];
         const yearOpts = years.slice().sort((a, b) => b - a).map(y => `<option value="${y}"${y === pick ? " selected" : ""}>${y}</option>`).join("");
         openDialog({
-            title: "Duplikovat rozpočet " + b.code,
-            body: field("code", "Kód kopie (A–Z, číslice, _)", suggestCopyCode(b.code, pick), { required: true, maxlength: 20 })
-                + field("name", "Název", (b.name + " (kopie)").slice(0, 100), { maxlength: 100 })
+            title: "Duplikovat rozpočet " + b.name,
+            body: field("name", "Název", (b.name + " (kopie)").slice(0, 100), { required: true, maxlength: 100 })
                 + `<label class="field"><span>Do roku</span><select name="year">${yearOpts}</select></label>
                    <label class="field"><span>Částky</span><select name="amounts">
                      <option value="allocated">Zachovat naplánované částky, vynulovat čerpání</option>
                      <option value="all">Zachovat naplánováno i čerpáno</option>
                      <option value="none">Vynulovat všechny částky</option></select></label>`
                 + `<p class="muted small">Zkopírují se kapitoly, podkapitoly, položky, poznámky i vlastní sloupce.`
-                + (store.mode === "remote" ? ` Práva rolí se řídí kódem, takže kopii s novým kódem zatím uvidí jen administrátor a role s přístupem ke všem rozpočtům.` : "")
+                + (store.mode === "remote" ? ` Kopie dostane stejné přístupy rolí jako původní rozpočet (upravit je lze v Administraci).` : "")
                 + `</p>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Duplikovat", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
                 const target = Number(v.year);
-                await run("Zkopírován rozpočet " + b.code, async () => {
-                    const created = await store.duplicateBudget(srcYear, b.code, target, v.code, v.name, v.amounts);
+                await run("Zkopírován rozpočet " + b.name, async () => {
+                    const created = await store.duplicateBudget(srcYear, b.code, target, "", v.name, v.amounts);
                     ui.year = target;
                     ui.budget = created;
                     ui.view = "budget";
                     if (target !== srcYear) await store.loadYear(target);
                 });
             }
-        });
-        // při změně cílového roku navrhne kód volný v tom roce
-        const form = $("dialogForm");
-        form.elements.year.addEventListener("change", e => {
-            const input = form.elements.code;
-            input.value = suggestCopyCode(b.code, Number(e.target.value)) || input.value;
         });
     }
 
@@ -3441,14 +3415,14 @@
         const year = ui.year;
         openDialog({
             title: "Smazat rozpočet?",
-            body: `<p>Rozpočet <b>${esc(b.code)} – ${esc(b.name)}</b> v roce ${esc(year)} bude odstraněn i se všemi kapitolami a položkami.`
+            body: `<p>Rozpočet <b>${esc(b.name)}</b> v roce ${esc(year)} bude odstraněn i se všemi kapitolami a položkami.`
                 + (store.mode === "local" ? " Akci lze vrátit tlačítkem Zpět." : " Akci nelze vrátit (obnova jen ze zálohy).") + `</p>`
-                + field("confirm", "Pro potvrzení napište kód " + b.code, "", { required: true, maxlength: 20, autocomplete: "off" }),
+                + field("confirm", "Pro potvrzení napište název rozpočtu: " + b.name, "", { required: true, maxlength: 100, autocomplete: "off" }),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Smazat", value: "ok", cls: "btn-danger" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
-                if (String(v.confirm || "").toUpperCase() !== b.code) throw new Error("Kód nesouhlasí – rozpočet nebyl smazán.");
-                await run("Smazán rozpočet " + b.code, () => store.deleteBudget(year, b.code));
+                if (String(v.confirm || "").trim().toLowerCase() !== String(b.name).trim().toLowerCase()) throw new Error("Název nesouhlasí – rozpočet nebyl smazán.");
+                await run("Smazán rozpočet " + b.name, () => store.deleteBudget(year, b.code));
             }
         });
     }
@@ -3480,6 +3454,11 @@
     }
 
     // ------------------------------------------------------------ export / import
+
+    /** Název souboru z názvu rozpočtu (bez znaků, které systémy v názvech souborů nedovolí). */
+    function fileName(name) {
+        return String(name || "rozpocet").replace(/[\\/:*?"<>|]+/g, "_").replace(/\s+/g, "_").slice(0, 60) || "rozpocet";
+    }
 
     function download(filename, text, type) {
         const blob = new Blob([text], { type });
@@ -3555,7 +3534,7 @@
                     + amt("allocated") + amt("spent") + amt("remaining") + `<td>${esc(r.note)}</td>`
                     + r.extra.map(v => `<td${typeof v === "number" ? ` class="num"` : ""}>${esc(typeof v === "number" ? fmt.format(v) : v)}</td>`).join("") + `</tr>`;
             }).join("");
-            return `<section class="p-budget"><h2>${esc(b.code)} – ${esc(b.name)} <small>${esc(y.year)}</small></h2>
+            return `<section class="p-budget"><h2>${esc(b.name)} <small>${esc(y.year)}</small></h2>
                 <p class="p-sum">Příjmy ${amount(s.income)} (přijato ${amount(s.received)}) · Naplánováno na výdaje ${amount(s.allocated)} · Čerpáno ${amount(s.spent)} · K rozdělení ${amount(s.unassigned)} · Zbývá dočerpat ${amount(s.remaining)}</p>
                 <table><thead><tr><th>Číslo</th><th>Název</th><th class="num">Naplánováno</th><th class="num">Čerpáno</th><th class="num">Zbývá</th><th>Poznámka</th>${names.map(n => `<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></section>`;
         }).join("");
