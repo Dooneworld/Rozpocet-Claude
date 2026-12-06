@@ -449,7 +449,7 @@ begin
     assert (select array_agg(position order by position) from budgets where year = 2026)
          = (select array_agg(g - 1) from generate_series(1, (select count(*)::int from budgets where year = 2026)) g), 'pořadí bez děr';
     d := duplicate_budget(b26, 2027, 'SVAZ_B', '', 'none');
-    assert (select name from budgets where id = d) = 'SVAZ_B', 'prázdný název = kód';
+    assert (select name from budgets where id = d) = 'Svaz', 'prázdný název = název zdroje (026)';
     assert (select sum(allocated) + sum(spent) from items where budget_id = d) = 0, 'none = vše vynulováno';
     d := duplicate_budget(b26, 2027, 'SVAZ_C', 'C');
     assert (select sum(spent) from items where budget_id = d) = 0, 'výchozí = vynulovat čerpání';
@@ -1293,4 +1293,36 @@ select expect_error($q$ select admin_prepare_delete('00000000-0000-0000-0000-000
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 select admin_set_blocked('00000000-0000-0000-0000-00000000000e', false);
 select set_user_roles('00000000-0000-0000-0000-00000000000e', array(select id from roles where name in ('Repre trenér', 'Čtenář svazu')));
+reset role;
+
+-- ---------------------------------------------------------------- skrytý kód rozpočtu (026)
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+do $$
+declare
+    b uuid;
+    d uuid;
+    c text;
+begin
+    -- nový rozpočet bez kódu dostane vygenerovaný jedinečný kód
+    insert into budgets (year, name) values (2026, 'Bez kódu') returning id, code into b, c;
+    assert c ~ '^R[0-9A-F]{10}$', 'vygenerovaný kód: ' || c;
+    insert into budgets (year, code, name) values (2026, '', 'Prázdný kód') returning code into c;
+    assert c ~ '^R[0-9A-F]{10}$', 'prázdný kód doplněn';
+    insert into role_permissions (role_id, budget_code, access)
+        select id, (select code from budgets where id = b), 'read' from roles where name = 'Čtenář svazu';
+    -- kopie ve stejném roce: nový kód a stejné přístupy rolí jako zdroj
+    d := duplicate_budget(b, 2026, null, 'Kopie bez kódu');
+    assert (select code from budgets where id = d) <> (select code from budgets where id = b), 'stejný rok = nový kód';
+    assert exists (select 1 from role_permissions rp join roles r on r.id = rp.role_id
+                   where r.name = 'Čtenář svazu' and rp.budget_code = (select code from budgets where id = d) and rp.access = 'read'),
+        'kopie převzala přístupy';
+    -- kopie do jiného roku, kde rozpočet ještě není: stejný kód (pokračuje stejný rozpočet)
+    d := duplicate_budget(b, 2027, '', '');
+    assert (select code from budgets where id = d) = (select code from budgets where id = b), 'jiný rok = stejný kód';
+    assert (select name from budgets where id = d) = 'Bez kódu', 'prázdný název = název zdroje';
+    -- podruhé do téhož roku už nový kód
+    d := duplicate_budget(b, 2027, null, 'Druhá');
+    assert (select code from budgets where id = d) <> (select code from budgets where id = b), 'obsazený kód = nový';
+end $$;
 reset role;

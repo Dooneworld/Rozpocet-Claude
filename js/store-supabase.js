@@ -429,7 +429,7 @@
                 throw e;
             }
         },
-        /** Kódy a názvy rozpočtů roku (pro výběr při založení nového roku). */
+        /** Kódy (skryté) a názvy rozpočtů roku (pro výběr při založení nového roku). */
         async listYearBudgets(year) {
             return this._q(this.client.from("budgets").select("code, name, position, created_at").eq("year", Number(year))
                 .order("position").order("created_at"));
@@ -467,11 +467,14 @@
         async setYearLocked(year, locked) {
             await this._rpc("set_year_locked", { p_year: Number(year), p_locked: !!locked });
         },
+        /** code prázdný = skrytý kód vygeneruje aplikace (jedinečnost hlídá databáze; od migrace 026 umí kód doplnit i sama). */
         async addBudget(year, code, name, starter) {
-            code = String(code || "").trim().toUpperCase();
+            code = String(code || "").trim().toUpperCase() || M.newBudgetCode(this.state);
             if (!/^[A-Z0-9_]{1,20}$/.test(code)) throw new Error("Kód rozpočtu smí obsahovat jen písmena A–Z, číslice a podtržítko (max. 20 znaků).");
+            name = String(name || "").trim();
+            if (!name) throw new Error("Zadejte název rozpočtu.");
             this.lastOwnWrite = Date.now();
-            const row = await this._q(this.client.from("budgets").insert({ year: Number(year), code, name: String(name || "").trim() || code }).select("id").single());
+            const row = await this._q(this.client.from("budgets").insert({ year: Number(year), code, name }).select("id").single());
             if (starter) {
                 await this._q(this.client.rpc("add_chapter", { p_budget: row.id, p_kind: "expense", p_parent: null, p_name: "Výdaje" }));
                 await this._q(this.client.rpc("add_chapter", { p_budget: row.id, p_kind: "income", p_parent: null, p_name: "Příjmy" }));
@@ -487,21 +490,31 @@
         async renameBudget(year, code, name, newCode) {
             const b = M.getBudget(this.state, year, code);
             if (!b) throw new Error("Rozpočet mezitím smazal jiný uživatel.");
+            if (!String(name || "").trim()) throw new Error("Zadejte název rozpočtu.");
             // stejná kontrola kódu a jmen jako lokálně (hláška hned, rozhoduje databáze)
             const next = M.renameBudget(M.deepClone(this.state), year, code, name, newCode);
             await this._write(this.client.from("budgets").update({ code: next, name: String(name || "").trim() || next }).eq("id", b.id));
             return next;
         },
+        /** newCode prázdný = kód určí databáze (migrace 026). Vrací kód kopie. */
         async duplicateBudget(year, code, targetYear, newCode, newName, amounts) {
             const b = M.getBudget(this.state, year, code);
             if (!b) throw new Error("Rozpočet mezitím smazal jiný uživatel.");
             newCode = String(newCode || "").trim().toUpperCase();
-            if (!/^[A-Z0-9_]{1,20}$/.test(newCode)) throw new Error("Kód rozpočtu smí obsahovat jen písmena A–Z, číslice a podtržítko (max. 20 znaků).");
-            await this._rpc("duplicate_budget", {
-                p_budget: b.id, p_year: Number(targetYear), p_code: newCode,
-                p_name: String(newName || "").trim() || newCode, p_amounts: amounts || "allocated"
-            });
-            return newCode;
+            if (newCode && !/^[A-Z0-9_]{1,20}$/.test(newCode)) throw new Error("Kód rozpočtu smí obsahovat jen písmena A–Z, číslice a podtržítko (max. 20 znaků).");
+            let id;
+            try {
+                id = await this._rpc("duplicate_budget", {
+                    p_budget: b.id, p_year: Number(targetYear), p_code: newCode || null,
+                    p_name: String(newName || "").trim() || b.name, p_amounts: amounts || "allocated"
+                });
+            } catch (e) {
+                if (!newCode && /Kód rozpočtu smí/.test(e.message || ""))
+                    throw new Error("Kopie rozpočtu bez kódu potřebuje v databázi migraci 026_skryty_kod_rozpoctu.sql.");
+                throw e;
+            }
+            const row = await this._q(this.client.from("budgets").select("code").eq("id", id).single());
+            return row.code;
         },
         async deleteBudget(year, code) {
             const b = M.getBudget(this.state, year, code);
@@ -733,7 +746,9 @@
             const codes = new Map();
             budgets.forEach(b => codes.set(b.code, b.name));
             permissions.forEach(p => { if (p.budget_code !== "*" && !codes.has(p.budget_code)) codes.set(p.budget_code, ""); });
-            const budgetCodes = [...codes.entries()].map(([code, name]) => ({ code, name })).sort((a, b) => a.code.localeCompare(b.code));
+            // kód je skrytý: řadí se podle názvu (rozpočty bez názvu = jen práva po smazaném rozpočtu, na konec)
+            const budgetCodes = [...codes.entries()].map(([code, name]) => ({ code, name }))
+                .sort((a, b) => (!a.name - !b.name) || a.name.localeCompare(b.name, "cs") || a.code.localeCompare(b.code));
             return { users, roles, permissions, userRoles, budgetCodes, chapterRights };
         },
         async _adminWrite(promise) {

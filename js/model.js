@@ -633,10 +633,25 @@
         return String(code || "").trim().toUpperCase();
     }
 
+    /**
+     * Nový skrytý kód rozpočtu (uživatel vidí jen název). Kód spojuje rozpočet napříč roky (práva rolí,
+     * skryté sloupce, kopie roku), proto nesmí kolidovat s žádným rozpočtem v žádném roce.
+     */
+    function newBudgetCode(state) {
+        const taken = new Set();
+        (state && state.years || []).forEach(y => (y.budgets || []).forEach(b => taken.add(b.code)));
+        for (;;) {
+            let code = "R";
+            while (code.length < 11) code += Math.floor(Math.random() * 16).toString(16).toUpperCase();
+            if (!taken.has(code)) return code;
+        }
+    }
+
+    /** code prázdný = vygeneruje se skrytý kód (newBudgetCode). */
     function addBudget(state, year, code, name) {
         const y = getYear(state, year);
         if (!y) throw new Error("Rok neexistuje.");
-        code = checkBudgetCode(code);
+        code = normalizeCode(code) ? checkBudgetCode(code) : newBudgetCode(state);
         if (y.budgets.some(b => b.code === code)) throw new Error("Rozpočet " + code + " už v roce " + y.year + " existuje.");
         const b = createBudget(code, String(name || "").trim() || code);
         y.budgets.push(b);
@@ -677,7 +692,7 @@
 
     /**
      * Zkopíruje rozpočet (kapitoly, podkapitoly, položky, vlastní sloupce) pod novým kódem do roku targetYear
-     * (stejného nebo jiného). amounts: "all" = zachovat naplánováno i vyčerpáno, "allocated" (výchozí) = vynulovat
+     * (stejného nebo jiného; newCode prázdný = kód se určí sám). amounts: "all" = zachovat naplánováno i vyčerpáno, "allocated" (výchozí) = vynulovat
      * vyčerpáno, "none" = vynulovat všechny částky. Kopie se zařadí hned za zdroj (v jiném roce na konec).
      */
     function duplicateBudget(state, year, code, targetYear, newCode, newName, amounts) {
@@ -685,12 +700,17 @@
         if (!src) throw new Error("Rozpočet neexistuje.");
         const ty = getYear(state, targetYear);
         if (!ty) throw new Error("Cílový rok neexistuje.");
+        const generated = !normalizeCode(newCode);
+        if (generated) {
+            // bez kódu: do jiného roku, kde rozpočet ještě není, pokračuje stejný rozpočet (stejný kód), jinak nový kód
+            newCode = ty.year !== Number(year) && !ty.budgets.some(b => b.code === src.code) ? src.code : newBudgetCode(state);
+        }
         newCode = checkBudgetCode(newCode);
         if (ty.budgets.some(b => b.code === newCode)) throw new Error("Rozpočet " + newCode + " už v roce " + ty.year + " existuje.");
         const copy = copyBudgetStructure(src, amounts === "all" ? { keepAmounts: true } : { resetAllocated: amounts === "none" });
         delete copy.id;
         copy.code = newCode;
-        copy.name = String(newName || "").trim() || newCode;
+        copy.name = String(newName || "").trim() || (generated ? src.name : newCode);
         const i = ty.year === Number(year) ? ty.budgets.indexOf(src) + 1 : ty.budgets.length;
         ty.budgets.splice(i, 0, copy);
         return copy;
@@ -1165,7 +1185,7 @@
         const extraNames = csvColumnNames(budget);
         const head = ["Číslo", "Název", "Naplánováno (Kč)", "Čerpáno (Kč)", "Zbývá (Kč)", "Poznámka"].concat(extraNames);
         const rows = [
-            [{ v: budget.code + " – " + budget.name + (year ? " (" + year + ")" : ""), s: 1 }],
+            [{ v: budget.name + (year ? " (" + year + ")" : ""), s: 1 }],
             head.map(h => ({ v: h, s: 4 }))
         ];
         let kind = null;
@@ -1190,7 +1210,7 @@
         rows.push([null, { v: "Výdaje celkem", s: 1 }, { v: s.allocated, s: 3 }, { v: s.spent, s: 3 }, { v: s.allocated - s.spent, s: 3 }]);
         rows.push([null, { v: "K rozdělení (příjmy − naplánované výdaje)", s: 1 }, { v: s.unassigned, s: 3 }]);
         rows.push([null, { v: "Zbývá dočerpat (příjmy − čerpané výdaje)", s: 1 }, null, null, { v: s.remaining, s: 3 }]);
-        return { name: budget.code, rows, freeze: 2, widths: [10, 48, 16, 16, 16, 30].concat(extraNames.map(() => 16)) };
+        return { name: budget.name || budget.code, rows, freeze: 2, widths: [10, 48, 16, 16, 16, 30].concat(extraNames.map(() => 16)) };
     }
 
     // ------------------------------------------------------------ ukázková data
@@ -1392,7 +1412,7 @@
         chapterTotals, kindTotals, budgetSummary, checkSpent, checkPlan, checkPlanMove, chapterColumnSum,
         COLUMN_WIDTH, COLUMN_WIDTH_MIN, COLUMN_WIDTH_MAX, columnWidth, widthOf,
         columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder, amountOrderOf,
-        addYear, deleteYear, renameYear, copyBudgetStructure, addBudget, moveBudget, renameBudget, duplicateBudget, deleteBudget,
+        addYear, deleteYear, renameYear, copyBudgetStructure, addBudget, newBudgetCode, moveBudget, renameBudget, duplicateBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets, sameColumns, moveItemLostColumns, moveChapterLostColumns,
         historyColumn, historyVisible, historyFormField,

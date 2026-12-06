@@ -18,8 +18,8 @@ test("sešit roku: jeden list na rozpočet, platný ZIP", () => {
     const bytes = X.build(y.budgets.map(b => M.budgetToSheet(b, 2026)));
     assert.equal(bytes[0], 0x50); assert.equal(bytes[1], 0x4b); // PK
     const text = new TextDecoder().decode(bytes);
-    assert.match(text, /<sheet name="REPRE" sheetId="1"/);
-    assert.match(text, /<sheet name="SVAZ" sheetId="3"/);
+    assert.match(text, /<sheet name="Reprezentace" sheetId="1"/);
+    assert.match(text, /<sheet name="Svaz" sheetId="3"/);
     assert.match(text, /Výdaje na zaměstnance/);
     assert.throws(() => X.build([]), /aspoň jeden list/);
 });

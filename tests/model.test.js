@@ -590,3 +590,18 @@ test("osobní nastavení: normalizace, start, výchozí sbalení", () => {
     assert.equal(Object.keys(prefs.collapsed).length, 60, "pamatuje si jen posledních 60 rozpočtů");
     assert.ok(!(b.id in prefs.collapsed), "nejstarší zapomenut");
 });
+
+test("rozpočet bez kódu: skrytý kód se vygeneruje, kopie do jiného roku ho zachová", () => {
+    const s = M.createState();
+    M.addYear(s, 2026);
+    M.addYear(s, 2027);
+    const a = M.addBudget(s, 2026, "", "Svaz");
+    assert.match(a.code, /^R[0-9A-F]{10}$/);
+    assert.notEqual(M.addBudget(s, 2026, null, "Mládež").code, a.code);
+    const same = M.duplicateBudget(s, 2026, a.code, 2026, "", "Svaz (kopie)");
+    assert.notEqual(same.code, a.code, "stejný rok = nový kód");
+    const next = M.duplicateBudget(s, 2026, a.code, 2027, "", "");
+    assert.equal(next.code, a.code, "jiný rok = pokračuje stejný rozpočet");
+    assert.equal(next.name, "Svaz", "prázdný název = název zdroje");
+    assert.notEqual(M.duplicateBudget(s, 2026, a.code, 2027, "", "Druhý").code, a.code, "obsazený kód = nový");
+});

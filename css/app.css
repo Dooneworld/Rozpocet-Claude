@@ -170,6 +170,8 @@ body {
 .tab.drop-after { box-shadow: inset -3px 0 0 currentColor; }
 .tab-code { font-weight: 700; font-size: 14px; }
 .tab-name { font-size: 12px; opacity: .85; }
+.tab-budget { justify-content: center; }
+.tab-budget .tab-code { max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tab-add { font-size: 22px; justify-content: center; align-items: center; }
 
 /* ---------------------------------------------------------------- obsah */
