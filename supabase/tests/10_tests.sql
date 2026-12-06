@@ -608,17 +608,29 @@ begin
     assert not r.structure, 'právo čtení nic nepřidá';
     assert r.hidden = array['spent'], 'průnik skrytých: ' || r.hidden::text;
 end $$;
--- správce rozpočtu smí vše a nic nemá skryté
+-- správce rozpočtu: podrobná práva se uplatní i na něj (029); bez nastavení smí vše
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 update role_permissions set access = 'manage' where role_id = (select id from roles where name = 'Trenér');
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
 do $$
-declare a1 uuid := (select id from items where name = 'A1'); r record;
+declare
+    a1 uuid := (select id from items where name = 'A1');
+    k1 uuid := (select id from chapters where name = 'K1 jen částky');
+    r record;
 begin
-    select * into r from my_chapter_rights(2026) where chapter_id = (select id from chapters where name = 'K1 jen částky');
-    assert r.level = 'manage' and r.spent and r.structure and r.columns and r.hidden = '{}';
-    perform update_item(a1, (select version from items where id = a1), 'A1 správce', 210, 70, 'x', '{}');
+    select * into r from my_chapter_rights(2026) where chapter_id = k1;
+    assert r.level = 'manage' and r.allocated and not r.spent and not r.structure and not r.columns, 'K1: platí podrobná práva';
+    assert r.hidden = array['spent'], 'K1: skryté sloupce platí i pro správce';
+    perform expect_error(format('select update_item(%L, %s, %L, 100, 50, %L, %L)', a1, (select version from items where id = a1), 'A1 správce', 'pozn', '{}'), '42501');
+    perform expect_error(format('select add_item(%L, null, %L, 1, 0)', k1, 'Nová'), '42501');
+    perform expect_error(format('delete from chapters where id = %L', k1), '42501');
+    perform update_item(a1, (select version from items where id = a1), 'A1', 210, 50, 'pozn', '{}');
+    -- K3 bez nastavení: vše včetně správy sloupců a čerpání; příjmy a nové hlavní kapitoly smí jen správce
+    select * into r from my_chapter_rights(2026) where chapter_id = (select id from chapters where name = 'K3 přejmenovaná');
+    assert r.allocated and r.spent and r.structure and r.columns and r.spending = 'edit' and r.hidden = '{}', 'K3: bez nastavení vše';
     perform add_item((select id from chapters where name = 'Příjmy REPRE'), null, 'Dar', 10, 10);
+    perform add_chapter((select id from budgets where year = 2026 and code = 'REPRE'), 'expense', null, 'K4 od správce');
+    delete from chapters where name = 'K4 od správce';
 end $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
 update role_permissions set access = 'edit' where role_id = (select id from roles where name = 'Trenér');

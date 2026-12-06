@@ -893,6 +893,16 @@
         ["columns", "Spravovat sloupce", "Přidávat, mazat, upravovat a přehazovat volitelné sloupce kapitoly"]
     ];
     const RIGHT_DEFAULTS = { allocated: true, extra: true, note: true, structure: true, columns: false };
+    /** Výchozí podrobná práva (bez nastavení): správce rozpočtu smí vše, úpravy vše kromě sloupců a čerpání po zdrojích. */
+    function rightDefaults(access) {
+        return access === "manage" ? { allocated: true, extra: true, note: true, structure: true, columns: true, spending: "edit" }
+            : Object.assign({ spending: "none" }, RIGHT_DEFAULTS);
+    }
+    /** Nejvyšší právo vybrané role k rozpočtu (vlastní kód nebo „všechny“). */
+    function roleAccessTo(roleId, code) {
+        return [permOf(roleId, code), permOf(roleId, "*")]
+            .reduce((best, a) => a && (!best || ACCESS_RANK[a] > ACCESS_RANK[best]) ? a : best, "");
+    }
     const SPENDING_OPTIONS = [["none", "nevidí"], ["view", "vidí"], ["edit", "mění"]];
     let adminSeq = 0;
 
@@ -1198,9 +1208,10 @@
         if (!roles.some(r => r.id === rightsSel.role)) rightsSel.role = roles[0].id;
         if (!budgets.some(b => b.code === rightsSel.budget)) rightsSel.budget = (currentBudget() || budgets[0]).code;
         const b = budgets.find(x => x.code === rightsSel.budget);
-        const access = [permOf(rightsSel.role, b.code), permOf(rightsSel.role, "*")]
-            .reduce((best, a) => a && (!best || ACCESS_RANK[a] > ACCESS_RANK[best]) ? a : best, "");
-        const note = access === "manage" ? "Role je v tomto rozpočtu správcem: smí vše a nic nemá skryté, nastavení níže se neuplatní."
+        const access = roleAccessTo(rightsSel.role, b.code);
+        const defs = rightDefaults(access);
+        const manager = access === "manage"; // správce smí i příjmy, takže má zaškrtávátka i u nich
+        const note = manager ? "Role je v tomto rozpočtu správcem: bez nastavení smí vše (i příjmy, hlavní kapitoly a správu sloupců), nastavení níže ho omezí stejně jako ostatní."
             : access === "read" ? "Role má v tomto rozpočtu jen čtení: uplatní se jen skryté sloupce."
             : access === "edit" ? "Role má v tomto rozpočtu právo úprav: smí jen to, co je zaškrtnuté."
             : "Role k tomuto rozpočtu nemá přístup (nastavte ho výše).";
@@ -1213,8 +1224,8 @@
         return `
             <div class="card admin-card">
                 <h3>Podrobná práva v kapitolách</h3>
-                <p class="muted small">Co smí role s právem <b>úpravy</b> v jednotlivých hlavních kapitolách (platí i pro jejich podkapitoly) a které sloupce nevidí.
-                Bez nastavení platí výchozí stav (vše kromě správy sloupců a čerpání po zdrojích, nic skryté). Příjmy mění vždy jen správce rozpočtu a administrátor.
+                <p class="muted small">Co smí role s právem <b>úpravy</b> nebo <b>správce rozpočtu</b> v jednotlivých hlavních kapitolách (platí i pro jejich podkapitoly) a které sloupce nevidí.
+                Bez nastavení platí výchozí stav: úpravy smí vše kromě správy sloupců a čerpání po zdrojích, správce rozpočtu smí vše; nic není skryté. Příjmy mění jen správce rozpočtu a administrátor.
                 <b>Čerpání po zdrojích</b>: <i>nevidí</i> = role vidí jen součet ve sloupci Čerpáno, <i>vidí</i> = v okně položky vidí čerpání z jednotlivých zdrojů (příjmových položek), <i>mění</i> = může ho i zadávat (jen s právem úpravy, u práva čtení platí jako <i>vidí</i>).
                 Nastavení patří rozpočtu roku ${esc(ui.year)}; při založení dalšího roku kopií se přenese. Skryté sloupce se jen nezobrazují.
                 <b>Správa roků</b> = role smí ve výběru roku rok přejmenovat, smazat, uzavřít a odemknout (uzavřený rok je pro všechny jen ke čtení); platí pro celou roli bez ohledu na vybraný rozpočet.</p>
@@ -1230,18 +1241,18 @@
                     <tbody>
                     ${roots.map(({ ch, kind }, i) => {
                         const row = rowOf(ch);
-                        const val = k => row ? row["can_" + k] : RIGHT_DEFAULTS[k];
+                        const val = k => row ? row["can_" + k] : defs[k];
                         const hidden = new Set(row ? row.hidden : []);
                         const cid = esc(ch.id);
                         const label = (kind === "income" ? "Příjmy " : "") + (i - (kind === "income" ? b.expense.length : 0) + 1) + " " + (ch.name || "(bez názvu)");
                         return `<tr data-cr-row="${cid}">
                             <th scope="row" title="${esc(label)}">${esc(label)}${row ? "" : ` <span class="muted small">(výchozí)</span>`}</th>
-                            ${RIGHT_COLUMNS.map(([k, l]) => kind === "income"
+                            ${RIGHT_COLUMNS.map(([k, l]) => kind === "income" && !manager
                                 ? `<td class="center muted small" title="Příjmy mění jen správce rozpočtu">–</td>`
                                 : `<td class="center"><input type="checkbox" class="big-check" data-cr-chapter="${cid}" data-cr-key="${k}"${val(k) ? " checked" : ""} aria-label="${esc(ch.name)}: ${esc(l)}"></td>`).join("")}
                             ${kind === "income" ? `<td class="center muted small" title="Čerpání po zdrojích se zadává u výdajů">–</td>`
                                 : `<td class="center"><select data-cr-chapter="${cid}" data-cr-spending aria-label="${esc(ch.name)}: čerpání po zdrojích">${SPENDING_OPTIONS.map(([v, l]) =>
-                                    `<option value="${v}"${(row ? row.spending || "none" : "none") === v ? " selected" : ""}>${l}</option>`).join("")}</select></td>`}
+                                    `<option value="${v}"${(row ? row.spending || "none" : defs.spending) === v ? " selected" : ""}>${l}</option>`).join("")}</select></td>`}
                             <td class="rights-hidden">${hiddenOpts(ch, kind).map(([k, l]) => `<label class="chip-check"><input type="checkbox" data-cr-chapter="${cid}" data-cr-hidden="${esc(k)}"${hidden.has(k) ? " checked" : ""}> ${esc(l)}</label>`).join("")}</td>
                             <td>${row ? `<button type="button" class="btn btn-ghost btn-sm" data-action="rights-reset" data-id="${cid}" data-role="${rid}">Výchozí</button>` : ""}</td>
                         </tr>`;
@@ -1257,7 +1268,9 @@
         const boxes = [...$("adminView").querySelectorAll("input[data-cr-chapter]")].filter(x => x.getAttribute("data-cr-chapter") === chapterId);
         const rights = { allocated: false, extra: false, note: false, structure: false, columns: false, hidden: [] };
         const row = adminData.chapterRights.find(x => x.role_id === rightsSel.role && x.chapter_id === chapterId);
-        rights.spending = row ? row.spending || "none" : "none";
+        const b = currentYear() && currentYear().budgets.find(x => x.code === rightsSel.budget);
+        const defs = rightDefaults(b ? roleAccessTo(rightsSel.role, b.code) : "");
+        rights.spending = row ? row.spending || "none" : defs.spending;
         boxes.forEach(x => {
             if (x.hasAttribute("data-cr-spending")) rights.spending = x.value;
             else if (x.hasAttribute("data-cr-key")) rights[x.getAttribute("data-cr-key")] = x.checked;
@@ -1265,7 +1278,7 @@
         });
         // příjmy nemají zaškrtávátka: ponechat uložené hodnoty (stejně se neuplatní)
         if (!boxes.some(x => x.hasAttribute("data-cr-key"))) {
-            Object.keys(RIGHT_DEFAULTS).forEach(k => { rights[k] = row ? row["can_" + k] : RIGHT_DEFAULTS[k]; });
+            Object.keys(RIGHT_DEFAULTS).forEach(k => { rights[k] = row ? row["can_" + k] : defs[k]; });
         }
         adminChange("Podrobná práva uložena", () => store.setChapterRights(rightsSel.role, chapterId, rights));
     }
@@ -3049,8 +3062,8 @@
         if (!f) return;
         const version = f.chapter.version;
         const rights = store.chapterRights(b, f.root.id);
-        // hlavní kapitolu přesouvá a maže jen správce rozpočtu; podkapitoly ten, kdo smí měnit strukturu
-        const place = f.depth === 1 ? canManageBudget() : rights.structure;
+        // hlavní kapitolu přesouvá a maže jen správce rozpočtu (s právem ke struktuře); podkapitoly ten, kdo smí měnit strukturu
+        const place = f.depth === 1 ? canManageBudget() && rights.structure : rights.structure;
         const entries = [];
         if (rights.structure) entries.push(
             { label: "Upravit název a údaje", value: "edit" },

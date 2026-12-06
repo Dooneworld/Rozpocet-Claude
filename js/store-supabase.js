@@ -226,9 +226,10 @@
             return this.isBudgetLocked(budget) ? M.readOnlyRights(rights) : rights;
         },
         _chapterRights(budget, rootId) {
-            if (budget && this._manages(budget)) return M.FULL_RIGHTS;
+            // administrátor smí vše; správce rozpočtu podle podrobných práv (migrace 029, bez nastavení vše)
+            if (budget && this.isAdmin()) return M.FULL_RIGHTS;
             const r = this.rights[rootId] || this.histRights[rootId];
-            if (!r) return M.NO_RIGHTS;
+            if (!r) return budget && this._manages(budget) ? M.FULL_RIGHTS : M.NO_RIGHTS;
             return {
                 allocated: !!r.allocated, spent: !!r.spent, extra: !!r.extra, note: !!r.note,
                 structure: !!r.structure, columns: !!r.columns,
