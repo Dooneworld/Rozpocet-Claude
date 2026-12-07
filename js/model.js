@@ -10,8 +10,8 @@
  * Každá hlavní kapitola může mít vlastní volitelné sloupce (columns: [{ id, name, type: "text" | "number" }]),
  * které platí pro celý její podstrom; hodnoty jsou u položek v item.extra[columnId] (text). Hlavní kapitola
  * nese také pořadí tří pevných sloupců částek (amountOrder), které je společné pro celý rozpočet (všechny
- * hlavní kapitoly mají stejné, aby částky byly vždy pod sebou). U výdajů nesmí čerpáno přesáhnout naplánováno
- * a naplánované výdaje celkem nesmí přesáhnout plánované příjmy rozpočtu.
+ * hlavní kapitoly mají stejné, aby částky byly vždy pod sebou). Čerpáno (skutečnost) smí přesáhnout
+ * naplánováno (plán) – takovou položku aplikace zvýrazní červeně; naplánované výdaje celkem nesmí přesáhnout plánované příjmy rozpočtu.
  *
  * Čerpání po zdrojích: zdroje financování jsou příjmové položky rozpočtu. Výdajová položka může mít
  * item.sources = { idPříjmovéPoložky: částka }; její čerpáno (spent) = součet zdrojů + případná část
@@ -286,22 +286,18 @@
 
     // ------------------------------------------------------------ kontrola čerpání
 
-    /** U výdajů nesmí čerpáno přesáhnout naplánováno (u příjmů se přijato nad plán připouští). */
-    function checkSpent(kind, allocated, spent, name) {
-        if (kind === KIND.EXPENSE && spent > allocated + 1e-9) {
-            throw new Error((name ? "„" + name + "“: č" : "Č") + "erpáno (" + formatAmount(spent) + ") nesmí být vyšší než naplánováno (" + formatAmount(allocated) + ").");
-        }
+    /**
+     * Skutečnost (čerpáno) smí přesáhnout plán – aplikace takovou položku jen zvýrazní (isOverspent).
+     * Dříve to bylo zakázáno, od migrace 030 to nebrání ani databáze.
+     */
+    function isOverspent(kind, allocated, spent) {
+        return kind === KIND.EXPENSE && (Number(spent) || 0) > (Number(allocated) || 0) + 1e-9;
     }
 
     function formatAmount(n) {
         return new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 }).format(n) + " Kč";
     }
 
-    /** Ověří všechny položky v podstromu kapitoly, kdyby se stala výdajovou. */
-    function checkSubtreeSpent(chapter, kind) {
-        chapter.items.forEach(it => checkSpent(kind, it.allocated, it.spent, it.name));
-        chapter.children.forEach(c => checkSubtreeSpent(c, kind));
-    }
 
     /**
      * Naplánované výdaje rozpočtu nesmí být vyšší než plánované příjmy. dExp/dInc = změna součtů,
@@ -772,7 +768,6 @@
         checkSources(budget, it.sources);
         if (sourcesSum(it) > it.spent + 1e-9) throw new Error("Čerpáno nesmí být menší než součet čerpání ze zdrojů.");
         checkSourceLimits(budget, null, f.kind, it);
-        checkSpent(f.kind, it.allocated, it.spent, it.name);
         checkPlanMove(budget, null, f.kind, it.allocated);
         if (typeof position === "number" && position >= 0 && position <= f.chapter.items.length) {
             f.chapter.items.splice(position, 0, it);
@@ -805,7 +800,6 @@
             if (data.spent === undefined) next.spent = round2(f.item.spent - sourcesSum(f.item) + sourcesSum(next));
             if (sourcesSum(next) > next.spent + 1e-9) throw new Error("Čerpáno nesmí být menší než součet čerpání ze zdrojů.");
         }
-        checkSpent(f.chapterInfo.kind, next.allocated, next.spent, next.name);
         checkSourceLimits(budget, f.item, f.chapterInfo.kind, data.sources !== undefined ? next : { allocated: next.allocated });
         checkPlanMove(budget, null, f.chapterInfo.kind, next.allocated - f.item.allocated);
         Object.assign(f.item, next);
@@ -872,7 +866,6 @@
         if (!f) throw new Error("Položka neexistuje.");
         const t = findChapter(budget, targetChapterId);
         if (!t) throw new Error("Cílová kapitola neexistuje.");
-        checkSpent(t.kind, f.item.allocated, f.item.spent, f.item.name);
         if (t.kind !== f.chapterInfo.kind) {
             if (f.chapterInfo.kind === KIND.INCOME) checkSourcesUnused(budget, [f.item], "položku přesunout do výdajů");
             else checkNoOwnSources([f.item], "ji přesunout do příjmů");
@@ -940,7 +933,6 @@
         if (f.depth === 1 && f.siblings.length === 1 && destList !== f.siblings) {
             throw new Error("Nelze přesunout poslední " + (f.kind === KIND.INCOME ? "příjmovou" : "výdajovou") + " kořenovou kapitolu.");
         }
-        checkSubtreeSpent(f.chapter, destKind);
         if (destKind !== f.kind) {
             if (f.kind === KIND.INCOME) checkSourcesUnused(budget, subtreeItems(f.chapter), "kapitolu přesunout do výdajů");
             else checkNoOwnSources(subtreeItems(f.chapter), "kapitolu přesunout do příjmů");
@@ -1150,7 +1142,7 @@
     }
 
     function budgetToCsv(budget) {
-        const head = ["Typ", "Číslo", "Název", "Naplánováno (Kč)", "Čerpáno (Kč)", "Zbývá (Kč)", "Poznámka"].concat(csvColumnNames(budget));
+        const head = ["Typ", "Číslo", "Název", "Plán (Kč)", "Skutečnost (Kč)", "Zbývá (Kč)", "Poznámka"].concat(csvColumnNames(budget));
         const lines = [head.map(csvCell).join(";")];
         flattenBudget(budget).forEach(r => {
             const typ = r.type === "chapter" ? (r.kind === KIND.INCOME ? "Příjmová kapitola" : "Kapitola") : "Položka";
@@ -1264,7 +1256,7 @@
             const label = fill(XL.section);
             label[0] = { v: kind === KIND.INCOME ? "PŘÍJMY" : "VÝDAJE", s: XL.section };
             push(label);
-            const head = ["Číslo", "Název", kind === KIND.INCOME ? "Přiděleno" : "Naplánováno", "Čerpáno", "Zbývá", "Čerpáno %", "Poznámka"].concat(extraNames);
+            const head = ["Číslo", "Název", kind === KIND.INCOME ? "Přiděleno" : "Plán", kind === KIND.INCOME ? "Čerpáno" : "Skutečnost", "Zbývá", "Čerpáno %", "Poznámka"].concat(extraNames);
             const hr = push(head.map((h, i) => ({ v: h, s: XL.head(i >= C.alloc && i <= C.pct ? "right" : "left", i === C.note ? 1 : undefined) })));
             if (!firstHeader) firstHeader = hr;
             const start = hr + 1;
@@ -1372,7 +1364,7 @@
         const count = entries.length;
         push([{ v: "exportováno " + czDate(opts.date) + "  ·  rozpočtů: " + count, s: XL.subtitle }]);
         push([]);
-        const head = ["Rozpočet", "Příjmy", "Naplánováno", "Čerpáno", "Zbývá", "Čerpáno %", "K rozdělení"];
+        const head = ["Rozpočet", "Příjmy", "Plán", "Skutečnost", "Zbývá", "Čerpáno %", "K rozdělení"];
         const hr = push(head.map((h, i) => ({ v: h, s: XL.head(i ? "right" : "left") })));
         const plain = type => XL.cell("item", type, 1, { font: { sz: 11, color: "263238" } });
         let sum = { income: 0, allocated: 0, spent: 0 };
@@ -1633,7 +1625,7 @@
         uid, deepClone, toNumber, isValidNumber,
         createState, createBudget, createChapter, createItem,
         getYear, getBudget, walkChapters, findChapter, findItem, itemNumber, isInSubtree, countSubtree,
-        chapterTotals, kindTotals, budgetSummary, checkSpent, checkPlan, checkPlanMove, chapterColumnSum,
+        chapterTotals, kindTotals, budgetSummary, isOverspent, checkPlan, checkPlanMove, chapterColumnSum,
         COLUMN_WIDTH, COLUMN_WIDTH_MIN, COLUMN_WIDTH_MAX, columnWidth, widthOf,
         columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder, amountOrderOf,
         addYear, deleteYear, renameYear, copyBudgetStructure, addBudget, newBudgetCode, moveBudget, renameBudget, duplicateBudget, deleteBudget,
