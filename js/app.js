@@ -537,7 +537,7 @@
      * (z 240 na 140 px), potom sloupce dál až na 40 px. Teprve když nestačí ani to (telefon na šířku),
      * zůstane vodorovné posouvání.
      */
-    const NAME_W = 240, NAME_W_MIN = 140, X_SCALE_MID = 0.5, GAP = 8;
+    const NAME_W = 240, NAME_W_MIN = 140, X_SCALE_MID = 0.5, GAP = 14; // vodorovná mezera mezi sloupci tabulky (musí odpovídat column-gap v css/app.css)
     let colLayout = { area: 0, tracks: new Map() };
     let layoutSpecs = [];
 
@@ -671,7 +671,7 @@
                 v = total ? M.formatColumnValue(c, total) : "";
             }
             const kind = M.columnKind(c);
-            return `<span class="c-x${sum ? " num" : ""}${kind === "date" || kind === "range" ? " x-date" : ""}${v === "" ? " x-empty" : ""}" data-label="${esc(c.name)}"${v ? ` title="${esc(v)}"` : ""}>${esc(v)}</span>`;
+            return `<span class="c-x${sum ? " num" : ""}${kind === "date" || kind === "range" ? " x-date" : ""}${v === "" ? " x-empty" : ""}" data-label="${esc(c.name)}"${v ? ` title="${esc(v)}"` : ""}><span class="x-v">${esc(v)}</span></span>`;
         }).join("") + xPad(cols);
     }
 
