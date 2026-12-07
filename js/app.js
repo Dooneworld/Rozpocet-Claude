@@ -537,7 +537,7 @@
      * (z 240 na 140 px), potom sloupce dál až na 40 px. Teprve když nestačí ani to (telefon na šířku),
      * zůstane vodorovné posouvání.
      */
-    const NAME_W = 240, NAME_W_MIN = 140, X_SCALE_MID = 0.5, GAP = 14; // vodorovná mezera mezi sloupci tabulky (musí odpovídat column-gap v css/app.css)
+    const NAME_W = 240, NAME_W_MIN = 140, X_SCALE_MID = 0.5, GAP = 24; // vodorovná mezera mezi sloupci tabulky (musí odpovídat column-gap v css/app.css)
     let colLayout = { area: 0, tracks: new Map() };
     let layoutSpecs = [];
 
