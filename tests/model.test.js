@@ -612,3 +612,67 @@ test("rozpočet bez kódu: skrytý kód se vygeneruje, kopie do jiného roku ho 
     assert.equal(next.name, "Svaz", "prázdný název = název zdroje");
     assert.notEqual(M.duplicateBudget(s, 2026, a.code, 2027, "", "Druhý").code, a.code, "obsazený kód = nový");
 });
+
+test("typy sloupců: měna, datum a termín", () => {
+    const { b, c1, a } = fixture();
+    const eur = M.addColumn(b, c1.id, { name: "Cena EUR", type: "currency:EUR" });
+    const kc = M.addColumn(b, c1.id, { name: "Koruny", type: "currency" });
+    const d = M.addColumn(b, c1.id, { name: "Datum", type: "date" });
+    const r = M.addColumn(b, c1.id, { name: "Termín", type: "range" });
+    const x = M.addColumn(b, c1.id, { name: "Jiné", type: "currency:eur" });
+    assert.equal(eur.type, "currency:EUR");
+    assert.equal(kc.type, "currency:CZK", "měna bez kódu = koruny");
+    assert.equal(x.type, "text", "neplatný typ = text");
+    assert.equal(M.columnKind(eur), "currency");
+    assert.equal(M.columnCurrency(eur), "EUR");
+    assert.ok(M.isSumColumn(eur) && !M.isSumColumn(d) && !M.isSumColumn(r));
+
+    // data: ruční zápis i ISO, neplatné datum, rok podle rozpočtu
+    assert.equal(M.parseDate("1. 3. 2026"), "2026-03-01");
+    assert.equal(M.parseDate("1.3.26"), "2026-03-01");
+    assert.equal(M.parseDate("2026-03-01"), "2026-03-01");
+    assert.equal(M.parseDate("1. 3.", 2027), "2027-03-01");
+    assert.equal(M.parseDate("31. 2. 2026"), null);
+    assert.equal(M.parseDate("zítra"), null);
+    assert.equal(M.parseDate(""), "");
+    assert.equal(M.formatDate("2026-03-01"), "1. 3. 2026");
+
+    // termín
+    assert.equal(M.parseRange("1.3.2026", "5.3.2026"), "2026-03-01/2026-03-05");
+    assert.equal(M.parseRange("1.3.2026", ""), "2026-03-01/2026-03-01", "jen začátek = jednodenní");
+    assert.equal(M.parseRange("", ""), "");
+    assert.throws(() => M.parseRange("5.3.2026", "1.3.2026"), /dřív/);
+    assert.equal(M.formatRange("2026-03-01/2026-03-05"), "1. 3. – 5. 3. 2026");
+    assert.equal(M.formatRange("2025-12-30/2026-01-02"), "30. 12. 2025 – 2. 1. 2026");
+    assert.equal(M.formatRange("2026-03-01/2026-03-01"), "1. 3. 2026");
+
+    // ukládání a zobrazení hodnot
+    assert.equal(M.normalizeColumnValue(d, "1.3.2026"), "2026-03-01");
+    assert.throws(() => M.normalizeColumnValue(d, "1.13.2026"), /datum/);
+    assert.equal(M.normalizeColumnValue(r, "1. 3. 2026 – 5. 3. 2026"), "2026-03-01/2026-03-05");
+    assert.throws(() => M.normalizeColumnValue(eur, "abc"), /číslo/);
+    assert.equal(M.formatColumnValue(d, "2026-03-01"), "1. 3. 2026");
+    assert.equal(M.formatColumnValue(d, "nějaký text"), "nějaký text", "starší hodnota zůstane");
+    assert.match(M.formatColumnValue(eur, "1234,5").replace(/\s/g, " "), /^1 234,5 €$/);
+    assert.match(M.formatColumnValue(kc, "100"), /100\sKč/);
+
+    // součet měny v kapitole, export: měna číslem, datum a termín čitelně
+    a.extra[eur.id] = "10,5"; a.extra[d.id] = "2026-03-01"; a.extra[r.id] = "2026-03-01/2026-03-05";
+    assert.equal(M.chapterColumnSum(c1, eur.id), 10.5);
+    const rows = M.flattenBudget(b);
+    const names = M.csvColumnNames(b);
+    const ch = rows.find(row => row.type === "chapter" && row.name === c1.name);
+    const it = rows.find(row => row.type === "item" && row.name === a.name);
+    assert.equal(ch.extra[names.indexOf("Cena EUR")], 10.5);
+    assert.equal(it.extra[names.indexOf("Datum")], "1. 3. 2026");
+    assert.equal(it.extra[names.indexOf("Termín")], "1. 3. – 5. 3. 2026");
+
+    // jiná měna = jiné sloupce (hodnoty se přesunem nepřevádějí)
+    assert.ok(!M.sameColumns([{ name: "Cena", type: "currency:EUR" }], [{ name: "Cena", type: "currency:USD" }]));
+    // změna měny i načtení dat zachová typ
+    M.updateColumn(b, eur.id, { name: eur.name, type: "currency:USD" });
+    assert.equal(eur.type, "currency:USD");
+    const s2 = M.normalizeState(JSON.parse(JSON.stringify({ version: M.SCHEMA_VERSION, years: [{ year: 2026, budgets: [b] }] })));
+    const root = s2.years[0].budgets[0].expense.find(c => c.id === c1.id);
+    assert.deepEqual(root.columns.map(c => c.type), ["currency:USD", "currency:CZK", "date", "range", "text"]);
+});

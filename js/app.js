@@ -501,7 +501,10 @@
     }
 
     function itemMatches(it) {
-        return matchesSearch(it.name) || matchesSearch(it.note) || Object.keys(it.extra || {}).some(k => matchesSearch(it.extra[k]));
+        // data a termíny se hledají i v zobrazené podobě („1. 3. 2026“)
+        const shown = v => M.splitRange(v) ? M.formatRange(v) : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? M.formatDate(v) : "";
+        return matchesSearch(it.name) || matchesSearch(it.note)
+            || Object.keys(it.extra || {}).some(k => matchesSearch(it.extra[k]) || (shown(it.extra[k]) !== "" && matchesSearch(shown(it.extra[k]))));
     }
 
     function renderTree(b, kind, container) {
@@ -632,8 +635,8 @@
             <span>Číslo</span>
             <span class="h-name">Název</span>
             ${cols.map(c => manage
-                ? `<button type="button" class="h-col h-x${c.type === "number" ? " num" : ""}" data-action="column-menu" data-id="${esc(c.id)}"${drag("x", c.id, all.indexOf(c), c.name)}>${esc(c.name)}</button>`
-                : `<span class="h-col${c.type === "number" ? " num" : ""}"${drag("x", c.id, all.indexOf(c), c.name)}>${esc(c.name)}</span>`).join("")}${xPad(cols)}
+                ? `<button type="button" class="h-col h-x${M.isSumColumn(c) ? " num" : ""}" data-action="column-menu" data-id="${esc(c.id)}"${drag("x", c.id, all.indexOf(c), c.name)}>${esc(c.name)}</button>`
+                : `<span class="h-col${M.isSumColumn(c) ? " num" : ""}"${drag("x", c.id, all.indexOf(c), c.name)}>${esc(c.name)}</span>`).join("")}${xPad(cols)}
             <span class="h-sep">${manage ? `<button type="button" class="col-add" data-action="column-add" data-id="${rid}" aria-label="Přidat další pole do kapitoly ${esc(root.name)}" data-tip="Přidat další pole">+</button>` : ""}</span>
             ${amountOrderOf(root).map((k, i) => hid.has(k)
                 ? `<span class="h-col h-amt num" aria-hidden="true"></span>`
@@ -656,18 +659,19 @@
             .map(k => hidden && hidden.has(k) ? `<span class="c-amt num c-hidden" aria-hidden="true"></span>` : cell[k]).join("");
     }
 
-    /** Buňky vlastních sloupců pro položku (item) nebo kapitolu (součet číselných sloupců). */
+    /** Buňky vlastních sloupců pro položku (item) nebo kapitolu (součet číselných a měnových sloupců). */
     function extraCells(cols, item, chapter) {
         return cols.map(c => {
             let v = "";
+            const sum = M.isSumColumn(c);
             if (item) {
-                v = item.extra[c.id] || "";
-                if (c.type === "number" && v !== "" && M.isValidNumber(v)) v = fmtNum.format(M.toNumber(v));
-            } else if (c.type === "number") {
-                const sum = M.chapterColumnSum(chapter, c.id);
-                v = sum ? fmtNum.format(sum) : "";
+                v = M.formatColumnValue(c, item.extra[c.id] || "");
+            } else if (sum) {
+                const total = M.chapterColumnSum(chapter, c.id);
+                v = total ? M.formatColumnValue(c, total) : "";
             }
-            return `<span class="c-x${c.type === "number" ? " num" : ""}${v === "" ? " x-empty" : ""}" data-label="${esc(c.name)}"${v ? ` title="${esc(v)}"` : ""}>${esc(v)}</span>`;
+            const kind = M.columnKind(c);
+            return `<span class="c-x${sum ? " num" : ""}${kind === "date" || kind === "range" ? " x-date" : ""}${v === "" ? " x-empty" : ""}" data-label="${esc(c.name)}"${v ? ` title="${esc(v)}"` : ""}>${esc(v)}</span>`;
         }).join("") + xPad(cols);
     }
 
@@ -2259,11 +2263,100 @@
         return field("name", "Název položky", item ? item.name : "", { required: true, maxlength: 300, disabled: !r.structure })
             + (amounts.length ? `<div class="field-pair">${amounts.join("")}</div>` : "")
             + spent.block
-            + (visible.length ? `<div class="field-grid">${visible.map(c => field("x_" + c.id, c.name + (c.type === "number" ? " (číslo)" : ""),
-                item ? item.extra[c.id] || "" : "", { maxlength: 200, number: c.type === "number", disabled: !r.extra })).join("")}</div>` : "")
+            + (visible.length ? `<div class="field-grid">${visible.map(c => columnField(c, item ? item.extra[c.id] || "" : "", !r.extra)).join("")}</div>` : "")
             // Poznámka je vždy poslední, i za vlastními sloupci
             + (r.hidden.has("note") ? "" : field("note", "Poznámka", item ? item.note : "", { textarea: true, disabled: !r.note }))
             + (locked && M.canEditAnyField(r) ? `<p class="hint">Zamčená pole smí v této kapitole měnit jen správce rozpočtu nebo administrátor.</p>` : "");
+    }
+
+    const CALENDAR_ICON = '<svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
+
+    /** Textové pole data s tlačítkem vysouvacího kalendáře (datum jde napsat ručně i vybrat). */
+    function dateInput(name, value, label, disabled, placeholder) {
+        const id = "f_" + name;
+        return `<span class="date-field"><input type="text" id="${id}" name="${name}" value="${esc(value)}" inputmode="numeric" autocomplete="off"
+                placeholder="${esc(placeholder || "d. m. rrrr")}" maxlength="20" aria-label="${esc(label)}"${disabled ? ` disabled title="Nemáte oprávnění toto pole měnit"` : ""}>
+            <span class="date-pick${disabled ? " disabled" : ""}" data-tip="Vybrat z kalendáře">${CALENDAR_ICON}<input type="date" tabindex="-1" data-date-for="${id}"
+                aria-label="${esc(label)} – vybrat z kalendáře"${disabled ? " disabled" : ""}></span></span>`;
+    }
+
+    /** Pole vlastního sloupce v okně položky podle typu (text, číslo, měna, datum, termín od–do). */
+    function columnField(c, value, disabled) {
+        const name = "x_" + c.id;
+        const kind = M.columnKind(c);
+        if (kind === "date") {
+            return `<label class="field" for="f_${name}"><span>${esc(c.name)}</span>${dateInput(name, M.formatDate(value), c.name, disabled)}</label>`;
+        }
+        if (kind === "range") {
+            const r = M.splitRange(value);
+            const from = r ? M.formatDate(r.from) : value, to = r ? M.formatDate(r.to) : "";
+            return `<div class="field field-range"><span>${esc(c.name)}</span><div class="range-pair">
+                ${dateInput(name, from, c.name + " od", disabled, "od d. m. rrrr")}<span class="range-sep" aria-hidden="true">–</span>${dateInput(name + "__to", to, c.name + " do", disabled, "do d. m. rrrr")}</div></div>`;
+        }
+        if (kind === "currency") {
+            const cur = M.columnCurrency(c);
+            const label = c.name.toUpperCase().indexOf(cur) >= 0 ? c.name : c.name + " (" + cur + ")";
+            return field(name, label, value, { maxlength: 200, number: true, disabled });
+        }
+        return field(name, c.name + (kind === "number" ? " (číslo)" : ""), value, { maxlength: 200, number: kind === "number", disabled });
+    }
+
+    /**
+     * Hodnoty vlastních sloupců z formuláře převede do uložené podoby: datum „1. 3. 2026“ → „2026-03-01“,
+     * termín z polí od/do → „2026-03-01/2026-03-05“. Zamčená pole (ve formuláři chybí) nechá být.
+     */
+    function columnInputs(v, cols) {
+        cols.forEach(c => {
+            const k = "x_" + c.id, kind = M.columnKind(c);
+            if (kind === "range") {
+                const to = v[k + "__to"];
+                delete v[k + "__to"];
+                if (v[k] === undefined) return;
+                try { v[k] = M.parseRange(v[k], to || "", ui.year); } catch (e) { throw new Error("Sloupec „" + c.name + "“: " + e.message); }
+            } else if (v[k] !== undefined && v[k] !== "") {
+                v[k] = M.normalizeColumnValue(c, v[k], ui.year);
+            }
+        });
+        return v;
+    }
+
+    /** Tlačítka kalendáře u polí data: otevřou nabídku data a vybrané datum zapíšou do textového pole. */
+    function wireDatePickers() {
+        const body = $("dialogBody");
+        body.querySelectorAll("input[data-date-for]").forEach(picker => {
+            const text = $(picker.getAttribute("data-date-for"));
+            if (!text) return;
+            const sync = () => {
+                const d = M.parseDate(text.value, ui.year);
+                picker.value = d || "";
+                // u konce termínu nabídnout kalendář od začátku termínu
+                if (text.name.endsWith("__to")) {
+                    const from = body.querySelector(`[name="${text.name.slice(0, -4)}"]`);
+                    const f = from ? M.parseDate(from.value, ui.year) : "";
+                    if (f) picker.min = f; else picker.removeAttribute("min");
+                    if (!d && f) picker.value = f;
+                }
+            };
+            picker.addEventListener("focus", sync);
+            picker.addEventListener("pointerdown", sync);
+            picker.addEventListener("click", e => {
+                if (typeof picker.showPicker === "function") {
+                    try { e.preventDefault(); picker.showPicker(); } catch (err) { /* prohlížeč otevře vlastní nabídku */ }
+                }
+            });
+            picker.addEventListener("change", () => {
+                if (!picker.value) return;
+                text.value = M.formatDate(picker.value);
+                text.dispatchEvent(new Event("input", { bubbles: true }));
+                // u začátku termínu bez konce rovnou nabídnout konec
+                const toEl = body.querySelector(`[name="${text.name}__to"]`);
+                if (toEl && !toEl.value) toEl.value = text.value, toEl.dispatchEvent(new Event("input", { bubbles: true }));
+            });
+            text.addEventListener("blur", () => {
+                const d = M.parseDate(text.value, ui.year);
+                if (d) text.value = M.formatDate(d); // „1.3.“ → „1. 3. 2026“
+            });
+        });
     }
 
     /** Doplní hodnoty zamčených a skrytých polí z původní položky (u nové položky výchozí hodnoty). */
@@ -2284,7 +2377,7 @@
         if (!M.isValidNumber(v.allocated) || !M.isValidNumber(v.spent)) throw new Error("Částka musí být číslo (např. 12 500 nebo 1250,50).");
         cols.forEach(c => {
             const x = v["x_" + c.id];
-            if (c.type === "number" && x && !M.isValidNumber(x)) throw new Error("Sloupec „" + c.name + "“ musí obsahovat číslo.");
+            if (M.isSumColumn(c) && x && !M.isValidNumber(x)) throw new Error("Sloupec „" + c.name + "“ musí obsahovat číslo.");
         });
     }
 
@@ -2301,12 +2394,13 @@
             body: itemForm(null, cols, f.kind, r),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Přidat", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
-                const v = lockedValues(applySpentFields(formValues(form), null, f.kind, r), null, cols, r);
+                const v = lockedValues(applySpentFields(columnInputs(formValues(form), cols), null, f.kind, r), null, cols, r);
                 validateItemValues(v, cols);
                 await run("Přidána položka „" + v.name + "“", () => store.addItem(currentBudget(), chapterId, toItemData(v, cols), position));
             }
         });
         wireSourcesTotal();
+        wireDatePickers();
         guardForm("new-item:" + chapterId);
     }
 
@@ -2324,7 +2418,7 @@
             body: itemForm(f.item, cols, kind, rights),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
-                const v = lockedValues(applySpentFields(formValues(form), f.item, kind, rights), f.item, cols, rights);
+                const v = lockedValues(applySpentFields(columnInputs(formValues(form), cols), f.item, kind, rights), f.item, cols, rights);
                 validateItemValues(v, cols);
                 try {
                     await run("Upravena položka „" + v.name + "“", () => store.updateItem(currentBudget(), itemId, toItemData(v, cols), g.version));
@@ -2335,6 +2429,7 @@
             }
         });
         wireSourcesTotal();
+        wireDatePickers();
         const g = guardForm("item:" + itemId, f.item.version, original);
         editing = { kind: "item", id: itemId, version: f.item.version, original };
     }
@@ -2366,9 +2461,11 @@
     const isHistoryAmount = e => HISTORY_AMOUNTS.has(e.field) || (e.field || "").startsWith("source:");
 
     /** Hodnota záznamu historie jako text pro člověka. */
-    function historyValue(e, v) {
+    function historyValue(e, v, b) {
         if (isHistoryAmount(e)) return money(Number(v) || 0);
-        const t = v === null || v === undefined ? "" : String(v);
+        let t = v === null || v === undefined ? "" : String(v);
+        const fc = t && b && (e.field || "").startsWith("extra:") ? M.findColumn(b, e.field.slice(6)) : null;
+        if (fc) t = M.formatColumnValue(fc.column, t);
         if (!t) return "(prázdné)";
         return "„" + (t.length > 80 ? t.slice(0, 79) + "…" : t) + "“";
     }
@@ -2404,7 +2501,7 @@
     function historyText(e, b) {
         const strong = t => `<b>${esc(t)}</b>`;
         const label = (num, name) => (num ? num + " " : "") + (name || "(bez názvu)");
-        const changeOf = () => esc(historyValue(e, e.old_value)) + " → " + esc(historyValue(e, e.new_value));
+        const changeOf = () => esc(historyValue(e, e.old_value, b)) + " → " + esc(historyValue(e, e.new_value, b));
         const place = v => v && v.name ? "„" + label(v.number, v.name) + "“" : v && v.kind === "income" ? "příjmy" : "výdaje (hlavní kapitola)";
         if (e.entity === "column") {
             const fc = b ? M.findChapter(b, e.chapter_id) : null;
@@ -2413,7 +2510,7 @@
             if (e.action === "insert") return esc("Přidán sloupec " + colName + " v kapitole ") + ch;
             if (e.action === "delete") return esc("Smazán sloupec " + colName + " v kapitole ") + ch;
             if (e.field === "type") {
-                const t = v => v === "number" ? "číslo" : "text";
+                const t = v => columnTypeLabel(v);
                 return esc("Změněn typ sloupce " + colName + " v kapitole ") + ch + esc(": " + t(e.old_value) + " → " + t(e.new_value));
             }
             return esc("Přejmenován sloupec v kapitole ") + ch + ": " + changeOf();
@@ -2955,25 +3052,81 @@
         } else if (choice === "cancel" && fromList) columnsDialog(fc.root.id);
     }
 
+    const COLUMN_TYPE_OPTIONS = [
+        ["text", "Text"], ["number", "Číslo (sčítá se)"], ["currency", "Měna (sčítá se)"],
+        ["date", "Datum"], ["range", "Termín (od – do)"]
+    ];
+    const COLUMN_TYPE_HINT = {
+        text: "Libovolný text, např. místo nebo číslo smlouvy.",
+        number: "Číslo; v řádku kapitoly se zobrazí součet za kapitolu i podkapitoly.",
+        currency: "Částka ve zvolené měně; celý sloupec má jednu měnu, a proto se v kapitole sčítá. Pro jinou měnu přidejte další sloupec.",
+        date: "Datum se v okně položky napíše (např. 1. 3. 2026) nebo vybere z kalendáře.",
+        range: "Termín od – do; obě data se v okně položky napíšou nebo vyberou z kalendáře."
+    };
+    const CURRENCY_NAMES = {
+        CZK: "česká koruna", EUR: "euro", USD: "americký dolar", GBP: "britská libra", CHF: "švýcarský frank", PLN: "polský zlotý",
+        HUF: "maďarský forint", SEK: "švédská koruna", NOK: "norská koruna", DKK: "dánská koruna", JPY: "japonský jen",
+        CNY: "čínský jüan", CAD: "kanadský dolar", AUD: "australský dolar"
+    };
+    /** Typ sloupce jako text pro člověka (i pro historii změn). */
+    function columnTypeLabel(type) {
+        const kind = M.columnKind(type);
+        if (kind === "currency") return "měna " + M.columnCurrency(type);
+        return { text: "text", number: "číslo", date: "datum", range: "termín" }[kind] || "text";
+    }
+
+    /** V okně sloupce: měna jen u typu Měna, popis typu a upozornění na hodnoty, které novému typu neodpovídají. */
+    function wireColumnType(col) {
+        const body = $("dialogBody");
+        const sel = body.querySelector("[data-column-type]");
+        if (!sel) return;
+        const update = () => {
+            const kind = sel.value;
+            body.querySelector("[data-currency-field]").hidden = kind !== "currency";
+            body.querySelector("[data-type-hint]").textContent = COLUMN_TYPE_HINT[kind] || "";
+            const warn = body.querySelector("[data-type-warn]");
+            let bad = 0;
+            if (col && kind !== M.columnKind(col) && kind !== "text") {
+                const probe = { name: col.name, type: kind === "currency" ? "currency:CZK" : kind };
+                M.walkChapters(currentBudget(), ch => ch.items.forEach(it => {
+                    const x = it.extra[col.id];
+                    if (!x) return;
+                    try { if (M.normalizeColumnValue(probe, x) !== x) bad++; } catch (e) { bad++; }
+                }));
+            }
+            warn.textContent = bad ? "U " + bad + " položek hodnota novému typu neodpovídá. Zůstane, jak je, a opraví se při další úpravě položky." : "";
+            warn.hidden = !bad;
+        };
+        sel.addEventListener("change", update);
+        update();
+    }
+
     function columnFormDialog(col, rootId, index) {
         const root = M.findChapter(currentBudget(), rootId);
+        const kind = col ? M.columnKind(col) : "text";
+        const currency = (col && M.columnCurrency(col)) || M.CURRENCIES[0];
         openDialog({
             title: col ? "Upravit sloupec" : "Nový sloupec",
             body: field("name", "Název sloupce", col ? col.name : "", { required: true, maxlength: 40, placeholder: "např. Termín, Místo, Číslo smlouvy" })
-                + `<label class="field"><span>Typ hodnot</span><select name="type">
-                    <option value="text"${col && col.type === "text" ? " selected" : ""}>Text</option>
-                    <option value="number"${col && col.type === "number" ? " selected" : ""}>Číslo (sčítá se v kapitolách)</option></select></label>`
+                + `<div class="field-pair"><label class="field"><span>Typ hodnot</span><select name="type" data-column-type>
+                    ${COLUMN_TYPE_OPTIONS.map(([k, l]) => `<option value="${k}"${kind === k ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+                    <label class="field" data-currency-field${kind === "currency" ? "" : " hidden"}><span>Měna</span><select name="currency">
+                    ${M.CURRENCIES.map(c => `<option value="${c}"${currency === c ? " selected" : ""}>${c} – ${esc(CURRENCY_NAMES[c] || c)}</option>`).join("")}</select></label></div>`
+                + `<p class="hint" data-type-hint>${esc(COLUMN_TYPE_HINT[kind] || "")}</p><p class="hint warn" data-type-warn hidden></p>`
                 + field("width", "Šířka sloupce (px)", col && col.width ? col.width : "", { type: "number", placeholder: M.COLUMN_WIDTH + " (výchozí)" })
-                + `<p class="hint">Šířka ${M.COLUMN_WIDTH_MIN}–${M.COLUMN_WIDTH_MAX} px; prázdné = výchozí ${M.COLUMN_WIDTH} px. Na užší obrazovce se sloupce úměrně zúží, aby byla celá tabulka vidět.</p>`
+                + `<p class="hint">Šířka ${M.COLUMN_WIDTH_MIN}–${M.COLUMN_WIDTH_MAX} px; prázdné = výchozí ${M.COLUMN_WIDTH} px (u termínu 170 px). Na užší obrazovce se sloupce úměrně zúží, aby byla celá tabulka vidět.</p>`
                 + `<p class="hint">Sloupec platí pro kapitolu <b>${esc(root ? root.chapter.name : "")}</b> a všechny její podkapitoly. Jiné hlavní kapitoly mají vlastní sloupce. Pořadí změníte přetažením záhlaví.</p>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: col ? "Uložit" : "Přidat", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
                 if (!v.name) throw new Error("Zadejte název sloupce.");
+                if (v.type === "currency") v.type = "currency:" + (v.currency || M.CURRENCIES[0]);
+                delete v.currency;
                 if (col) await run("Upraven sloupec „" + v.name + "“", () => store.updateColumn(currentBudget(), col.id, v));
                 else await run("Přidán sloupec „" + v.name + "“", () => store.addColumn(currentBudget(), rootId, v, index));
             }
         });
+        wireColumnType(col);
     }
 
     /** Pořadí tří pevných sloupců částek (náhrada přetahování na mobilu). */
