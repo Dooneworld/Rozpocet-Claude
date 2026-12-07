@@ -237,7 +237,7 @@ begin
     assert (select array_agg(name order by position) from chapter_columns where chapter_id = c1) = array['Smazat', 'Smlouva', 'Počet osob'];
     perform add_column(inc, 'Smlouva'); -- jiná hlavní kapitola smí stejný název
     perform expect_error(format('select add_column(%L, %L)', c1, ' smlouva '), '23505');
-    perform expect_error(format('select add_column(%L, %L, %L)', c1, 'X', 'date'), '23514');
+    perform expect_error(format('select add_column(%L, %L, %L)', c1, 'X', 'datum'), '23514');
     v := (select version from items where id = it);
     perform update_item(it, v, 'Hrana', 100, 100, '',
         jsonb_build_object(k1::text, 'S-1', k2::text, 3, k3::text, 'x', gen_random_uuid()::text, 'cizí', 'neni-sloupec', 'y',
@@ -1407,3 +1407,23 @@ do $$ begin
     assert exists (select 1 from budgets where year = 2061 and code = 'REPRE'), 'kopie roku zkopírovala i rozpočty, které správce nevidí';
 end $$;
 delete from years where year in (2061, 2062);
+
+-- ---------------------------------------------------------------- typy sloupců: měna, datum, termín (031)
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+do $$
+declare
+    c uuid := (select id from chapters where parent_id is null and kind = 'expense' and budget_id in (select id from budgets b where not exists (select 1 from years y where y.year = b.year and y.locked_at is not null)) order by position limit 1);
+    m uuid; d uuid; r uuid;
+begin
+    m := (add_column(c, 'Částka EUR', 'currency:EUR')).id;
+    d := (add_column(c, 'Datum akce', 'date')).id;
+    r := (add_column(c, 'Termín akce', 'range')).id;
+    assert (select type from chapter_columns where id = m) = 'currency:EUR', 'měna se uloží s kódem';
+    perform update_column(m, 'Částka USD', 'currency:USD');
+    assert (select type from chapter_columns where id = m) = 'currency:USD', 'změna měny';
+    perform expect_error(format('select add_column(%L, %L, %L)', c, 'Y', 'currency:eur'), '23514');
+    perform expect_error(format('select add_column(%L, %L, %L)', c, 'Y', 'currency'), '23514');
+    perform delete_column(m); perform delete_column(d); perform delete_column(r);
+end $$;
+reset role;
