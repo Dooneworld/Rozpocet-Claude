@@ -312,7 +312,9 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 .chapter-row .c-x { color: var(--muted); }
 .field-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 12px; }
 body.read-only .edit-only { display: none; }
-.item-row.is-over { background: var(--danger-bg); }
+/* přečerpaná položka (skutečnost > plán): celý řádek červeně, dokud se čerpání a plán nevyrovnají */
+.item-row.is-over { background: var(--danger-bg); box-shadow: inset 4px 0 0 var(--danger); }
+.item-row.is-over .c-num, .item-row.is-over .name, .item-row.is-over .c-amt { color: var(--danger); }
 /* přesun položek tažením: úchyt v levém okraji řádku (myš i dotyk), značky místa vložení */
 .item-row { position: relative; }
 .grip {

@@ -161,15 +161,18 @@ declare
     inc uuid := (select id from chapters where name = 'Dotace');
     it uuid; ii uuid; k1 uuid; k2 uuid; k3 uuid; v int; e jsonb; sub uuid;
 begin
-    perform expect_error(format('select add_item(%L, null, %L, 100, 101)', c1, 'Přečerpáno'), 'RB400');
-    it := (add_item(c1, null, 'Hrana', 100, 100)).id; -- rovno je v pořádku
+    -- skutečnost smí přesáhnout plán (migrace 030)
+    it := (add_item(c1, null, 'Přečerpáno', 100, 101)).id;
+    assert (select spent from items where id = it) = 101, 'přečerpání je povolené';
+    delete from items where id = it;
+    it := (add_item(c1, null, 'Hrana', 100, 100)).id;
     v := (select version from items where id = it);
-    perform expect_error(format('select update_item(%L, %s, %L, 50, 100, %L, %L)', it, v, 'Hrana', '', '{}'), 'RB400');
+    perform update_item(it, v, 'Hrana', 50, 100, '', '{}');
+    assert (select allocated from items where id = it) = 50, 'plán smí klesnout pod skutečnost';
     -- příjmy: čerpáno se ručně nezadává, je to součet čerpání výdajů ze zdroje (migrace 013)
     ii := (add_item(inc, null, 'Dar', 0, 500)).id;
     assert (select spent from items where id = ii) = 0, 'čerpáno příjmu = součet z výdajů';
-    -- přímý zápis obejitím funkcí taky neprojde
-    perform expect_error(format('update items set spent = 101 where id = %L', it), 'RB400');
+    update items set allocated = 100 where id = it;
 
     -- naplánované výdaje ≤ příjmy (migrace 002)
     declare
@@ -737,8 +740,12 @@ begin
     -- kontroly
     perform expect_error(format('select save_item(%L, %s, %L, 800, 200, %L, %L, %L)', x, (select version from items where id = x),
         'Z mzdy', '', '{}', jsonb_build_object(s1::text, 200, s2::text, 100)), 'RB400'); -- čerpáno < součet zdrojů
-    perform expect_error(format('select save_item(%L, %s, %L, 800, 900, %L, %L, %L)', x, (select version from items where id = x),
-        'Z mzdy', '', '{}', jsonb_build_object(s1::text, 900)), 'RB400'); -- čerpáno > naplánováno
+    -- čerpáno > naplánováno je povolené (migrace 030), pak vrátit zpět
+    perform save_item(x, (select version from items where id = x), 'Z mzdy', 800, 900, '', '{}', jsonb_build_object(s1::text, 900));
+    assert (select spent from items where id = x) = 900, 'přečerpání po zdrojích povoleno';
+    perform save_item(x, (select version from items where id = x), 'Z mzdy', 800, 350, '', '{}',
+                      jsonb_build_object(s1::text, 200, s2::text, 100));
+    assert (select spent from items where id = s1) = 200 and (select spent from items where id = s2) = 100, 'vráceno';
     perform expect_error(format('select save_item(%L, %s, %L, 800, 400, %L, %L, %L)', x, (select version from items where id = x),
         'Z mzdy', '', '{}', jsonb_build_object(y::text, 50)), 'RB409'); -- zdrojem je jen příjmová položka
     perform expect_error(format('select save_item(%L, %s, %L, 800, 350, %L, %L, %L)', x, (select version from items where id = x) - 1,

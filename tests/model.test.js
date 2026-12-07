@@ -183,13 +183,20 @@ test("ukázková data mají tři rozpočty", () => {
     assert.deepEqual(M.getYear(s, 2026).budgets.map(b => b.code), ["REPRE", "MLADEZ", "SVAZ"]);
 });
 
-test("u výdajů nesmí vyčerpáno přesáhnout naplánováno", () => {
+test("u výdajů smí skutečnost přesáhnout plán, položka je pak přečerpaná", () => {
     const { b, c1, c2, i1, a, d } = fixture();
-    assert.throws(() => M.updateItem(b, a.id, { spent: 1001 }), /nesmí být vyšší/);
-    assert.equal(a.spent, 400, "nic se nezměnilo");
-    assert.throws(() => M.updateItem(b, a.id, { allocated: 399 }), /nesmí být vyšší/);
-    assert.throws(() => M.addItem(b, c1.id, { name: "X", allocated: 1, spent: 2 }), /nesmí být vyšší/);
-    M.updateItem(b, a.id, { spent: 1000 }); // rovno je v pořádku
+    assert.equal(M.isOverspent("expense", a.allocated, a.spent), false);
+    M.updateItem(b, a.id, { spent: 1001 });
+    assert.equal(a.spent, 1001);
+    assert.equal(M.isOverspent("expense", a.allocated, a.spent), true);
+    M.updateItem(b, a.id, { allocated: 1200 }); // plán zvýšen → už není přečerpaná
+    assert.equal(M.isOverspent("expense", a.allocated, a.spent), false);
+    M.updateItem(b, a.id, { allocated: 399 }); // snížení plánu pod skutečnost je povolené
+    assert.equal(M.isOverspent("expense", a.allocated, a.spent), true);
+    assert.equal(M.addItem(b, c1.id, { name: "X", allocated: 1, spent: 2 }).spent, 2);
+    M.updateItem(b, a.id, { allocated: 1000, spent: 1000 }); // rovno není přečerpání
+    assert.equal(M.isOverspent("expense", a.allocated, a.spent), false);
+    assert.equal(M.isOverspent("income", 0, 100), false, "u příjmů se nezvýrazňuje");
     // příjmy: čerpáno se ručně nezadává (je to součet čerpání výdajů z tohoto zdroje)
     M.updateItem(b, d.id, { spent: 5000 });
     assert.equal(d.spent, 0);
@@ -403,7 +410,7 @@ test("čerpání po zdrojích: součet u výdaje i u zdroje (příjmové položk
     assert.equal(M.budgetSummary(b).spent, 350 + 100 + 450, "dashboard počítá se součtem");
     // kontroly
     assert.throws(() => M.updateItem(b, a.id, { spent: 100, sources: { [d.id]: 350 } }), /menší než součet/);
-    assert.throws(() => M.updateItem(b, a.id, { sources: { [d.id]: 2000 } }), /nesmí být vyšší/);
+    assert.throws(() => M.updateItem(b, a.id, { sources: { [d.id]: 2500 } }), /víc než přiděleno/); // zdroj se přečerpat nesmí
     assert.throws(() => M.updateItem(b, a.id, { sources: { [c.id]: 10 } }), /neexistuje/, "zdrojem je jen příjmová položka");
     assert.equal(d.spent, 350, "neúspěšná změna nic nezměnila");
     // příjem, ze kterého se čerpá, nejde smazat ani přesunout do výdajů
