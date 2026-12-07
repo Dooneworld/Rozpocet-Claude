@@ -1,0 +1,75 @@
+# Automatické spuštění nových SQL migrací na Supabase po sloučení do main.
+#
+# Spustí se, když se do main dostane změna v supabase/migrations/ (nebo ručně: Actions → Migrace databáze → Run workflow).
+# Nejdřív uloží zašifrovanou zálohu databáze (stejně jako denní záloha), potom spustí migrace,
+# které v databázi ještě neproběhly (evidence v tabulce migrace.provedene, viz supabase/migrate.sh).
+# Každá migrace běží v transakci; při chybě se z ní nic neuloží, další migrace se nespustí a běh selže
+# (GitHub pošle e-mail o neúspěšném běhu).
+#
+# Používá stejné tajné hodnoty jako denní záloha: SUPABASE_DB_URL a BACKUP_PASSPHRASE.
+# Edge Functions (supabase/functions/) se tímto NEnasazují, ty je dál potřeba nasadit ručně.
+name: Migrace databáze
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "supabase/migrations/**"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# nikdy dva běhy migrací najednou; další počká, až předchozí doběhne
+concurrency:
+  group: migrace-databaze
+  cancel-in-progress: false
+
+jobs:
+  migrace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kontrola nastavení
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          if [ -z "$DB_URL" ] || [ -z "$PASS" ]; then
+            echo "::error::Chybí tajné hodnoty SUPABASE_DB_URL nebo BACKUP_PASSPHRASE (viz docs/NASAZENI.md)."
+            exit 1
+          fi
+
+      - name: Záloha před migrací
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          PASS: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          mkdir -p zaloha
+          docker run --rm -e DB_URL -v "$PWD/zaloha:/out" postgres:17 bash -c '
+            set -euo pipefail
+            pg_dump "$DB_URL" --schema=public --no-owner --no-privileges > /out/schema-a-data.sql
+            pg_dump "$DB_URL" --data-only --table=auth.users --no-owner --no-privileges > /out/uzivatele.sql
+          '
+          test -s zaloha/schema-a-data.sql
+          name="rozpocet-pred-migraci-$(date -u +%Y-%m-%d-%H%M)"
+          tar czf "$name.tar.gz" -C zaloha .
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$PASS" --symmetric --cipher-algo AES256 -o "$name.tar.gz.gpg" "$name.tar.gz"
+          rm -rf zaloha "$name.tar.gz"
+          echo "NAME=$name" >> "$GITHUB_ENV"
+
+      - name: Uložení zálohy
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.NAME }}
+          path: ${{ env.NAME }}.tar.gz.gpg
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Spuštění nových migrací
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          docker run --rm -e DB_URL -v "$PWD/supabase:/supabase:ro" postgres:17 /supabase/migrate.sh

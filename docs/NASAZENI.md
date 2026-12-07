@@ -204,6 +204,26 @@ Pak v novém projektu spusťte z `001_schema.sql` ještě jednou jen část *už
 `on_auth_user_created`) a řádek `alter publication supabase_realtime …`, protože tyto dvě věci
 nejsou součástí schématu `public`.
 
+## 6a. Automatické spouštění migrací (GitHub Actions)
+
+Nové SQL migrace se už nemusí spouštět ručně v SQL Editoru. Po sloučení změny v
+`supabase/migrations/` do `main` je workflow
+[`migrace-databaze.yml`](../.github/workflows/migrace-databaze.yml) samo spustí na Supabase:
+
+1. uloží zašifrovanou zálohu databáze (artefakt `rozpocet-pred-migraci-…`, 90 dní),
+2. spustí jen migrace, které v databázi ještě neproběhly (skript [`supabase/migrate.sh`](../supabase/migrate.sh)).
+
+- Provedené migrace se evidují v tabulce `migrace.provedene` (samostatné schéma, aplikace ho nevidí).
+  Při prvním běhu na stávající databázi se migrace 001–029 zapíšou jako provedené ručně; od 030 dál
+  běží automaticky (030 je bezpečné spustit i podruhé).
+- Každá migrace běží v jedné transakci. Když selže, nic z ní se neuloží, další se nespustí, běh
+  zčervená a GitHub pošle e-mail. Chybu je pak potřeba opravit **novou** migrací (nebo opravou
+  té neproběhlé) a sloučit znovu; ručně lze běh zopakovat přes **Actions → Migrace databáze → Run workflow**.
+- Používá stejné tajné hodnoty jako záloha (`SUPABASE_DB_URL`, `BACKUP_PASSPHRASE`).
+- **Edge Functions** (`supabase/functions/`) se automaticky nenasazují, dál podle kroku 5a.
+- Cloudflare nasazuje aplikaci souběžně, takže nová verze stránky může pár desítek sekund běžet
+  proti databázi ještě bez nové migrace.
+
 ## 7. Limity bezplatných plánů
 
 **Supabase Free** (stav 11/2026, <https://supabase.com/pricing>):
