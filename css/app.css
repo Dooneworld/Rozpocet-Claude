@@ -676,6 +676,8 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     }
     .c-name .note { overflow-wrap: break-word; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .row > .c-x > .x-v { display: block; overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* obsah všech sloupců kromě Číslo a Název zarovnaný doprava (záhlaví zůstává na středu) */
+    .row > .c-x { text-align: right; }
 
     /* Oddělení sloupců: jen širší mezera (24 px) a lehký podklad pod blokem částek. Podklad je pseudoprvek
        přes celou výšku řádku, řádek ho ořízne na svou výšku (clip-path). */
