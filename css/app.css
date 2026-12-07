@@ -283,7 +283,7 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 .col-head > .h-sep { display: flex; align-items: center; justify-content: center; overflow: visible; }
 .chapter + .chapter > .col-head { padding-top: 14px; }
 .col-head .h-col { font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 6px; text-align: left; }
-.col-head .h-col.num { text-align: right; }
+.col-head .h-col, .col-head .h-col.num { text-align: center; } /* Číslo a Název vlevo, ostatní záhlaví na střed */
 .col-head.can-manage .h-col { cursor: grab; }
 .col-head.can-manage .h-col:hover { background: var(--surface-2); color: var(--text); }
 .col-head .h-col.dragging { opacity: .4; }
