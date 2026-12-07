@@ -2259,9 +2259,10 @@
         return field("name", "Název položky", item ? item.name : "", { required: true, maxlength: 300, disabled: !r.structure })
             + (amounts.length ? `<div class="field-pair">${amounts.join("")}</div>` : "")
             + spent.block
-            + (r.hidden.has("note") ? "" : field("note", "Poznámka", item ? item.note : "", { textarea: true, disabled: !r.note }))
             + (visible.length ? `<div class="field-grid">${visible.map(c => field("x_" + c.id, c.name + (c.type === "number" ? " (číslo)" : ""),
                 item ? item.extra[c.id] || "" : "", { maxlength: 200, number: c.type === "number", disabled: !r.extra })).join("")}</div>` : "")
+            // Poznámka je vždy poslední, i za vlastními sloupci
+            + (r.hidden.has("note") ? "" : field("note", "Poznámka", item ? item.note : "", { textarea: true, disabled: !r.note }))
             + (locked && M.canEditAnyField(r) ? `<p class="hint">Zamčená pole smí v této kapitole měnit jen správce rozpočtu nebo administrátor.</p>` : "");
     }
 
