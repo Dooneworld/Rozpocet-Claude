@@ -94,6 +94,12 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
+<!-- Nová verze aplikace je nasazená: nabídka načíst (js/version.js) -->
+<div id="versionBar" class="version-bar" role="status" aria-live="polite" hidden>
+    <span class="version-text"></span>
+    <button type="button" class="btn btn-primary btn-sm" data-reload>Načíst novou verzi</button>
+</div>
+
 <!-- Panel historie: novinky, historie změn a aktivita uživatelů (databázový režim) -->
 <div id="bellBackdrop" class="bell-backdrop" hidden></div>
 <aside id="bellPanel" class="bell-panel" role="dialog" aria-labelledby="bellTitle" hidden>
@@ -111,6 +117,7 @@
 <script src="js/model.js"></script>
 <script src="js/xlsx.js"></script>
 <script src="js/drafts.js"></script>
+<script src="js/version.js"></script>
 <script src="js/store-local.js"></script>
 <script src="js/store-supabase.js"></script>
 <script src="js/app.js"></script>

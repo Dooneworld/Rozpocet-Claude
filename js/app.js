@@ -11,12 +11,14 @@
 
     const M = window.BudgetModel;
     const D = window.BudgetDrafts;
+    const V = window.BudgetVersion;
     const UI_KEY = "rozpocet-csmp:ui:v1";
     const META_KEY = "rozpocet-csmp:meta:v1";
     const SETTINGS_KEY = "rozpocet-csmp:settings:v1";
     const APPSET_KEY = "rozpocet-csmp:app-settings:v1"; // kopie nastavení aplikace (název, motiv) pro rychlé vykreslení
     const ANNOUNCE_KEY = "rozpocet-csmp:announcement-hidden:v1"; // skryté oznámení (čas jeho poslední změny)
     const ACTIVITY_KEY = "rozpocet-csmp:activity:v1"; // poslední aktivita uživatele (sdílená mezi okny)
+    const RELOAD_KEY = "rozpocet-csmp:version-reload"; // čas posledního automatického obnovení (sessionStorage)
     const PREFS_KEY = "rozpocet-csmp:prefs:v1"; // kopie osobního nastavení (u účtu od migrace 023) + userId, komu patří
     const THEMES = [
         { value: "system", label: "Podle systému", hint: "Řídí se nastavením telefonu nebo počítače." },
@@ -3597,6 +3599,110 @@
         reader.readAsText(file);
     }
 
+    // ------------------------------------------------------------ nová verze aplikace
+
+    /*
+     * Po nasazení nové verze by otevřená karta (třeba připnutá záložka) běžela dál na staré, dokud ji
+     * uživatel ručně neobnoví. Aplikace se proto při návratu na kartu, po obnovení připojení a každých
+     * 5 minut zeptá serveru, zda se její soubory změnily (js/version.js). Když ano:
+     *  - karta je na pozadí a nic není rozepsané → stránka se obnoví hned (uživatel nic nepozná);
+     *  - jinak se ukáže lišta „Je k dispozici nová verze“ s tlačítkem Načíst; když nic není rozepsané,
+     *    stránka se sama obnoví po krátkém odpočtu; s otevřeným formulářem se čeká, až ho uživatel
+     *    uloží nebo zavře (rozepsané hodnoty se navíc průběžně ukládají jako koncept).
+     */
+    const RELOAD_COUNTDOWN = 10; // s
+    let versionWatcher = null;
+    let versionCheckedAt = 0;
+    let versionChecking = false;
+    let newVersion = false;
+    let reloadTimer = null;
+    let reloadLeft = 0;
+
+    /** Je něco rozepsané nebo probíhá ukládání? (pak se stránka sama neobnoví) */
+    function editingInProgress() {
+        if ($("dialog").open) return true;
+        if (document.body.classList.contains("busy")) return true;
+        const a = document.activeElement;
+        if (!a) return false;
+        if (a.isContentEditable || a.tagName === "TEXTAREA" || a.tagName === "SELECT") return true;
+        return a.tagName === "INPUT" && !/^(button|submit|reset|checkbox|radio|range|color|file|image)$/i.test(a.type || "");
+    }
+
+    function readSession(key) { try { return sessionStorage.getItem(key); } catch (e) { return null; } }
+    function writeSession(key, value) { try { sessionStorage.setItem(key, value); } catch (e) { /* jen pojistka */ } }
+
+    function reloadNow(auto) {
+        if (auto) writeSession(RELOAD_KEY, String(Date.now()));
+        clearInterval(reloadTimer);
+        reloadTimer = null;
+        Promise.race([flushPrefs(), new Promise(r => setTimeout(r, 1500))]).then(() => location.reload());
+    }
+
+    /** Lišta s nabídkou načíst novou verzi (a odpočtem automatického obnovení). */
+    function drawVersionBar() {
+        const el = $("versionBar");
+        if (!newVersion) { el.hidden = true; return; }
+        const waiting = editingInProgress();
+        const text = waiting
+            ? "Je k dispozici nová verze aplikace. Načte se sama, až dokončíte rozepsanou úpravu."
+            : reloadTimer && reloadLeft > 0
+                ? "Je k dispozici nová verze aplikace. Načte se za " + reloadLeft + " s."
+                : "Je k dispozici nová verze aplikace.";
+        el.querySelector(".version-text").textContent = text;
+        el.hidden = false;
+    }
+
+    /** Každou sekundu: odpočet, nebo čekání na dokončení rozepsané úpravy. */
+    function reloadTick() {
+        if (!newVersion) return;
+        if (editingInProgress()) { reloadLeft = RELOAD_COUNTDOWN; drawVersionBar(); return; }
+        if (document.hidden) { reloadNow(true); return; }
+        reloadLeft--;
+        if (reloadLeft <= 0) { reloadNow(true); return; }
+        drawVersionBar();
+    }
+
+    function onNewVersion() {
+        if (newVersion) return;
+        newVersion = true;
+        // ať se při obnovení načte i nový service worker
+        if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
+            navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => { /* nevadí */ });
+        }
+        if (!V.reloadAllowed(readSession(RELOAD_KEY), Date.now())) { drawVersionBar(); return; } // jen nabídnout
+        if (document.hidden && !editingInProgress()) { reloadNow(true); return; }
+        reloadLeft = RELOAD_COUNTDOWN;
+        reloadTimer = setInterval(reloadTick, 1000);
+        drawVersionBar();
+    }
+
+    async function checkVersion(force) {
+        if (!versionWatcher || newVersion || versionChecking) return;
+        if (!force && Date.now() - versionCheckedAt < V.MIN_INTERVAL) return;
+        if (navigator.onLine === false) return;
+        versionChecking = true;
+        versionCheckedAt = Date.now();
+        try {
+            if (await versionWatcher.check()) onNewVersion();
+        } finally {
+            versionChecking = false;
+        }
+    }
+
+    function setupVersionCheck() {
+        if (!V || !/^https?:$/.test(location.protocol) || typeof fetch !== "function") return;
+        const base = location.href.replace(/[?#].*$/, "").replace(/[^/]*$/, "");
+        versionWatcher = new V.VersionWatcher((url, opts) => fetch(url, opts), base);
+        checkVersion(true); // výchozí otisk hned při načtení
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) checkVersion(false); });
+        window.addEventListener("focus", () => checkVersion(false));
+        window.addEventListener("online", () => checkVersion(true));
+        setInterval(() => { if (!document.hidden) checkVersion(false); }, V.POLL_INTERVAL);
+        $("versionBar").addEventListener("click", e => {
+            if (e.target.closest("[data-reload]")) reloadNow(false);
+        });
+    }
+
     // ------------------------------------------------------------ toast
 
     let toastTimer = null;
@@ -3726,6 +3832,7 @@
         const savedUi = readJson(UI_KEY);
         if (savedUi) { ui = Object.assign(ui, savedUi, { search: "" }); delete ui.collapsed; }
         applyDensity();
+        setupVersionCheck();
         document.addEventListener("visibilitychange", () => { if (document.hidden) flushPrefs(); });
         const savedSettings = readJson(SETTINGS_KEY);
         if (savedSettings && THEMES.some(t => t.value === savedSettings.theme)) settings = Object.assign(settings, savedSettings);
