@@ -26,6 +26,9 @@
     --glass-edge: rgba(255, 255, 255, .7);
     --glass-rim: rgba(255, 255, 255, .95);
     --glass-rim-glow: rgba(255, 255, 255, .45);
+    --col-line: rgba(27, 36, 48, .11);
+    --col-line-strong: rgba(27, 36, 48, .18);
+    --amt-tint: rgba(31, 78, 121, .03);
     --radius: 10px;
     --tap: 44px;
     color-scheme: light;
@@ -61,6 +64,9 @@
         --glass-edge: rgba(255, 255, 255, .10);
         --glass-rim: rgba(255, 255, 255, .28);
         --glass-rim-glow: rgba(255, 255, 255, .06);
+        --col-line: rgba(230, 235, 241, .11);
+        --col-line-strong: rgba(230, 235, 241, .18);
+        --amt-tint: rgba(255, 255, 255, .025);
         color-scheme: dark;
     }
 }
@@ -93,6 +99,9 @@
     --glass-edge: rgba(255, 255, 255, .10);
     --glass-rim: rgba(255, 255, 255, .28);
     --glass-rim-glow: rgba(255, 255, 255, .06);
+    --col-line: rgba(230, 235, 241, .11);
+    --col-line-strong: rgba(230, 235, 241, .18);
+    --amt-tint: rgba(255, 255, 255, .025);
     color-scheme: dark;
 }
 
@@ -265,7 +274,7 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 .col-head, .row {
     display: grid;
     grid-template-columns: var(--numw) minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--tap);
-    gap: 8px; align-items: center;
+    gap: 8px 14px; align-items: center; /* 14 px mezi sloupci = GAP v js/app.js */
 }
 .col-head { padding: 0 12px 4px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
 .col-head > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -645,6 +654,12 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .row > .c-amt { grid-row: 3; grid-column: span 2; text-align: left; font-size: 14px; }
     .row > .c-amt::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .3px; }
     .add-row { padding-left: calc(12px + var(--lvl, 0) * var(--ind)); }
+    /* jemné oddělení: vlastní pole vlasovou čarou, tři částky v lehce podbarveném pouzdru */
+    .row > .c-x + .c-x { border-left: 1px solid var(--col-line); padding-left: 8px; margin-left: -4px; }
+    .row > .c-amt { background: var(--amt-tint); padding: 3px 8px; align-self: stretch; }
+    .row > .c-sep + .c-amt { border-radius: 8px 0 0 8px; }
+    .row > .c-amt + .c-amt { margin-left: -6px; border-left: 1px solid var(--col-line); }
+    .row > .c-amt + .c-amt + .c-amt { border-radius: 0 8px 8px 0; }
     .tab-settings-label, .tab-settings .tab-name, .tab-admin .tab-name, .tab-bell .tab-name { display: none; }
     .role-row .role-name { flex-basis: 100%; }
     .role-row .icon-btn { margin-left: auto; }
@@ -661,13 +676,31 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 @media (min-width: 641px) {
     .tree { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     /* stejná minimální šířka pro všechny kapitoly, aby sloupce zůstaly pod sebou */
-    .tree > .chapter { min-width: calc(var(--numw) + var(--name-min, 240px) + var(--xarea, 0px) + var(--sep) + 3 * var(--amt) + var(--tap) + 72px); }
+    .tree > .chapter { min-width: calc(var(--numw) + var(--name-min, 240px) + var(--xarea, 0px) + var(--sep) + 3 * var(--amt) + var(--tap) + 114px); }
     .c-name .name {
         overflow-wrap: break-word; word-break: normal;
         display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
     }
     .c-name .note { overflow-wrap: break-word; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .row > .c-x { overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row > .c-x > .x-v { display: block; overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Jemné oddělení sloupců: vlasové čáry mezi vlastními poli i částkami, výraznější čára před blokem
+       částek a lehký podklad pod částkami. Čáry a podklad jsou pseudoprvky přes celou výšku řádku,
+       řádek je ořízne na svou výšku (clip-path). */
+    .tree .row { clip-path: inset(0); isolation: isolate; }
+    .tree .row > .c-x, .tree .row > .c-amt, .tree .row > .c-sep { position: relative; }
+    .tree .row > .c-x::before, .tree .row > .c-amt + .c-amt::before {
+        content: ""; position: absolute; top: -60px; bottom: -60px; left: -7.5px; width: 1px;
+        background: var(--col-line); pointer-events: none;
+    }
+    .tree .row > .c-sep::before {
+        content: ""; position: absolute; top: -60px; bottom: -60px; left: 50%; width: 1px;
+        background: var(--col-line-strong); pointer-events: none;
+    }
+    .tree .row > .c-sep::after {
+        content: ""; position: absolute; top: -60px; bottom: -60px; left: calc(50% + 1px); width: 2000px;
+        background: var(--amt-tint); pointer-events: none; z-index: -1;
+    }
 }
 
 /* ---------------------------------------------------------------- telefon na šířku
