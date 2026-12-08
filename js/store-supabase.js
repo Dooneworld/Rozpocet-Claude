@@ -323,6 +323,36 @@
             this.loadedYear = year;
         },
 
+        /**
+         * Rozpočty roku jen pro čtení (přehled celého roku, srovnání s minulým rokem) – nemění načtený rok.
+         * Databáze (RLS) vydá jen rozpočty, ke kterým má uživatel přístup. Vrací strom kapitol s položkami.
+         */
+        async yearBudgets(year) {
+            year = Number(year);
+            if (year === this.loadedYear) return (M.getYear(this.state, year) || { budgets: [] }).budgets;
+            const budgets = await this._q(this.client.from("budgets").select("id, year, code, name, position, created_at").eq("year", year).order("position").order("created_at"));
+            const ids = budgets.map(b => b.id);
+            if (!ids.length) return [];
+            const [chapters, items] = await Promise.all([
+                this._q(this.client.from("chapters").select("id, budget_id, parent_id, kind, name, position").in("budget_id", ids).order("position")),
+                this._q(this.client.from("items").select("id, chapter_id, name, allocated, spent, position").in("budget_id", ids).order("position"))
+            ]);
+            const built = budgets.map(b => ({ id: b.id, code: b.code, name: b.name, expense: [], income: [] }));
+            const budgetById = new Map(built.map(b => [b.id, b]));
+            const byId = new Map(chapters.map(r => [r.id, { id: r.id, name: r.name, items: [], children: [], columns: [] }]));
+            chapters.forEach(r => {
+                const ch = byId.get(r.id);
+                const parent = r.parent_id ? byId.get(r.parent_id) : null;
+                if (parent) parent.children.push(ch);
+                else if (!r.parent_id && budgetById.has(r.budget_id)) budgetById.get(r.budget_id)[r.kind === "income" ? "income" : "expense"].push(ch);
+            });
+            items.forEach(r => {
+                const ch = byId.get(r.chapter_id);
+                if (ch) ch.items.push({ id: r.id, name: r.name, allocated: Number(r.allocated) || 0, spent: Number(r.spent) || 0 });
+            });
+            return built;
+        },
+
         async refresh() {
             this.histAccess = {}; this.histRights = {}; this.histYears = new Set();
             await this.loadAppSettings();
