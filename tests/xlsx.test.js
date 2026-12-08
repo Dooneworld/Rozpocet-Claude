@@ -51,7 +51,7 @@ test("jeden rozpočet: bez přehledu; součty jsou vzorce s vypočtenou hodnotou
     assert.match(item[5].f, /^IF\(C\d+=0,"",D\d+\/C\d+\)$/);
     const total = findRow(sheet, "Výdaje celkem");
     assert.equal(total[2].v, 950000);
-    const bil = findRow(sheet, "K rozdělení (příjmy − naplánované výdaje)");
+    const bil = findRow(sheet, "K rozdělení (zdroje − naplánované výdaje)");
     assert.equal(bil[2].v, 20000);
     assert.equal(sheet.totals.allocated.value, 950000);
     assert.equal(sheet.totals.allocated.ref, "C" + (sheet.rows.indexOf(total) + 1));

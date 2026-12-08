@@ -418,16 +418,16 @@
     function shareBar(value, total, inverse) {
         const ratio = total > 0 ? Math.max(0, Math.min(1, value / total)) : 0;
         const pct = Math.round(ratio * 100);
-        return `<div class="bar${inverse ? " inv" : ""}" title="${total > 0 ? pct + " % příjmů" : "bez příjmů"}"><span style="width:${ratio * 100}%"></span></div>`;
+        return `<div class="bar${inverse ? " inv" : ""}" title="${total > 0 ? pct + " % zdrojů" : "bez zdrojů"}"><span style="width:${ratio * 100}%"></span></div>`;
     }
 
     function renderSummary(b) {
         const s = M.budgetSummary(b);
         const neg = n => n < 0 ? " neg" : "";
-        const pct = n => s.income > 0 ? Math.round(n / s.income * 100) + " % příjmů" : "&nbsp;";
+        const pct = n => s.income > 0 ? Math.round(n / s.income * 100) + " % zdrojů" : "&nbsp;";
         $("summary").innerHTML = `
             <div class="card stat">
-                <div class="stat-label">Příjmy (rozpočet)</div>
+                <div class="stat-label">Zdroje (rozpočet)</div>
                 <div class="stat-value">${money(s.income)}</div>
                 <div class="stat-sub">z toho naplánováno ${money(s.allocated)}</div>
                 ${shareBar(s.allocated, s.income)}
@@ -489,8 +489,8 @@
         switch (a.type) {
             case "overChapter": return `${b} → <b>${esc(a.chapter)}</b>: vyčerpáno ${money(a.spent)} z alokovaných ${money(a.allocated)} (přečerpáno o ${money(a.amount)})`;
             case "overItems": return `${b}: ${a.count === 1 ? "1 přečerpaná položka" : a.count + (a.count < 5 ? " přečerpané položky" : " přečerpaných položek")}`;
-            case "overPlan": return `${b}: alokováno o ${money(a.amount)} víc, než jsou příjmy`;
-            case "unallocated": return `${b}: ${money(a.amount)} příjmů zatím není alokováno`;
+            case "overPlan": return `${b}: alokováno o ${money(a.amount)} víc, než jsou zdroje`;
+            case "unallocated": return `${b}: ${money(a.amount)} ze zdrojů zatím není alokováno`;
             case "new": return `${b} je nový rozpočet – v roce ${esc(prevYear)} nebyl`;
             case "gone": return `${b} byl v roce ${esc(prevYear)}, letos už není`;
         }
@@ -523,14 +523,14 @@
         const kpis = `
             <div class="ov-cards">
                 <div class="card stat">
-                    <div class="stat-label">Příjmy</div>
+                    <div class="stat-label">Zdroje</div>
                     <div class="stat-value">${money(t.income.allocated)}</div>
                     <div class="stat-sub">${has ? `${ovChip(t.income.allocated, tp.income.allocated, prevYear)} proti ${esc(prevYear)}` : "&nbsp;"}</div>
                 </div>
                 <div class="card stat">
                     <div class="stat-label">Alokováno na výdaje</div>
                     <div class="stat-value">${money(t.expense.allocated)}</div>
-                    <div class="stat-sub">${t.income.allocated > 0 ? pctOf(t.expense.allocated, t.income.allocated) + " příjmů" : ""}${has ? ` · ${ovChip(t.expense.allocated, tp.expense.allocated, prevYear)}` : ""}</div>
+                    <div class="stat-sub">${t.income.allocated > 0 ? pctOf(t.expense.allocated, t.income.allocated) + " zdrojů" : ""}${has ? ` · ${ovChip(t.expense.allocated, tp.expense.allocated, prevYear)}` : ""}</div>
                 </div>
                 <div class="card stat">
                     <div class="stat-label">Vyčerpáno</div>
@@ -541,7 +541,7 @@
                 <div class="card stat">
                     <div class="stat-label">Zbývá vyčerpat</div>
                     <div class="stat-value${t.expense.allocated - t.expense.spent < 0 ? " neg" : ""}">${money(t.expense.allocated - t.expense.spent)}</div>
-                    <div class="stat-sub${free < 0 ? " neg" : ""}">${free < 0 ? `alokováno o ${money(-free)} víc než příjmy` : `k alokaci ještě ${money(free)}`}</div>
+                    <div class="stat-sub${free < 0 ? " neg" : ""}">${free < 0 ? `alokováno o ${money(-free)} víc než zdroje` : `k alokaci ještě ${money(free)}`}</div>
                 </div>
             </div>`;
 
@@ -557,9 +557,9 @@
                 <span class="ov-b-big"><b class="${M.isOverspent("expense", alloc, spent) ? "neg" : ""}">${money(spent)}</b><span>vyčerpáno z ${money(alloc)} · ${pctOf(spent, alloc)}</span></span>
                 ${ratioBar(spent, alloc)}
                 <span class="ov-b-rows">
-                    <span>Příjmy</span><span>${money(c.income.allocated)}</span>
+                    <span>Zdroje</span><span>${money(c.income.allocated)}</span>
                     <span>Zbývá vyčerpat</span><span class="${alloc - spent < 0 ? "neg" : ""}">${money(alloc - spent)}</span>
-                    <span>${freeB < 0 ? "Alokováno nad příjmy" : "Nealokováno"}</span><span class="${freeB < 0 ? "neg" : ""}">${money(Math.abs(freeB))}</span>
+                    <span>${freeB < 0 ? "Alokováno nad zdroje" : "Nealokováno"}</span><span class="${freeB < 0 ? "neg" : ""}">${money(Math.abs(freeB))}</span>
                 </span>
                 ${warn ? `<span class="ov-b-warn"><span aria-hidden="true">!</span> ${warn}</span>` : ""}
                 ${has ? `<span class="ov-b-foot">${p ? `${esc(prevYear)}: alokováno ${money(p.expense.allocated)}, vyčerpáno ${pctOf(p.expense.spent, p.expense.allocated)}` : `V roce ${esc(prevYear)} nebyl`}</span>` : ""}
@@ -571,7 +571,7 @@
             <div class="card ov-alerts">
                 <h3>Na co se podívat</h3>
                 ${alerts.length ? `<ul>${alerts.map(a => `<li class="${a.level}"><span class="ov-dot" aria-hidden="true">${a.level === "over" ? "!" : "i"}</span><span>${ovAlertText(a, prevYear)}</span></li>`).join("")}</ul>`
-                    : `<p class="muted">Nic neobvyklého: žádné přečerpání a všechny příjmy jsou alokované.</p>`}
+                    : `<p class="muted">Nic neobvyklého: žádné přečerpání a všechny zdroje jsou alokované.</p>`}
             </div>`;
 
         view.innerHTML = `
@@ -1191,7 +1191,7 @@
             <div class="card admin-card">
                 <h3>Práva rolí k rozpočtům</h3>
                 <p class="muted small"><b>nic</b> = rozpočet nevidí · <b>čtení</b> = vidí, nic nemění · <b>úpravy</b> = mění výdajové kapitoly podle podrobných práv níže (bez nastavení: položky, podkapitoly, naplánováno, poznámky a hodnoty sloupců) · <b>správce rozpočtu</b> = smí v rozpočtu vše, i rozpočet přejmenovat, přesunout, duplikovat a smazat (i založit nový rozpočet nebo rok).
-                Příjmové kapitoly, čerpáno, hlavní kapitoly a pořadí částek mění jen správce rozpočtu a administrátor (čerpání po zdrojích i role s tímto podrobným právem).
+                Kapitoly zdrojů, čerpáno, hlavní kapitoly a pořadí částek mění jen správce rozpočtu a administrátor (čerpání po zdrojích i role s tímto podrobným právem).
                 Práva platí pro rozpočet ve všech letech (i po založení dalšího roku kopií); sloupec <b>Všechny</b> i pro rozpočty založené později.</p>
                 <div class="table-scroll">
                 <table class="matrix">
@@ -1355,8 +1355,8 @@
         const b = budgets.find(x => x.code === rightsSel.budget);
         const access = roleAccessTo(rightsSel.role, b.code);
         const defs = rightDefaults(access);
-        const manager = access === "manage"; // správce smí i příjmy, takže má zaškrtávátka i u nich
-        const note = manager ? "Role je v tomto rozpočtu správcem: bez nastavení smí vše (i příjmy, hlavní kapitoly a správu sloupců), nastavení níže ho omezí stejně jako ostatní."
+        const manager = access === "manage"; // správce smí i zdroje, takže má zaškrtávátka i u nich
+        const note = manager ? "Role je v tomto rozpočtu správcem: bez nastavení smí vše (i zdroje, hlavní kapitoly a správu sloupců), nastavení níže ho omezí stejně jako ostatní."
             : access === "read" ? "Role má v tomto rozpočtu jen čtení: uplatní se jen skryté sloupce."
             : access === "edit" ? "Role má v tomto rozpočtu právo úprav: smí jen to, co je zaškrtnuté."
             : "Role k tomuto rozpočtu nemá přístup (nastavte ho výše).";
@@ -1370,8 +1370,8 @@
             <div class="card admin-card">
                 <h3>Podrobná práva v kapitolách</h3>
                 <p class="muted small">Co smí role s právem <b>úpravy</b> nebo <b>správce rozpočtu</b> v jednotlivých hlavních kapitolách (platí i pro jejich podkapitoly) a které sloupce nevidí.
-                Bez nastavení platí výchozí stav: úpravy smí vše kromě správy sloupců a čerpání po zdrojích, správce rozpočtu smí vše; nic není skryté. Příjmy mění jen správce rozpočtu a administrátor.
-                <b>Čerpání po zdrojích</b>: <i>nevidí</i> = role vidí jen součet ve sloupci Čerpáno, <i>vidí</i> = v okně položky vidí čerpání z jednotlivých zdrojů (příjmových položek), <i>mění</i> = může ho i zadávat (jen s právem úpravy, u práva čtení platí jako <i>vidí</i>).
+                Bez nastavení platí výchozí stav: úpravy smí vše kromě správy sloupců a čerpání po zdrojích, správce rozpočtu smí vše; nic není skryté. Zdroje mění jen správce rozpočtu a administrátor.
+                <b>Čerpání po zdrojích</b>: <i>nevidí</i> = role vidí jen součet ve sloupci Čerpáno, <i>vidí</i> = v okně položky vidí čerpání z jednotlivých zdrojů (položek ve zdrojích), <i>mění</i> = může ho i zadávat (jen s právem úpravy, u práva čtení platí jako <i>vidí</i>).
                 Nastavení patří rozpočtu roku ${esc(ui.year)}; při založení dalšího roku kopií se přenese. Skryté sloupce se jen nezobrazují.
                 <b>Správa roků</b> = role smí ve výběru roku rok přejmenovat, smazat, uzavřít a odemknout (uzavřený rok je pro všechny jen ke čtení); platí pro celou roli bez ohledu na vybraný rozpočet.</p>
                 <div class="rights-pick">
@@ -1382,18 +1382,18 @@
                 <p class="small rights-note">${esc(note)}</p>
                 <div class="table-scroll">
                 <table class="matrix rights">
-                    <thead><tr><th scope="col">Kapitola</th>${RIGHT_COLUMNS.map(([, l, t]) => `<th scope="col" title="${esc(t)}">${esc(l)}</th>`).join("")}<th scope="col" title="Čerpání z jednotlivých zdrojů (příjmových položek) v okně položky">Čerpání po zdrojích</th><th scope="col">Skryté sloupce</th><th scope="col"></th></tr></thead>
+                    <thead><tr><th scope="col">Kapitola</th>${RIGHT_COLUMNS.map(([, l, t]) => `<th scope="col" title="${esc(t)}">${esc(l)}</th>`).join("")}<th scope="col" title="Čerpání z jednotlivých zdrojů (položek ve zdrojích) v okně položky">Čerpání po zdrojích</th><th scope="col">Skryté sloupce</th><th scope="col"></th></tr></thead>
                     <tbody>
                     ${roots.map(({ ch, kind }, i) => {
                         const row = rowOf(ch);
                         const val = k => row ? row["can_" + k] : defs[k];
                         const hidden = new Set(row ? row.hidden : []);
                         const cid = esc(ch.id);
-                        const label = (kind === "income" ? "Příjmy " : "") + (i - (kind === "income" ? b.expense.length : 0) + 1) + " " + (ch.name || "(bez názvu)");
+                        const label = (kind === "income" ? "Zdroje " : "") + (i - (kind === "income" ? b.expense.length : 0) + 1) + " " + (ch.name || "(bez názvu)");
                         return `<tr data-cr-row="${cid}">
                             <th scope="row" title="${esc(label)}">${esc(label)}${row ? "" : ` <span class="muted small">(výchozí)</span>`}</th>
                             ${RIGHT_COLUMNS.map(([k, l]) => kind === "income" && !manager
-                                ? `<td class="center muted small" title="Příjmy mění jen správce rozpočtu">–</td>`
+                                ? `<td class="center muted small" title="Zdroje mění jen správce rozpočtu">–</td>`
                                 : `<td class="center"><input type="checkbox" class="big-check" data-cr-chapter="${cid}" data-cr-key="${k}"${val(k) ? " checked" : ""} aria-label="${esc(ch.name)}: ${esc(l)}"></td>`).join("")}
                             ${kind === "income" ? `<td class="center muted small" title="Čerpání po zdrojích se zadává u výdajů">–</td>`
                                 : `<td class="center"><select data-cr-chapter="${cid}" data-cr-spending aria-label="${esc(ch.name)}: čerpání po zdrojích">${SPENDING_OPTIONS.map(([v, l]) =>
@@ -2338,7 +2338,7 @@
                 block: `<fieldset class="sources"><legend>Vyčerpáno podle zdrojů (Kč)</legend>
                     <div class="field-grid">${rows.join("")}</div>
                     <p class="sources-total">Vyčerpáno celkem: <b data-sources-total>${money(item ? item.spent : 0)}</b></p>
-                    ${list.length ? "" : `<p class="hint">Rozpočet zatím nemá žádnou příjmovou položku (zdroj financování).</p>`}
+                    ${list.length ? "" : `<p class="hint">Rozpočet zatím nemá žádný zdroj financování (položku ve zdrojích).</p>`}
                 </fieldset>`
             };
         }
@@ -2642,7 +2642,7 @@
         const strong = t => `<b>${esc(t)}</b>`;
         const label = (num, name) => (num ? num + " " : "") + (name || "(bez názvu)");
         const changeOf = () => esc(historyValue(e, e.old_value, b)) + " → " + esc(historyValue(e, e.new_value, b));
-        const place = v => v && v.name ? "„" + label(v.number, v.name) + "“" : v && v.kind === "income" ? "příjmy" : "výdaje (hlavní kapitola)";
+        const place = v => v && v.name ? "„" + label(v.number, v.name) + "“" : v && v.kind === "income" ? "zdroje" : "výdaje (hlavní kapitola)";
         if (e.entity === "column") {
             const fc = b ? M.findChapter(b, e.chapter_id) : null;
             const ch = strong(label(fc ? fc.number : e.entity_number, fc ? fc.chapter.name : e.detail));
@@ -2847,7 +2847,7 @@
         const opts = [];
         M.walkChapters(b, (ch, info) => {
             if (ch.id !== f.chapter.id && !store.chapterRights(b, info.root.id).structure) return; // jen kam smí
-            opts.push(`<option value="${esc(ch.id)}"${ch.id === f.chapter.id ? " selected" : ""}>${"  ".repeat(info.depth - 1)}${esc(info.number)} ${esc(ch.name || "(bez názvu)")}${info.kind === "income" ? " (příjmy)" : ""}</option>`);
+            opts.push(`<option value="${esc(ch.id)}"${ch.id === f.chapter.id ? " selected" : ""}>${"  ".repeat(info.depth - 1)}${esc(info.number)} ${esc(ch.name || "(bez názvu)")}${info.kind === "income" ? " (zdroje)" : ""}</option>`);
         });
         let pending = null; // přesun, který čeká na potvrzení ztráty hodnot sloupců
         await openDialog({
@@ -3106,7 +3106,7 @@
         const b = currentBudget();
         const parent = parentId ? M.findChapter(b, parentId) : null;
         openDialog({
-            title: parent ? "Nová podkapitola v " + parent.number : (kind === "income" ? "Nová příjmová kapitola" : "Nová výdajová kapitola"),
+            title: parent ? "Nová podkapitola v " + parent.number : (kind === "income" ? "Nová kapitola zdrojů" : "Nová výdajová kapitola"),
             body: chapterForm(null),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Přidat", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
@@ -3588,7 +3588,7 @@
         openDialog({
             title: "Nový rozpočet v roce " + ui.year,
             body: field("name", "Název", "", { required: true, maxlength: 100 })
-                + `<label class="check"><input type="checkbox" name="starter" checked> Založit první výdajovou a příjmovou kapitolu</label>`,
+                + `<label class="check"><input type="checkbox" name="starter" checked> Založit první výdajovou kapitolu a kapitolu zdrojů</label>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Založit", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
@@ -3854,7 +3854,7 @@
             let kind = null;
             const rows = M.flattenBudget(b).map(r => {
                 let pre = "";
-                if (r.kind !== kind) { kind = r.kind; pre = `<tr class="p-kind"><td colspan="${6 + names.length}">${kind === "income" ? "Příjmy" : "Výdaje"}</td></tr>`; }
+                if (r.kind !== kind) { kind = r.kind; pre = `<tr class="p-kind"><td colspan="${6 + names.length}">${kind === "income" ? "Zdroje" : "Výdaje"}</td></tr>`; }
                 const ch = r.type === "chapter";
                 const hid = hiddenOf(r.root);
                 const amt = k => `<td class="num">${hid.has(k) ? "" : amount(r[k])}</td>`;
@@ -3863,7 +3863,7 @@
                     + r.extra.map((v, i) => `<td${typeof v === "number" ? ` class="num"` : ""}>${esc(typeof v === "number" ? (r.extraCur[i] ? M.formatCurrency(v, r.extraCur[i]) : fmtNum.format(v)) : v)}</td>`).join("") + `</tr>`;
             }).join("");
             return `<section class="p-budget"><h2>${esc(b.name)} <small>${esc(y.year)}</small></h2>
-                <p class="p-sum">Příjmy ${amount(s.income)} (přijato ${amount(s.received)}) · Naplánováno na výdaje ${amount(s.allocated)} · Čerpáno ${amount(s.spent)} · K rozdělení ${amount(s.unassigned)} · Zbývá dočerpat ${amount(s.remaining)}</p>
+                <p class="p-sum">Zdroje ${amount(s.income)} (přijato ${amount(s.received)}) · Naplánováno na výdaje ${amount(s.allocated)} · Čerpáno ${amount(s.spent)} · K rozdělení ${amount(s.unassigned)} · Zbývá dočerpat ${amount(s.remaining)}</p>
                 <table><thead><tr><th>Číslo</th><th>Název</th><th class="num">Alokováno</th><th class="num">Vyčerpáno</th><th class="num">Zbývá</th><th>Poznámka</th>${names.map(n => `<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></section>`;
         }).join("");
         let el = $("printYear");
