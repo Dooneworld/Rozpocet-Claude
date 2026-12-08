@@ -15,6 +15,8 @@
     --head-2: #e4ebf3;
     --head-3: #eef2f7;
     --head-4: #f5f8fb;
+    --chap-text: #153e6b; /* písmo řádku hlavní kapitoly (tmavší modrá) */
+    --sub-text: #2f6cad; /* písmo řádku podkapitoly (světlejší modrá) */
     --danger: #c0392b;
     --danger-bg: #fdecea;
     --warn-bg: #fff4d6;
@@ -50,6 +52,8 @@
         --head-2: #25303c;
         --head-3: #202a34;
         --head-4: #1b232c;
+        --chap-text: #78b0ea;
+        --sub-text: #a9cdf3;
         --danger: #ff6b5e;
         --danger-bg: #3a1d1a;
         --warn-bg: #3a3014;
@@ -84,6 +88,8 @@
     --head-2: #25303c;
     --head-3: #202a34;
     --head-4: #1b232c;
+    --chap-text: #78b0ea;
+    --sub-text: #a9cdf3;
     --danger: #ff6b5e;
     --danger-bg: #3a1d1a;
     --warn-bg: #3a3014;
@@ -260,6 +266,17 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 .kind-section { margin-bottom: 24px; }
 .kind-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; }
 .kind-head h2 { font-size: 18px; margin: 0; }
+/* sekce Zdroje pro ty, kdo ji nespravují (jen ke čtení): zašedlá, bez barevných záhlaví */
+.kind-head .ro-badge { font-size: 12px; font-weight: 500; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; margin-left: 8px; vertical-align: middle; }
+.kind-section.is-muted {
+    --text: var(--muted); --chap-text: var(--muted); --sub-text: var(--muted);
+    --head-1: var(--surface-2); --head-2: var(--surface-2); --head-3: var(--surface-2); --head-4: var(--surface-2);
+    --surface: var(--bg); --amt-tint: transparent;
+}
+.kind-section.is-muted .kind-head h2 { color: var(--muted); }
+.kind-section.is-muted .tree { opacity: .8; }
+.kind-section.is-muted .bar span { background: var(--muted) !important; }
+.kind-section.is-muted .c-amt.done { color: inherit; }
 
 /* Řádky: číslo | název | [vlastní sloupce] | oddělovač (+) | naplánováno | čerpáno | zbývá | akce
    Odsazení: podkapitola je na stejné úrovni jako položky nadřazené kapitoly (3.2 a 3.3),
@@ -312,6 +329,10 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 .depth-2 > .chapter-row { background: var(--head-2); font-weight: 600; }
 .depth-3 > .chapter-row { background: var(--head-3); font-weight: 600; }
 .depth-4 > .chapter-row { background: var(--head-4); font-weight: 600; }
+/* písmo řádků kapitol: hlavní kapitola tmavší modrá, podkapitoly světlejší modrá (červená/zelená u částek zůstává) */
+.chapter-row { color: var(--sub-text); }
+.depth-1 > .chapter-row { color: var(--chap-text); }
+.chapter-row .c-num, .chapter-row .c-x, .chapter-row .toggle { color: inherit; }
 .item-row { border-top: 1px solid var(--border); padding-left: calc(40px + var(--lvl, 0) * var(--ind)); }
 .c-x { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
 .chapter-row .c-x { color: var(--muted); }
@@ -367,7 +388,6 @@ body.item-dragging .tree > .chapter.no-drop { opacity: .45; }
 
 .toggle { width: 28px; height: 36px; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; padding: 0; }
 .c-num { color: var(--muted); font-variant-numeric: tabular-nums; }
-.chapter-row .c-num { color: var(--text); }
 .c-name { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .c-name .name { overflow-wrap: anywhere; }
 .note { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }

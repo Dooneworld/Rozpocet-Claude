@@ -337,6 +337,10 @@
             renderSummary(b);
             renderTree(b, "expense", $("expenseTree"));
             renderTree(b, "income", $("incomeTree"));
+            // zdroje mění jen správce rozpočtu a administrátor – ostatním je sekce zašedlá (jen ke čtení)
+            const incMuted = !store.managesBudget(b);
+            $("incomeTree").closest(".kind-section").classList.toggle("is-muted", incMuted);
+            $("incRo").hidden = !incMuted;
         }
     }
 
