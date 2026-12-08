@@ -1823,7 +1823,9 @@
         };
         const rows = (budgets || []).map(b => {
             const p = prevByCode.get(b.code) || null;
-            return { code: b.code, name: b.name, cur: sides(b), prev: sides(p), onlyPrev: false, chapters: chapterRows(b, p) };
+            let overItems = 0;
+            b[KIND.EXPENSE].forEach(root => forEachItem(root, it => { if (isOverspent(KIND.EXPENSE, it.allocated, it.spent)) overItems++; }));
+            return { code: b.code, name: b.name, cur: sides(b), prev: sides(p), onlyPrev: false, chapters: chapterRows(b, p), overItems };
         });
         const curCodes = new Set((budgets || []).map(b => b.code));
         (prevBudgets || []).forEach(p => {
@@ -1841,6 +1843,30 @@
             return t;
         };
         return { rows, hasPrev, total: { cur: sum(rows, r => r.cur), prev: hasPrev ? sum(rows, r => r.prev) : null } };
+    }
+
+    /**
+     * Upozornění přehledu roku („Na co se podívat“), nejdřív závažná (level "over"), pak informace ("info"):
+     *  overChapter – hlavní kapitola výdajů je přečerpaná (vyčerpáno > alokováno), amount = o kolik;
+     *  overItems   – přečerpané položky v rozpočtu, kde žádná hlavní kapitola přečerpaná není (count);
+     *  overPlan    – alokováno na výdaje víc, než jsou příjmy (amount = o kolik);
+     *  unallocated – část příjmů ještě není alokovaná (amount);
+     *  new / gone  – rozpočet loni nebyl / letos už není.
+     */
+    function overviewAlerts(o) {
+        const over = [], info = [];
+        o.rows.forEach(r => {
+            if (r.onlyPrev) { if (o.hasPrev) info.push({ level: "info", type: "gone", code: r.code, budget: r.name }); return; }
+            const chapters = r.chapters.filter(c => c.kind === KIND.EXPENSE && !c.onlyPrev && isOverspent(KIND.EXPENSE, c.cur.allocated, c.cur.spent));
+            chapters.forEach(c => over.push({ level: "over", type: "overChapter", code: r.code, budget: r.name, chapter: c.name,
+                allocated: c.cur.allocated, spent: c.cur.spent, amount: round2(c.cur.spent - c.cur.allocated) }));
+            if (!chapters.length && r.overItems) over.push({ level: "over", type: "overItems", code: r.code, budget: r.name, count: r.overItems });
+            const free = round2(r.cur.income.allocated - r.cur.expense.allocated);
+            if (free < 0) over.push({ level: "over", type: "overPlan", code: r.code, budget: r.name, amount: -free });
+            else if (free > 0) info.push({ level: "info", type: "unallocated", code: r.code, budget: r.name, amount: free });
+            if (o.hasPrev && !r.prev) info.push({ level: "info", type: "new", code: r.code, budget: r.name });
+        });
+        return over.concat(info);
     }
 
     /** Rok pro srovnání: nejbližší dřívější rok, který v aplikaci existuje (null = žádný). */
@@ -1867,7 +1893,7 @@
         historyColumn, historyVisible, historyFormField,
         THEME_VALUES, APP_SETTINGS_DEFAULTS, normalizeAppSettings, appTitle, ratioLevel,
         PREF_HIDDEN_KEYS, PREFS_DEFAULTS, normalizePrefs, startTarget, defaultCollapsed, setChapterCollapsed,
-        yearOverview, yearChange, previousYear,
+        yearOverview, overviewAlerts, yearChange, previousYear,
         normalizeState, flattenBudget, budgetToCsv, budgetToSheet, overviewSheet, workbookSheets, csvColumnNames, maskBudget, sampleState
     };
 

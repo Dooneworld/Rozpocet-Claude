@@ -453,14 +453,8 @@
 
     // ------------------------------------------------------------ přehled celého roku
 
-    /** Stav obrazovky Přehled roku: rozbalené rozpočty, ukazatel grafu a načtené rozpočty minulých roků. */
-    const overview = { open: new Set(), metric: "expense.allocated", cache: new Map(), seq: 0 };
-    const OV_METRICS = [
-        { key: "expense.allocated", label: "Výdaje – alokováno" },
-        { key: "expense.spent", label: "Výdaje – vyčerpáno" },
-        { key: "income.allocated", label: "Příjmy – přiděleno" }
-    ];
-    const ovPick = (v, key) => { const [side, f] = key.split("."); return v ? v[side][f] : 0; };
+    /** Přehled roku: načtené rozpočty minulých roků (rok → { budgets } | { error }; undefined = načítá se). */
+    const overview = { cache: new Map(), seq: 0 };
 
     /** Rozpočty minulého roku pro srovnání (jednou za otevření přehledu); undefined = načítá se. */
     function overviewPrev(year) {
@@ -478,20 +472,34 @@
         return undefined;
     }
 
-    function ovChange(cur, prev, prevYear) {
-        if (prev === null || prev === undefined) return "";
-        const c = M.yearChange(cur, prev);
-        if (!c.diff) return `<div class="ov-change">stejně jako v roce ${esc(prevYear)}</div>`;
-        const arrow = c.diff > 0 ? "▲" : "▼";
-        const pct = c.pct === null ? "" : ` ${c.pct > 0 ? "+" : ""}${fmt.format(c.pct)} %`;
-        return `<div class="ov-change" title="Rok ${esc(prevYear)}: ${esc(money(prev))}"><span aria-hidden="true">${arrow}</span>${pct}<span class="ov-diff"> (${c.diff > 0 ? "+" : "−"}${esc(money(Math.abs(c.diff)))})</span> proti ${esc(prevYear)}</div>`;
+    /** Velké částky v kartách souhrnu: od milionu „3,43 mil. Kč“, jinak celé Kč. */
+    function bigMoney(n) {
+        return Math.abs(n) >= 1e6
+            ? (n / 1e6).toLocaleString("cs-CZ", { maximumFractionDigits: 2 }) + " mil. Kč"
+            : money(n);
     }
 
-    function ovDelta(cur, prev) {
-        if (prev === null || prev === undefined) return `<span class="muted">–</span>`;
+    /** Štítek změny proti minulému roku (▲ +13 %); bez loňské hodnoty „nový“. */
+    function ovChip(cur, prev, prevYear) {
+        if (prev === null || prev === undefined) return `<span class="ov-chip" title="V roce ${esc(prevYear)} nebyl">nový</span>`;
         const c = M.yearChange(cur, prev);
-        if (!c.diff) return `<span class="muted">0</span>`;
-        return `${c.diff > 0 ? "+" : "−"}${esc(money(Math.abs(c.diff)))}${c.pct === null ? "" : `<small>${c.pct > 0 ? "+" : ""}${fmt.format(c.pct)} %</small>`}`;
+        const title = `Rok ${prevYear}: ${money(prev)} (${c.diff > 0 ? "+" : c.diff < 0 ? "−" : ""}${money(Math.abs(c.diff))})`;
+        if (!c.diff) return `<span class="ov-chip" title="${esc(title)}">beze změny</span>`;
+        const p = c.pct === null ? "" : ` ${fmt.format(Math.abs(Math.round(c.pct)))} %`;
+        return `<span class="ov-chip" title="${esc(title)}"><span aria-hidden="true">${c.diff > 0 ? "▲" : "▼"}</span> ${c.diff > 0 ? "+" : "−"}${p.trim() || money(Math.abs(c.diff))}</span>`;
+    }
+
+    function ovAlertText(a, prevYear) {
+        const b = `<b>${esc(a.budget)}</b>`;
+        switch (a.type) {
+            case "overChapter": return `${b} → <b>${esc(a.chapter)}</b>: vyčerpáno ${money(a.spent)} z alokovaných ${money(a.allocated)} (přečerpáno o ${money(a.amount)})`;
+            case "overItems": return `${b}: ${a.count === 1 ? "1 přečerpaná položka" : a.count + (a.count < 5 ? " přečerpané položky" : " přečerpaných položek")}`;
+            case "overPlan": return `${b}: alokováno o ${money(a.amount)} víc, než jsou příjmy`;
+            case "unallocated": return `${b}: ${money(a.amount)} příjmů zatím není alokováno`;
+            case "new": return `${b} je nový rozpočet – v roce ${esc(prevYear)} nebyl`;
+            case "gone": return `${b} byl v roce ${esc(prevYear)}, letos už není`;
+        }
+        return "";
     }
 
     function renderOverview() {
@@ -504,138 +512,81 @@
         const o = M.yearOverview(currentYear() ? currentYear().budgets : [], prevBudgets);
         const has = o.hasPrev;
         const t = o.total.cur, tp = o.total.prev;
-        const tpv = (side, f) => tp ? tp[side][f] : null;
         const pctOf = (a, b) => b > 0 ? Math.round(a / b * 100) + " %" : "–";
-        const intro = prevYear === null
-            ? `Všechny rozpočty, ke kterým máte přístup. Starší rok pro srovnání v aplikaci není.`
-            : loading ? `Všechny rozpočty, ke kterým máte přístup. Načítám rok ${esc(prevYear)} pro srovnání…`
-            : prevData && prevData.error ? `Všechny rozpočty, ke kterým máte přístup. Rok ${esc(prevYear)} se nepodařilo načíst: ${esc(prevData.error)}`
-            : `Všechny rozpočty, ke kterým máte přístup, a srovnání s rokem ${esc(prevYear)}.`;
-
-        const cards = `
+        const intro = "Rozpočty, ke kterým máte přístup. " + (prevYear === null
+            ? "Starší rok pro srovnání v aplikaci není."
+            : loading ? `Načítám rok ${esc(prevYear)} pro srovnání…`
+            : prevData && prevData.error ? `Rok ${esc(prevYear)} se nepodařilo načíst: ${esc(prevData.error)}`
+            : `Srovnání s rokem ${esc(prevYear)} porovnává alokaci; vyčerpáno v roce ${esc(prevYear)} je konečný stav roku.`);
+        const rows = o.rows.filter(r => !r.onlyPrev);
+        if (!rows.length) {
+            view.innerHTML = `<div class="ov-head"><h2>Přehled roku ${esc(year)}</h2></div>
+                <div class="empty"><p>V roce ${esc(year)} nemáte přístup k žádnému rozpočtu.</p></div>`;
+            return;
+        }
+        const free = t.income.allocated - t.expense.allocated;
+        const kpis = `
             <div class="ov-cards">
                 <div class="card stat">
-                    <div class="stat-label">Příjmy – přiděleno</div>
-                    <div class="stat-value">${money(t.income.allocated)}</div>
-                    <div class="stat-sub">čerpáno ${money(t.income.spent)}</div>
-                    ${has ? ovChange(t.income.allocated, tpv("income", "allocated"), prevYear) : ""}
+                    <div class="stat-label">Příjmy</div>
+                    <div class="stat-value">${bigMoney(t.income.allocated)}</div>
+                    <div class="stat-sub">${has ? `${ovChip(t.income.allocated, tp.income.allocated, prevYear)} proti ${esc(prevYear)}` : "&nbsp;"}</div>
                 </div>
                 <div class="card stat">
-                    <div class="stat-label">Výdaje – alokováno</div>
-                    <div class="stat-value">${money(t.expense.allocated)}</div>
-                    <div class="stat-sub">${t.income.allocated > 0 ? pctOf(t.expense.allocated, t.income.allocated) + " příjmů" : "&nbsp;"}</div>
-                    ${has ? ovChange(t.expense.allocated, tpv("expense", "allocated"), prevYear) : ""}
+                    <div class="stat-label">Alokováno na výdaje</div>
+                    <div class="stat-value">${bigMoney(t.expense.allocated)}</div>
+                    <div class="stat-sub">${t.income.allocated > 0 ? pctOf(t.expense.allocated, t.income.allocated) + " příjmů" : ""}${has ? ` · ${ovChip(t.expense.allocated, tp.expense.allocated, prevYear)}` : ""}</div>
                 </div>
                 <div class="card stat">
-                    <div class="stat-label">Výdaje – vyčerpáno</div>
-                    <div class="stat-value">${money(t.expense.spent)}</div>
-                    <div class="stat-sub">${pctOf(t.expense.spent, t.expense.allocated)} alokovaného</div>
-                    ${has ? ovChange(t.expense.spent, tpv("expense", "spent"), prevYear) : ""}
+                    <div class="stat-label">Vyčerpáno</div>
+                    <div class="stat-value">${bigMoney(t.expense.spent)}</div>
+                    <div class="stat-sub">${pctOf(t.expense.spent, t.expense.allocated)} alokace</div>
                     ${ratioBar(t.expense.spent, t.expense.allocated)}
                 </div>
                 <div class="card stat">
-                    <div class="stat-label">Zbývá dočerpat</div>
-                    <div class="stat-value${t.income.allocated - t.expense.spent < 0 ? " neg" : ""}">${money(t.income.allocated - t.expense.spent)}</div>
-                    <div class="stat-sub">k rozdělení ${money(t.income.allocated - t.expense.allocated)}</div>
-                    ${has ? ovChange(t.income.allocated - t.expense.spent, tp ? tp.income.allocated - tp.expense.spent : null, prevYear) : ""}
+                    <div class="stat-label">Zbývá vyčerpat</div>
+                    <div class="stat-value${t.expense.allocated - t.expense.spent < 0 ? " neg" : ""}">${bigMoney(t.expense.allocated - t.expense.spent)}</div>
+                    <div class="stat-sub${free < 0 ? " neg" : ""}">${free < 0 ? `alokováno o ${money(-free)} víc než příjmy` : `k alokaci ještě ${money(free)}`}</div>
                 </div>
             </div>`;
 
-        const cmpHead = has ? `<th colspan="3" class="ov-group">Srovnání s ${esc(prevYear)}</th>` : "";
-        const cmpSub = has ? `<th>Alokováno ${esc(prevYear)}</th><th>Vyčerpáno ${esc(prevYear)}</th><th>Změna alokace</th>` : "";
-        const row = r => {
-            const open = overview.open.has(r.code);
-            const cur = r.cur, prev = r.prev;
-            const name = r.onlyPrev
-                ? `<span class="ov-name">${esc(r.name)}</span> <span class="ov-badge">jen v roce ${esc(prevYear)}</span>`
-                : `<button type="button" class="ov-name-btn" data-action="ov-toggle" data-code="${esc(r.code)}" aria-expanded="${open}"><span class="ov-caret" aria-hidden="true">${open ? "▾" : "▸"}</span><span class="ov-name">${esc(r.name)}</span></button>`;
-            const cmp = has ? `<td class="num" data-label="Alokováno ${esc(prevYear)}">${prev ? money(prev.expense.allocated) : "–"}</td><td class="num" data-label="Vyčerpáno ${esc(prevYear)}">${prev ? money(prev.expense.spent) : "–"}</td><td class="num ov-delta" data-label="Změna alokace">${prev ? ovDelta(cur.expense.allocated, prev.expense.allocated) : `<span class="ov-badge">nový</span>`}</td>` : "";
-            const main = `<tr class="${r.onlyPrev ? "ov-old" : ""}${open ? " ov-open" : ""}">
-                <th scope="row">${name}</th>
-                <td class="num" data-label="Příjmy – přiděleno">${r.onlyPrev ? "–" : money(cur.income.allocated)}</td>
-                <td class="num" data-label="Příjmy – čerpáno">${r.onlyPrev ? "–" : money(cur.income.spent)}</td>
-                <td class="num" data-label="Výdaje – alokováno">${r.onlyPrev ? "–" : money(cur.expense.allocated)}</td>
-                <td class="num${M.isOverspent("expense", cur.expense.allocated, cur.expense.spent) ? " neg" : ""}" data-label="Výdaje – vyčerpáno">${r.onlyPrev ? "–" : money(cur.expense.spent)}</td>
-                <td class="ov-ratio">${r.onlyPrev ? "" : `${ratioBar(cur.expense.spent, cur.expense.allocated, true)}<span>${pctOf(cur.expense.spent, cur.expense.allocated)}</span>`}</td>
-                ${cmp}
-            </tr>`;
-            if (!open || r.onlyPrev) return main;
-            const chRows = (kind, a, sp) => r.chapters.filter(c => c.kind === kind).map(c => `<tr class="${c.onlyPrev ? "ov-old" : ""}">
-                    <th scope="row">${esc(c.name)}${c.onlyPrev ? ` <span class="ov-badge">jen v roce ${esc(prevYear)}</span>` : ""}</th>
-                    <td class="num" data-label="${a}">${c.onlyPrev ? "–" : money(c.cur.allocated)}</td>
-                    <td class="num${kind === "expense" && M.isOverspent("expense", c.cur.allocated, c.cur.spent) ? " neg" : ""}" data-label="${sp}">${c.onlyPrev ? "–" : money(c.cur.spent)}</td>
-                    ${has ? `<td class="num" data-label="${a} ${esc(prevYear)}">${c.prev ? money(c.prev.allocated) : "–"}</td><td class="num" data-label="${sp} ${esc(prevYear)}">${c.prev ? money(c.prev.spent) : "–"}</td><td class="num ov-delta" data-label="Změna">${c.prev ? ovDelta(c.cur.allocated, c.prev.allocated) : `<span class="ov-badge">nová</span>`}</td>` : ""}
-                </tr>`).join("") || `<tr><td colspan="${has ? 6 : 3}" class="muted">Žádné kapitoly.</td></tr>`;
-            const chTable = (kind, a, sp) => `
-                <table class="ov-table ov-sub">
-                    <thead><tr><th>${kind === "expense" ? "Výdaje – hlavní kapitoly" : "Příjmy – hlavní kapitoly"}</th><th>${a}</th><th>${sp}</th>
-                    ${has ? `<th>${a} ${esc(prevYear)}</th><th>${sp} ${esc(prevYear)}</th><th>Změna</th>` : ""}</tr></thead>
-                    <tbody>${chRows(kind, a, sp)}</tbody>
-                </table>`;
-            return main + `<tr class="ov-detail"><td colspan="${has ? 9 : 6}">
-                <div class="ov-detail-box">
-                    ${chTable("expense", "Alokováno", "Vyčerpáno")}
-                    ${chTable("income", "Přiděleno", "Čerpáno")}
-                    <button type="button" class="btn btn-ghost btn-sm" data-action="ov-open" data-code="${esc(r.code)}">Otevřít rozpočet ${esc(r.name)} →</button>
-                </div></td></tr>`;
+        const card = r => {
+            const c = r.cur, p = r.prev;
+            const alloc = c.expense.allocated, spent = c.expense.spent;
+            const freeB = c.income.allocated - alloc;
+            const overCh = r.chapters.filter(x => x.kind === "expense" && !x.onlyPrev && M.isOverspent("expense", x.cur.allocated, x.cur.spent)).length;
+            const warn = overCh ? `${overCh === 1 ? "1 přečerpaná kapitola" : overCh + (overCh < 5 ? " přečerpané kapitoly" : " přečerpaných kapitol")}`
+                : r.overItems ? `${r.overItems === 1 ? "1 přečerpaná položka" : r.overItems + (r.overItems < 5 ? " přečerpané položky" : " přečerpaných položek")}` : "";
+            return `<button type="button" class="card ov-budget" data-action="ov-open" data-code="${esc(r.code)}" title="Otevřít rozpočet ${esc(r.name)}">
+                <span class="ov-b-head"><span class="ov-b-name">${esc(r.name)}</span>${has ? ovChip(alloc, p ? p.expense.allocated : null, prevYear) : ""}</span>
+                <span class="ov-b-big"><b class="${M.isOverspent("expense", alloc, spent) ? "neg" : ""}">${money(spent)}</b><span>vyčerpáno z ${money(alloc)} · ${pctOf(spent, alloc)}</span></span>
+                ${ratioBar(spent, alloc)}
+                <span class="ov-b-rows">
+                    <span>Příjmy</span><span>${money(c.income.allocated)}</span>
+                    <span>Zbývá vyčerpat</span><span class="${alloc - spent < 0 ? "neg" : ""}">${money(alloc - spent)}</span>
+                    <span>${freeB < 0 ? "Alokováno nad příjmy" : "Nealokováno"}</span><span class="${freeB < 0 ? "neg" : ""}">${money(Math.abs(freeB))}</span>
+                </span>
+                ${warn ? `<span class="ov-b-warn"><span aria-hidden="true">!</span> ${warn}</span>` : ""}
+                ${has ? `<span class="ov-b-foot">${p ? `${esc(prevYear)}: alokováno ${money(p.expense.allocated)}, vyčerpáno ${pctOf(p.expense.spent, p.expense.allocated)}` : `V roce ${esc(prevYear)} nebyl`}</span>` : ""}
+            </button>`;
         };
-        const table = o.rows.length ? `
-            <div class="card ov-card">
-                <h3>Rozpočty</h3>
-                <div class="ov-scroll">
-                <table class="ov-table">
-                    <thead>
-                        <tr><th rowspan="2" class="ov-first">Rozpočet</th><th colspan="2" class="ov-group">Příjmy</th><th colspan="3" class="ov-group">Výdaje</th>${cmpHead}</tr>
-                        <tr><th>Přiděleno</th><th>Čerpáno</th><th>Alokováno</th><th>Vyčerpáno</th><th>Čerpání</th>${cmpSub}</tr>
-                    </thead>
-                    <tbody>${o.rows.map(row).join("")}</tbody>
-                    <tfoot><tr>
-                        <th scope="row">Celkem</th>
-                        <td class="num" data-label="Příjmy – přiděleno">${money(t.income.allocated)}</td><td class="num" data-label="Příjmy – čerpáno">${money(t.income.spent)}</td>
-                        <td class="num" data-label="Výdaje – alokováno">${money(t.expense.allocated)}</td><td class="num" data-label="Výdaje – vyčerpáno">${money(t.expense.spent)}</td>
-                        <td class="ov-ratio">${ratioBar(t.expense.spent, t.expense.allocated, true)}<span>${pctOf(t.expense.spent, t.expense.allocated)}</span></td>
-                        ${has ? `<td class="num" data-label="Alokováno ${esc(prevYear)}">${money(tp.expense.allocated)}</td><td class="num" data-label="Vyčerpáno ${esc(prevYear)}">${money(tp.expense.spent)}</td><td class="num ov-delta" data-label="Změna alokace">${ovDelta(t.expense.allocated, tp.expense.allocated)}</td>` : ""}
-                    </tr></tfoot>
-                </table>
-                </div>
-                <p class="muted small ov-hint">Kliknutím na název rozpočtu zobrazíte hlavní kapitoly${has ? " a jejich srovnání" : ""}.</p>
-            </div>` : `<div class="empty"><p>V roce ${esc(year)} nemáte přístup k žádnému rozpočtu.</p></div>`;
 
-        let chart = "";
-        if (has && o.rows.length) {
-            const metric = OV_METRICS.find(m => m.key === overview.metric) || OV_METRICS[0];
-            const max = Math.max(1, ...o.rows.map(r => Math.max(ovPick(r.cur, metric.key), ovPick(r.prev, metric.key))));
-            const bar = (v, cls, label, y) => v === null
-                ? `<div class="ov-bar ${cls} none"><b>v roce ${esc(y)} nebyl</b></div>`
-                : `<div class="ov-bar ${cls}" title="${esc(label)}: ${esc(money(v))}"><span style="width:${Math.max(0, v / max * 78)}%"></span><b>${money(v)}</b></div>`;
-            chart = `
-            <div class="card ov-card">
-                <div class="ov-chart-head">
-                    <h3>Srovnání s rokem ${esc(prevYear)}</h3>
-                    <div class="ov-seg" role="group" aria-label="Co porovnat">${OV_METRICS.map(m =>
-                        `<button type="button" class="btn btn-sm${m.key === metric.key ? " active" : ""}" aria-pressed="${m.key === metric.key}" data-action="ov-metric" data-metric="${m.key}">${m.label}</button>`).join("")}</div>
-                </div>
-                <div class="ov-legend"><span class="ov-key cur"></span>${esc(year)}<span class="ov-key prev"></span>${esc(prevYear)}</div>
-                <div class="ov-chart">${o.rows.map(r => `
-                    <div class="ov-chart-row">
-                        <div class="ov-chart-name">${esc(r.name)}</div>
-                        <div class="ov-chart-bars">
-                            ${bar(r.onlyPrev ? null : ovPick(r.cur, metric.key), "cur", r.name + " " + year, year)}
-                            ${bar(r.prev ? ovPick(r.prev, metric.key) : null, "prev", r.name + " " + prevYear, prevYear)}
-                        </div>
-                    </div>`).join("")}
-                </div>
+        const alerts = M.overviewAlerts(o);
+        const alertBox = `
+            <div class="card ov-alerts">
+                <h3>Na co se podívat</h3>
+                ${alerts.length ? `<ul>${alerts.map(a => `<li class="${a.level}"><span class="ov-dot" aria-hidden="true">${a.level === "over" ? "!" : "i"}</span><span>${ovAlertText(a, prevYear)}</span></li>`).join("")}</ul>`
+                    : `<p class="muted">Nic neobvyklého: žádné přečerpání a všechny příjmy jsou alokované.</p>`}
             </div>`;
-        }
 
         view.innerHTML = `
             <div class="ov-head">
-                <h2>Přehled roku ${esc(year)}${yearLocked() ? ` <span class="ov-badge">uzavřený</span>` : ""}</h2>
+                <h2>Přehled roku ${esc(year)}${yearLocked() ? ` <span class="ov-chip">uzavřený</span>` : ""}</h2>
                 <p class="muted">${intro}</p>
             </div>
-            ${o.rows.length ? cards : ""}
-            ${table}
-            ${chart}`;
+            ${kpis}
+            <div class="ov-grid">${rows.map(card).join("")}</div>
+            ${alertBox}`;
     }
 
     /** Změří plnou výšku karet a přehledu (a výšku horní lišty), aby šlo animovat a stránka neposkakovala. */
@@ -4122,13 +4073,7 @@
             case "open-settings": ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "open-admin": ui.view = "admin"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "open-overview": overview.cache.clear(); ui.view = "overview"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
-            case "ov-toggle": {
-                const code = el.getAttribute("data-code");
-                if (overview.open.has(code)) overview.open.delete(code); else overview.open.add(code);
-                renderOverview(); break;
-            }
             case "ov-open": ui.budget = el.getAttribute("data-code"); ui.view = "budget"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
-            case "ov-metric": overview.metric = el.getAttribute("data-metric"); renderOverview(); break;
             case "delete-role": deleteRole(id); break;
             case "admin-tab": ui.adminTab = id; saveUi(); drawAdmin(); break;
             case "user-menu": userMenu(id); break;

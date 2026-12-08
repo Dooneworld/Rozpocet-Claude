@@ -67,3 +67,32 @@ test("změna proti minulému roku a výběr roku pro srovnání", () => {
     assert.equal(M.previousYear(s, 2025), 2023);
     assert.equal(M.previousYear(s, 2023), null);
 });
+
+test("upozornění přehledu: přečerpání, alokace nad příjmy, nealokované příjmy, nové a zrušené rozpočty", () => {
+    const s = fixture();
+    // SVAZ 2026: příjmy 1200, alokováno 1100 → nealokováno 100; přečerpaná položka v kapitole, která celkově přečerpaná není
+    const svaz = M.getBudget(s, 2026, "SVAZ");
+    M.addItem(svaz, svaz.expense[1].id, { name: "B", allocated: 0, spent: 50 }); // Mzdy: 200/50 – položka přečerpaná
+    // REPRE: příjmy 500, alokováno 400 → přečerpaná kapitola Turnaje
+    const repre = M.getBudget(s, 2026, "REPRE");
+    M.addItem(repre, repre.expense[0].id, { name: "T2", allocated: 50, spent: 400 });
+    const o = M.yearOverview(M.getYear(s, 2026).budgets, M.getYear(s, 2025).budgets);
+    const a = M.overviewAlerts(o).map(x => [x.level, x.type, x.code, x.amount || x.count || null]);
+    assert.deepEqual(a, [
+        ["over", "overItems", "SVAZ", 1],
+        ["over", "overChapter", "REPRE", 50],
+        ["info", "unallocated", "SVAZ", 100],
+        ["info", "unallocated", "REPRE", 50],
+        ["info", "new", "REPRE", null],
+        ["info", "gone", "STARY", null]
+    ]);
+});
+
+test("upozornění přehledu: alokace nad příjmy a bez minulého roku žádné nové/zrušené", () => {
+    const s = fixture();
+    const repre = M.getBudget(s, 2026, "REPRE");
+    repre.expense[0].items[0].allocated = 700; // starší data mohou pravidlo porušovat (model to při zápisu nedovolí)
+    const o = M.yearOverview(M.getYear(s, 2026).budgets, null);
+    const a = M.overviewAlerts(o).map(x => [x.type, x.code, x.amount || null]);
+    assert.deepEqual(a, [["overPlan", "REPRE", 200], ["unallocated", "SVAZ", 100]]);
+});
