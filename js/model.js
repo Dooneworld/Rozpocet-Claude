@@ -112,8 +112,8 @@
         return {
             id: uid(),
             name: String(data.name || ""),
-            allocated: toNumber(data.allocated),
-            spent: toNumber(data.spent),
+            allocated: toAmount(data.allocated),
+            spent: toAmount(data.spent),
             note: String(data.note || ""),
             extra: cleanExtra(data.extra),
             sources: cleanSources(data.sources)
@@ -191,6 +191,12 @@
         return isFinite(n) ? n : NaN;
     }
 
+    /** Částka (Kč) zaokrouhlená na haléře, jak ji uloží i databáze (numeric(14, 2)); neplatná = NaN. */
+    function toAmount(value) {
+        const n = toNumber(value);
+        return isNaN(n) ? NaN : round2(n);
+    }
+
     /** Ověří, že vstup lze převést na číslo (prázdný vstup je 0). */
     function isValidNumber(value) {
         return !isNaN(toNumber(value));
@@ -261,9 +267,11 @@
         const c = currency || CURRENCIES[0];
         if (!CURRENCY_FORMATS[c]) {
             try {
-                CURRENCY_FORMATS[c] = new Intl.NumberFormat("cs-CZ", { style: "currency", currency: c, minimumFractionDigits: 0, maximumFractionDigits: 2 });
+                // vždy s desetinnými místy měny (Kč, € … 2 = haléře / centy; u JPY 0)
+                const d = new Intl.NumberFormat("cs-CZ", { style: "currency", currency: c }).resolvedOptions().maximumFractionDigits;
+                CURRENCY_FORMATS[c] = new Intl.NumberFormat("cs-CZ", { style: "currency", currency: c, minimumFractionDigits: d, maximumFractionDigits: d });
             } catch (e) {
-                const f = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
+                const f = new Intl.NumberFormat("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                 CURRENCY_FORMATS[c] = { format: x => f.format(x) + " " + c };
             }
         }
@@ -402,7 +410,8 @@
             allocated += t.allocated;
             spent += t.spent;
         });
-        return { allocated, spent, remaining: allocated - spent };
+        // součty na haléře (bez chyb plovoucí čárky typu 0,1 + 0,2)
+        return { allocated: round2(allocated), spent: round2(spent), remaining: round2(allocated - spent) };
     }
 
     function kindTotals(budget, kind) {
@@ -412,7 +421,8 @@
             allocated += t.allocated;
             spent += t.spent;
         });
-        return { allocated, spent, remaining: allocated - spent };
+        // součty na haléře (bez chyb plovoucí čárky typu 0,1 + 0,2)
+        return { allocated: round2(allocated), spent: round2(spent), remaining: round2(allocated - spent) };
     }
 
     /**
@@ -430,8 +440,8 @@
             received: inc.spent,
             allocated: exp.allocated,
             spent: exp.spent,
-            remaining: inc.allocated - exp.spent,
-            unassigned: inc.allocated - exp.allocated
+            remaining: round2(inc.allocated - exp.spent),
+            unassigned: round2(inc.allocated - exp.allocated)
         };
     }
 
@@ -445,8 +455,10 @@
         return kind === KIND.EXPENSE && (Number(spent) || 0) > (Number(allocated) || 0) + 1e-9;
     }
 
+    const AMOUNT_FORMAT = new Intl.NumberFormat("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    /** Částka v Kč vždy s haléři: "1 234,50 Kč". */
     function formatAmount(n) {
-        return new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 }).format(n) + " Kč";
+        return AMOUNT_FORMAT.format(Number(n) || 0) + " Kč";
     }
 
 
@@ -937,7 +949,7 @@
         });
         ["allocated", "spent"].forEach(k => {
             if (data[k] !== undefined) {
-                const n = toNumber(data[k]);
+                const n = toAmount(data[k]);
                 if (isNaN(n)) throw new Error("Neplatná částka.");
                 next[k] = n;
             }
@@ -1248,6 +1260,8 @@
     function flattenBudget(budget) {
         const rows = [];
         const names = csvColumnNames(budget);
+        // měna sloupce typu měna (pro formát v tisku a v Excelu), jinak ""
+        const colCur = c => c && columnKind(c) === "currency" ? columnCurrency(c) : "";
         walkChapters(budget, (ch, info) => {
             const t = chapterTotals(ch);
             const own = info.root.columns || [];
@@ -1255,12 +1269,13 @@
             rows.push({
                 type: "chapter", kind: info.kind, depth: info.depth, number: info.number, name: ch.name, root: info.root.id,
                 allocated: t.allocated, spent: t.spent, remaining: t.remaining, note: "",
-                extra: cols.map(c => c && isSumColumn(c) ? chapterColumnSum(ch, c.id) : "")
+                extra: cols.map(c => c && isSumColumn(c) ? chapterColumnSum(ch, c.id) : ""),
+                extraCur: cols.map(colCur)
             });
             ch.items.forEach((it, i) => {
                 rows.push({
                     type: "item", kind: info.kind, depth: info.depth + 1, number: itemNumber(info, ch, i), name: it.name, root: info.root.id,
-                    allocated: it.allocated, spent: it.spent, remaining: it.allocated - it.spent, note: it.note,
+                    allocated: it.allocated, spent: it.spent, remaining: round2(it.allocated - it.spent), note: it.note,
                     extra: cols.map(c => {
                         if (!c) return "";
                         const v = it.extra[c.id] || "";
@@ -1268,7 +1283,8 @@
                         if (isSumColumn(c)) return v !== "" && !isNaN(n) ? n : v;
                         const k = columnKind(c);
                         return k === "date" || k === "range" ? formatColumnValue(c, v) : v;
-                    })
+                    }),
+                    extraCur: cols.map(colCur)
                 });
             });
         });
@@ -1325,13 +1341,26 @@
 
     const XL = (() => {
         const NAVY = "1F4E79", LINE = "BFC9D6", GREY = "7F8C9A", TEXT = "263238";
-        const MONEY = '#,##0" Kč";[Red]-#,##0" Kč";"–"';
+        const MONEY = '#,##0.00" Kč";[Red]-#,##0.00" Kč";"–"';
         const PCT = '0%;-0%;"–"';
         const NUM = "#,##0.##";
         const thin = { style: "thin", color: LINE };
         const row = (bold, fill, sz) => ({ font: { b: bold, sz: sz || 10, color: TEXT }, fill, border: { bottom: thin } });
         return {
             NAVY, MONEY, PCT,
+            /** Formát sloupce typu měna: "#,##0.00 €" (desetinná místa podle měny, u Kč haléře). */
+            currencyFmt(cur) {
+                if (cur === "CZK") return MONEY;
+                let sym = cur, d = 2;
+                try {
+                    const f = new Intl.NumberFormat("cs-CZ", { style: "currency", currency: cur });
+                    d = f.resolvedOptions().maximumFractionDigits;
+                    sym = (f.formatToParts(1).find(p => p.type === "currency") || {}).value || cur;
+                } catch (e) { /* neznámá měna: kód */ }
+                const num = d ? "#,##0." + "0".repeat(d) : "#,##0";
+                const q = '"' + String(sym).replace(/"/g, "") + '"';
+                return `${num} ${q};[Red]-${num} ${q};"–"`;
+            },
             title: { font: { b: true, sz: 18, color: NAVY }, align: { v: "center" } },
             subtitle: { font: { i: true, sz: 10, color: GREY } },
             note: { font: { i: true, sz: 9, color: GREY } },
@@ -1438,7 +1467,9 @@
                 cells.push({ v: r.note || null, s: st("note") });
                 r.extra.forEach((v, i) => {
                     const col = XlsxCol(C.note + 1 + i);
-                    if (typeof v === "number") cells.push(ch && last > n ? { f: `SUBTOTAL(9,${col}${n + 1}:${col}${last})`, v, s: st("num") } : { v, s: st("num") });
+                    const cur = r.extraCur && r.extraCur[i];
+                    const ns = cur ? XL.cell(r.type, "num", r.depth, { numFmt: XL.currencyFmt(cur) }) : st("num");
+                    if (typeof v === "number") cells.push(ch && last > n ? { f: `SUBTOTAL(9,${col}${n + 1}:${col}${last})`, v, s: ns } : { v, s: ns });
                     else cells.push({ v: v === "" ? null : v, s: st("text") });
                 });
                 push(cells);
@@ -1881,7 +1912,7 @@
         AMOUNT_COLUMNS, RIGHT_KEYS, SPENDING_LEVELS, FULL_RIGHTS, NO_RIGHTS, canEditAnyField, canViewSpending,
         setYearLocked, isYearLocked, isBudgetLocked, readOnlyRights,
         cleanSources, sourcesSum, sourceList, sourceUsage,
-        uid, deepClone, toNumber, isValidNumber,
+        uid, deepClone, toNumber, toAmount, isValidNumber, XL,
         createState, createBudget, createChapter, createItem,
         getYear, getBudget, walkChapters, findChapter, findItem, itemNumber, isInSubtree, countSubtree,
         chapterTotals, kindTotals, budgetSummary, isOverspent, checkPlan, checkPlanMove, chapterColumnSum,

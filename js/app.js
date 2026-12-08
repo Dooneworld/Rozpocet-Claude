@@ -28,7 +28,9 @@
 
     const $ = id => document.getElementById(id);
     const fmt = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
-    const money = n => fmt.format(n) + " Kč";
+    // částky vždy s haléři (dvě desetinná místa)
+    const fmtMoney = new Intl.NumberFormat("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const money = n => fmtMoney.format(Number(n) || 0) + " Kč";
     const esc = s => String(s === null || s === undefined ? "" : s)
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -472,13 +474,6 @@
         return undefined;
     }
 
-    /** Velké částky v kartách souhrnu: od milionu „3,43 mil. Kč“, jinak celé Kč. */
-    function bigMoney(n) {
-        return Math.abs(n) >= 1e6
-            ? (n / 1e6).toLocaleString("cs-CZ", { maximumFractionDigits: 2 }) + " mil. Kč"
-            : money(n);
-    }
-
     /** Štítek změny proti minulému roku (▲ +13 %); bez loňské hodnoty „nový“. */
     function ovChip(cur, prev, prevYear) {
         if (prev === null || prev === undefined) return `<span class="ov-chip" title="V roce ${esc(prevYear)} nebyl">nový</span>`;
@@ -529,23 +524,23 @@
             <div class="ov-cards">
                 <div class="card stat">
                     <div class="stat-label">Příjmy</div>
-                    <div class="stat-value">${bigMoney(t.income.allocated)}</div>
+                    <div class="stat-value">${money(t.income.allocated)}</div>
                     <div class="stat-sub">${has ? `${ovChip(t.income.allocated, tp.income.allocated, prevYear)} proti ${esc(prevYear)}` : "&nbsp;"}</div>
                 </div>
                 <div class="card stat">
                     <div class="stat-label">Alokováno na výdaje</div>
-                    <div class="stat-value">${bigMoney(t.expense.allocated)}</div>
+                    <div class="stat-value">${money(t.expense.allocated)}</div>
                     <div class="stat-sub">${t.income.allocated > 0 ? pctOf(t.expense.allocated, t.income.allocated) + " příjmů" : ""}${has ? ` · ${ovChip(t.expense.allocated, tp.expense.allocated, prevYear)}` : ""}</div>
                 </div>
                 <div class="card stat">
                     <div class="stat-label">Vyčerpáno</div>
-                    <div class="stat-value">${bigMoney(t.expense.spent)}</div>
+                    <div class="stat-value">${money(t.expense.spent)}</div>
                     <div class="stat-sub">${pctOf(t.expense.spent, t.expense.allocated)} alokace</div>
                     ${ratioBar(t.expense.spent, t.expense.allocated)}
                 </div>
                 <div class="card stat">
                     <div class="stat-label">Zbývá vyčerpat</div>
-                    <div class="stat-value${t.expense.allocated - t.expense.spent < 0 ? " neg" : ""}">${bigMoney(t.expense.allocated - t.expense.spent)}</div>
+                    <div class="stat-value${t.expense.allocated - t.expense.spent < 0 ? " neg" : ""}">${money(t.expense.allocated - t.expense.spent)}</div>
                     <div class="stat-sub${free < 0 ? " neg" : ""}">${free < 0 ? `alokováno o ${money(-free)} víc než příjmy` : `k alokaci ještě ${money(free)}`}</div>
                 </div>
             </div>`;
@@ -2322,7 +2317,8 @@
         return item ? item.sources !== undefined : rights.spending === "edit";
     }
 
-    const amt = n => n ? String(n).replace(".", ",") : "";
+    /** Částka do pole formuláře: "1 234,50" (s haléři; mezery při ukládání toNumber ignoruje); nula = prázdné pole. */
+    const amt = n => n ? fmtMoney.format(Number(n)) : "";
     const round2 = n => Math.round(n * 100) / 100;
 
     /** Pole čerpáno: { pair: pole vedle naplánováno, block: blok pod ním }. */
@@ -3864,7 +3860,7 @@
                 const amt = k => `<td class="num">${hid.has(k) ? "" : amount(r[k])}</td>`;
                 return pre + `<tr class="${ch ? "p-chapter" : "p-item"}"><td>${esc(r.number)}</td><td style="padding-left:${6 + (r.depth - 1) * 14}px">${esc(r.name)}</td>`
                     + amt("allocated") + amt("spent") + amt("remaining") + `<td>${esc(r.note)}</td>`
-                    + r.extra.map(v => `<td${typeof v === "number" ? ` class="num"` : ""}>${esc(typeof v === "number" ? fmt.format(v) : v)}</td>`).join("") + `</tr>`;
+                    + r.extra.map((v, i) => `<td${typeof v === "number" ? ` class="num"` : ""}>${esc(typeof v === "number" ? (r.extraCur[i] ? M.formatCurrency(v, r.extraCur[i]) : fmtNum.format(v)) : v)}</td>`).join("") + `</tr>`;
             }).join("");
             return `<section class="p-budget"><h2>${esc(b.name)} <small>${esc(y.year)}</small></h2>
                 <p class="p-sum">Příjmy ${amount(s.income)} (přijato ${amount(s.received)}) · Naplánováno na výdaje ${amount(s.allocated)} · Čerpáno ${amount(s.spent)} · K rozdělení ${amount(s.unassigned)} · Zbývá dočerpat ${amount(s.remaining)}</p>
