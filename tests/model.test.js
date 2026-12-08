@@ -83,7 +83,7 @@ test("smazání kapitoly maže podstrom; poslední kořenovou nelze smazat", () 
     M.deleteChapter(b, c1.id);
     assert.equal(b.expense.length, 1);
     assert.throws(() => M.deleteChapter(b, c2.id), /poslední výdajovou/);
-    assert.throws(() => M.deleteChapter(b, i1.id), /poslední příjmovou/);
+    assert.throws(() => M.deleteChapter(b, i1.id), /poslední (kořenovou )?kapitolu zdrojů/);
 });
 
 test("posun a přesun položek", () => {
@@ -111,7 +111,7 @@ test("přesun kapitoly mění úroveň, do vlastního podstromu zakázán", () =
 
 test("nelze přesunout poslední kořenovou kapitolu druhu jinam", () => {
     const { b, i1, c1 } = fixture();
-    assert.throws(() => M.moveChapter(b, i1.id, { parentId: c1.id }), /poslední příjmovou/);
+    assert.throws(() => M.moveChapter(b, i1.id, { parentId: c1.id }), /poslední (kořenovou )?kapitolu zdrojů/);
 });
 
 test("nový rok zkopíruje strukturu s novými id a vynulovaným čerpáním", () => {
@@ -338,19 +338,19 @@ test("převod starých dat: Údaj 1/2 se stanou sloupci", () => {
 
 test("naplánované výdaje nesmí přesáhnout příjmy", () => {
     const { b, c1, c2, i1, a, d } = fixture(); // příjmy 2000, výdaje 1800
-    assert.throws(() => M.addItem(b, c1.id, { name: "X", allocated: 201 }), /vyšší než příjmy/);
+    assert.throws(() => M.addItem(b, c1.id, { name: "X", allocated: 201 }), /vyšší než zdroje/);
     M.addItem(b, c1.id, { name: "X", allocated: 200 }); // přesně na hraně
-    assert.throws(() => M.updateItem(b, a.id, { allocated: 1001 }), /vyšší než příjmy/);
+    assert.throws(() => M.updateItem(b, a.id, { allocated: 1001 }), /vyšší než zdroje/);
     assert.equal(a.allocated, 1000, "nic se nezměnilo");
-    assert.throws(() => M.updateItem(b, d.id, { allocated: 1999 }), /vyšší než příjmy/);
-    assert.throws(() => M.deleteItem(b, d.id), /vyšší než příjmy/);
-    assert.throws(() => M.deleteChapter(b, i1.id), /poslední příjmovou|vyšší než příjmy/);
+    assert.throws(() => M.updateItem(b, d.id, { allocated: 1999 }), /vyšší než zdroje/);
+    assert.throws(() => M.deleteItem(b, d.id), /vyšší než zdroje/);
+    assert.throws(() => M.deleteChapter(b, i1.id), /poslední (kořenovou )?kapitolu zdrojů|vyšší než zdroje/);
     const i2 = M.addChapter(b, "income", null, { name: "Dary" });
     const dar = M.addItem(b, i2.id, { name: "Dar", allocated: 100 });
     M.addItem(b, c2.id, { name: "Y", allocated: 100 }); // výdaje 2100 = příjmy 2100
-    assert.throws(() => M.deleteChapter(b, i2.id), /vyšší než příjmy/);
-    assert.throws(() => M.moveItem(b, dar.id, c2.id), /vyšší než příjmy/); // z příjmů do výdajů
-    assert.throws(() => M.moveChapter(b, i2.id, { parentId: c1.id }), /vyšší než příjmy/);
+    assert.throws(() => M.deleteChapter(b, i2.id), /vyšší než zdroje/);
+    assert.throws(() => M.moveItem(b, dar.id, c2.id), /vyšší než zdroje/); // z příjmů do výdajů
+    assert.throws(() => M.moveChapter(b, i2.id, { parentId: c1.id }), /vyšší než zdroje/);
     M.updateItem(b, d.id, { allocated: 3000 }); // navýšení příjmů jde vždy
     M.moveItem(b, dar.id, c2.id);
     M.deleteItem(b, a.id); // snížení výdajů jde vždy
@@ -361,7 +361,7 @@ test("rozpočet, který pravidlo porušuje, jde postupně opravit", () => {
     a.allocated = 5000; // např. starší data: výdaje 5800 > příjmy 2000
     M.updateItem(b, a.id, { allocated: 4000 }); // zlepšení projde, i když stále přes
     M.updateItem(b, d.id, { allocated: 2500 });
-    assert.throws(() => M.updateItem(b, bb.id, { allocated: 301 }), /vyšší než příjmy/);
+    assert.throws(() => M.updateItem(b, bb.id, { allocated: 301 }), /vyšší než zdroje/);
     M.updateItem(b, a.id, { name: "Mzdy 2" }); // úprava bez změny částky
 });
 
