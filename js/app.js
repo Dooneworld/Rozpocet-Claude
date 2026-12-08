@@ -332,6 +332,7 @@
                     : `<p>Zatím tu nejsou žádné rozpočty.</p><p class="muted">Administrátor musí nejdřív založit rok a přidělit vám přístup.</p>`;
             }
         } else {
+            $("main").classList.toggle("has-final", hasFinalColumn(b));
             layoutColumns(b);
             renderSummary(b);
             renderTree(b, "expense", $("expenseTree"));
@@ -676,6 +677,7 @@
      * (z 240 na 140 px), potom sloupce dál až na 40 px. Teprve když nestačí ani to (telefon na šířku),
      * zůstane vodorovné posouvání.
      */
+    const FINAL_W = 32; // zaškrtávátko „konečná“ v posledním sloupci (musí odpovídat --act v css/app.css)
     const NAME_W = 240, NAME_W_MIN = 140, X_SCALE_MID = 0.5, GAP = 24; // vodorovná mezera mezi sloupci tabulky (musí odpovídat column-gap v css/app.css)
     let colLayout = { area: 0, tracks: new Map() };
     let layoutSpecs = [];
@@ -706,7 +708,7 @@
         const tracks = 7 + (hasCols ? 1 : 0); // číslo, název, [sloupce], oddělovač, 3 částky, akce
         // vše kromě Názvu a vlastních sloupců: stopy, mezery, odsazení řádku, okraj karty, rezerva na odsazení podkapitol
         const fixed = cssNum(main, "--numw", 64) + cssNum(main, "--sep", 28) + 3 * cssNum(main, "--amt", 130)
-            + cssNum(rootEl, "--tap", 44) + GAP * (tracks - 1) + 24 + 2 + 16;
+            + cssNum(rootEl, "--tap", 44) + (main.classList.contains("has-final") ? FINAL_W : 0) + GAP * (tracks - 1) + 24 + 2 + 16;
         const full = fixed + NAME_W + columnArea(1);
         rootEl.style.setProperty("--frame-w", Math.max(1200, Math.ceil(full + 2 * pad)) + "px");
         let scale = 1, nameMin = NAME_W;
@@ -785,11 +787,17 @@
     }
 
     /** Oddělovač a tři buňky částek v pořadí rozpočtu; když je čerpáno 100 % (zbývá 0), jsou zelené. */
-    function amountCells(root, kind, allocated, spent, hidden) {
+    function amountCells(root, kind, allocated, spent, hidden, settle) {
         const rem = allocated - spent;
         const done = allocated > 0 && Math.abs(spent - allocated) < 1e-9 ? " done" : "";
+        // settle = { id, diff }: alokace se dá vyrovnat s vyčerpáním → částka je tlačítko
+        const alloc = settle
+            ? `<button type="button" class="settle-btn" data-action="settle-item" data-id="${esc(settle.id)}" title="${esc(settle.diff > 0
+                ? "Vyrovnat: nevyčerpaných " + money(settle.diff) + " převést do jiné položky kapitoly"
+                : "Vyrovnat: navýšit alokaci o " + money(-settle.diff) + " z jiné položky kapitoly")}">${money(allocated)}</button>`
+            : money(allocated);
         const cell = {
-            allocated: `<span class="c-amt num${done}" data-label="${AMOUNT_LABEL[kind].allocated}">${money(allocated)}</span>`,
+            allocated: `<span class="c-amt num${done}${settle ? " c-settle" : ""}" data-label="${AMOUNT_LABEL[kind].allocated}">${alloc}</span>`,
             spent: `<span class="c-amt num${done}" data-label="${AMOUNT_LABEL[kind].spent}">${money(spent)}${hidden && hidden.has("allocated") ? "" : ratioBar(spent, allocated, true)}</span>`,
             remaining: `<span class="c-amt num${done}${rem < 0 && !done ? " neg" : ""}" data-label="Zbývá">${money(rem)}</span>`
         };
@@ -852,13 +860,33 @@
         </article>`;
     }
 
+    /** Zobrazí se v řádcích položek sloupec „konečná“ (někdo smí uzamykat, nebo je některá položka uzamčená)? */
+    function hasFinalColumn(b) {
+        let any = false;
+        M.walkChapters(b, ch => { if (!any && ch.items.some(M.isFinal)) any = true; });
+        return any || (canEdit() && ["expense", "income"].some(k => b[k].some(r => store.chapterRights(b, r.id).finalize)));
+    }
+
+    /** Poslední buňka řádku položky: zaškrtávátko „konečná“ (nebo zámek pro ostatní) a menu ⋯. */
+    function itemActions(it, number, rights, menu) {
+        const final = M.isFinal(it);
+        const fin = canEdit() && rights.finalize
+            ? `<label class="final-check" title="${final ? "Konečná položka – jen pro čtení. Odškrtnutím ji znovu povolíte upravovat." : "Označit jako konečnou – položka bude jen pro čtení"}"><input type="checkbox" data-final-item="${esc(it.id)}"${final ? " checked" : ""} aria-label="Položka ${esc(number)} je konečná"></label>`
+            : final ? `<span class="final-lock" title="Konečná položka – jen pro čtení">${lineIcon("lock")}</span>` : "";
+        const more = menu ? `<button type="button" class="icon-btn more" data-action="item-menu" data-id="${esc(it.id)}" aria-label="Akce položky ${esc(number)}">⋯</button>` : "";
+        return fin || more ? `<span class="c-act">${fin}${more}</span>` : `<span></span>`;
+    }
+
     function renderItem(b, it, number, info, rights, cols, hid) {
         const name = esc(it.name) || '<em class="muted">(bez názvu)</em>';
+        const final = M.isFinal(it);
         const edit = M.canEditAnyField(rights);
-        const open = edit; // okno položky jen pro toho, kdo v ní smí něco měnit (ne v uzavřeném roce)
-        const move = canEdit() && rights.structure;
+        const open = edit && !final; // okno položky jen pro toho, kdo v ní smí něco měnit (ne v uzavřeném roce, ne konečná)
+        const move = canEdit() && rights.structure && !final;
+        const menu = edit && (!final || rights.structure); // u konečné jen posun v kapitole a vložení pod
+        const diff = canEdit() && rights.allocated && !hid.has("allocated") ? M.settleDiff(info.kind, it) : 0;
         return `
-            <div class="row item-row${M.isOverspent(info.kind, it.allocated, it.spent) ? " is-over" : ""}${move ? " can-move" : ""}" data-item="${esc(it.id)}">
+            <div class="row item-row${M.isOverspent(info.kind, it.allocated, it.spent) ? " is-over" : ""}${final ? " is-final" : ""}${move ? " can-move" : ""}" data-item="${esc(it.id)}">
                 ${move ? `<span class="grip" data-grip="${esc(it.id)}" title="Přetažením přesunete položku (i do jiné kapitoly)" aria-hidden="true"></span>` : ""}
                 <span class="c-num">${esc(number)}</span>
                 <span class="c-name">
@@ -866,8 +894,8 @@
                     ${it.note && !hid.has("note") ? `<span class="note" title="${esc(it.note)}">${esc(it.note)}</span>` : ""}
                 </span>
                 ${extraCells(cols, it, null)}
-                ${amountCells(info.root, info.kind, it.allocated, it.spent, hid)}
-                ${edit ? `<button type="button" class="icon-btn more" data-action="item-menu" data-id="${esc(it.id)}" aria-label="Akce položky ${esc(number)}">⋯</button>` : `<span></span>`}
+                ${amountCells(info.root, info.kind, it.allocated, it.spent, hid, diff ? { id: it.id, diff } : null)}
+                ${itemActions(it, number, rights, menu)}
             </div>`;
     }
 
@@ -1035,12 +1063,13 @@
         ["extra", "Hodnoty sloupců", "Měnit hodnoty volitelných sloupců"],
         ["note", "Poznámka", "Měnit poznámku"],
         ["structure", "Položky a podkapitoly", "Přidávat, mazat, přejmenovávat a přesouvat položky a podkapitoly"],
-        ["columns", "Spravovat sloupce", "Přidávat, mazat, upravovat a přehazovat volitelné sloupce kapitoly"]
+        ["columns", "Spravovat sloupce", "Přidávat, mazat, upravovat a přehazovat volitelné sloupce kapitoly"],
+        ["finalize", "Uzamykat položky", "Označit položku jako konečnou (zaškrtávátko na konci řádku) – pak je jen pro čtení"]
     ];
-    const RIGHT_DEFAULTS = { allocated: true, extra: true, note: true, structure: true, columns: false };
+    const RIGHT_DEFAULTS = { allocated: true, extra: true, note: true, structure: true, columns: false, finalize: false };
     /** Výchozí podrobná práva (bez nastavení): správce rozpočtu smí vše, úpravy vše kromě sloupců a čerpání po zdrojích. */
     function rightDefaults(access) {
-        return access === "manage" ? { allocated: true, extra: true, note: true, structure: true, columns: true, spending: "edit" }
+        return access === "manage" ? { allocated: true, extra: true, note: true, structure: true, columns: true, finalize: true, spending: "edit" }
             : Object.assign({ spending: "none" }, RIGHT_DEFAULTS);
     }
     /** Nejvyšší právo vybrané role k rozpočtu (vlastní kód nebo „všechny“). */
@@ -1370,7 +1399,8 @@
             <div class="card admin-card">
                 <h3>Podrobná práva v kapitolách</h3>
                 <p class="muted small">Co smí role s právem <b>úpravy</b> nebo <b>správce rozpočtu</b> v jednotlivých hlavních kapitolách (platí i pro jejich podkapitoly) a které sloupce nevidí.
-                Bez nastavení platí výchozí stav: úpravy smí vše kromě správy sloupců a čerpání po zdrojích, správce rozpočtu smí vše; nic není skryté. Příjmy mění jen správce rozpočtu a administrátor.
+                Bez nastavení platí výchozí stav: úpravy smí vše kromě správy sloupců, čerpání po zdrojích a uzamykání položek, správce rozpočtu smí vše; nic není skryté.
+                <b>Uzamykat položky</b> = na konci řádku položky je zaškrtávátko „konečná“; konečná položka je pro všechny jen pro čtení, jen alokaci lze vyrovnat s vyčerpáním (tlačítko na částce, smí ten, kdo mění alokaci). Příjmy mění jen správce rozpočtu a administrátor.
                 <b>Čerpání po zdrojích</b>: <i>nevidí</i> = role vidí jen součet ve sloupci Čerpáno, <i>vidí</i> = v okně položky vidí čerpání z jednotlivých zdrojů (příjmových položek), <i>mění</i> = může ho i zadávat (jen s právem úpravy, u práva čtení platí jako <i>vidí</i>).
                 Nastavení patří rozpočtu roku ${esc(ui.year)}; při založení dalšího roku kopií se přenese. Skryté sloupce se jen nezobrazují.
                 <b>Správa roků</b> = role smí ve výběru roku rok přejmenovat, smazat, uzavřít a odemknout (uzavřený rok je pro všechny jen ke čtení); platí pro celou roli bez ohledu na vybraný rozpočet.</p>
@@ -1386,7 +1416,7 @@
                     <tbody>
                     ${roots.map(({ ch, kind }, i) => {
                         const row = rowOf(ch);
-                        const val = k => row ? row["can_" + k] : defs[k];
+                        const val = k => row && typeof row["can_" + k] === "boolean" ? row["can_" + k] : defs[k];
                         const hidden = new Set(row ? row.hidden : []);
                         const cid = esc(ch.id);
                         const label = (kind === "income" ? "Příjmy " : "") + (i - (kind === "income" ? b.expense.length : 0) + 1) + " " + (ch.name || "(bez názvu)");
@@ -1411,7 +1441,7 @@
     /** Uloží řádek podrobných práv podle zaškrtnutí. */
     function saveChapterRights(chapterId) {
         const boxes = [...$("adminView").querySelectorAll("input[data-cr-chapter]")].filter(x => x.getAttribute("data-cr-chapter") === chapterId);
-        const rights = { allocated: false, extra: false, note: false, structure: false, columns: false, hidden: [] };
+        const rights = { allocated: false, extra: false, note: false, structure: false, columns: false, finalize: false, hidden: [] };
         const row = adminData.chapterRights.find(x => x.role_id === rightsSel.role && x.chapter_id === chapterId);
         const b = currentYear() && currentYear().budgets.find(x => x.code === rightsSel.budget);
         const defs = rightDefaults(b ? roleAccessTo(rightsSel.role, b.code) : "");
@@ -1423,7 +1453,7 @@
         });
         // příjmy nemají zaškrtávátka: ponechat uložené hodnoty (stejně se neuplatní)
         if (!boxes.some(x => x.hasAttribute("data-cr-key"))) {
-            Object.keys(RIGHT_DEFAULTS).forEach(k => { rights[k] = row ? row["can_" + k] : defs[k]; });
+            Object.keys(RIGHT_DEFAULTS).forEach(k => { rights[k] = row && typeof row["can_" + k] === "boolean" ? row["can_" + k] : defs[k]; });
         }
         adminChange("Podrobná práva uložena", () => store.setChapterRights(rightsSel.role, chapterId, rights));
     }
@@ -2553,6 +2583,7 @@
         const cols = f.chapterInfo.root.columns || [];
         const rights = store.chapterRights(b, f.chapterInfo.root.id);
         if (!M.canEditAnyField(rights)) return; // bez práva úprav (i v uzavřeném roce) se okno neotevírá
+        if (M.isFinal(f.item)) { toast("Položka je konečná – je jen pro čtení."); return; }
         openDialog({
             title: "Položka " + M.itemNumber(f.chapterInfo, f.chapter, f.index),
             body: itemForm(f.item, cols, kind, rights),
@@ -2591,7 +2622,8 @@
         users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.9.8 3.1 2.5 3.5 5.2"/>',
         shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/>',
         tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
-        sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>'
+        sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+        lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
     };
     const lineIcon = (name, cls) => `<svg class="${cls || "line-icon"}" viewBox="0 0 24 24" aria-hidden="true">${LINE_ICONS[name]}</svg>`;
     // stav panelu; Novinky jsou připravené i pro pozdější upozornění (jiný zdroj záznamů, stejný seznam)
@@ -2625,6 +2657,7 @@
         if (f === "allocated") return e.kind === "income" ? "Přiděleno" : "Alokováno";
         if (f === "spent") return e.kind === "income" ? "Čerpáno" : "Vyčerpáno";
         if (f === "note") return "Poznámka";
+        if (f === "final") return "Konečná";
         if (f.startsWith("extra:")) {
             const fc = b ? M.findColumn(b, f.slice(6)) : null;
             return "Sloupec „" + ((fc && fc.column.name) || e.detail || "smazaný sloupec") + "“";
@@ -2665,6 +2698,7 @@
         if (e.action === "delete") return esc("Smazána " + what + " ") + subject;
         if (e.action === "move") return esc("Přesunuta " + what + " ") + subject + esc(" z " + place(e.old_value) + " do " + place(e.new_value));
         if (!isItem) return esc("Přejmenována kapitola ") + subject + ": " + changeOf();
+        if (e.field === "final") return esc(e.new_value === true ? "Uzamčena položka " : "Odemčena položka ") + subject + (e.new_value === true ? esc(" (konečná, jen pro čtení)") : "");
         return esc("Upravena položka ") + subject + " · " + esc(historyFieldLabel(e, b)) + ": " + changeOf();
     }
 
@@ -2810,14 +2844,16 @@
         const num = M.itemNumber(f.chapterInfo, f.chapter, f.index);
         const version = f.item.version;
         const rights = store.chapterRights(b, f.chapterInfo.root.id);
-        const choice = await actionSheet(num + " " + (f.item.name || "Položka"), [{ label: "Upravit", value: "edit" }].concat(rights.structure ? [
+        const final = M.isFinal(f.item); // konečná položka: jen posun v kapitole a vložení nové pod ni
+        const choice = await actionSheet(num + " " + (f.item.name || "Položka"), (final ? [] : [{ label: "Upravit", value: "edit" }]).concat(rights.structure ? [
             { label: "Posunout nahoru", value: "up", disabled: f.index === 0 },
-            { label: "Posunout dolů", value: "down", disabled: f.index === f.chapter.items.length - 1 },
+            { label: "Posunout dolů", value: "down", disabled: f.index === f.chapter.items.length - 1 }
+        ].concat(final ? [{ label: "Vložit novou položku pod", value: "insert" }] : [
             { label: "Přesunout do jiné kapitoly…", value: "move" },
             { label: "Vložit novou položku pod", value: "insert" },
             { sep: true },
             { label: "Smazat položku", value: "delete", danger: true }
-        ] : []));
+        ]) : []));
         if (choice === "edit") editItemDialog(itemId);
         else if (choice === "up") runSafe("Položka posunuta nahoru", () => store.shiftItem(currentBudget(), itemId, -1));
         else if (choice === "down") runSafe("Položka posunuta dolů", () => store.shiftItem(currentBudget(), itemId, 1));
@@ -2839,6 +2875,60 @@
                 }
             }
         }
+    }
+
+    /** Zaškrtávátko „konečná“ na konci řádku: uzamkne položku (jen pro čtení) nebo ji odemkne. */
+    async function toggleItemFinal(input) {
+        const b = currentBudget();
+        const f = b && M.findItem(b, input.getAttribute("data-final-item"));
+        if (!f) return;
+        const final = input.checked;
+        await runSafe(final ? "Položka označena jako konečná (jen pro čtení)" : "Položka znovu upravitelná",
+            () => store.setItemFinal(currentBudget(), f.item.id, final, f.item.version));
+        render();
+    }
+
+    /**
+     * Vyrovnání alokace konečné nebo přečerpané položky: přebytek (alokováno > vyčerpáno) převést do jiné
+     * položky stejné kapitoly, nebo chybějící částku (vyčerpáno > alokováno) vzít z jiné položky.
+     * Alokace položky se tím srovná s vyčerpáním. Jde i u konečné položky (jediná povolená změna).
+     */
+    async function settleDialog(itemId) {
+        const b = currentBudget();
+        const f = b && M.findItem(b, itemId);
+        if (!f) return;
+        const kind = f.chapterInfo.kind;
+        const diff = M.settleDiff(kind, f.item);
+        if (!diff) { render(); return; }
+        const L = AMOUNT_LABEL[kind];
+        const num = M.itemNumber(f.chapterInfo, f.chapter, f.index);
+        const label = (n, name) => n + " " + (name || "(bez názvu)");
+        const targets = M.settleTargets(b, itemId);
+        const usable = targets.filter(t => t.ok);
+        const head = `<p>Položka <b>${esc(label(num, f.item.name))}</b>: ${esc(L.allocated.toLowerCase())} ${esc(money(f.item.allocated))}, ${esc(L.spent.toLowerCase())} ${esc(money(f.item.spent))}.</p>`;
+        const plus = diff > 0;
+        const intro = plus
+            ? `<p>Nevyčerpaných <b>${esc(money(diff))}</b> převést do jiné položky kapitoly. Alokace této položky se sníží na ${esc(money(f.item.spent))}.</p>`
+            : `<p>Položka je přečerpaná o <b>${esc(money(-diff))}</b>. Alokaci navýšit na ${esc(money(f.item.spent))} – o tuto částku se sníží alokace vybrané položky téže kapitoly (jen z její nevyčerpané části).</p>`;
+        const opts = targets.map(t => `<option value="${esc(t.item.id)}"${t.ok ? "" : " disabled"}>${esc(label(t.number, t.item.name))} (${plus
+            ? esc(money(t.item.allocated) + " → " + money(t.item.allocated + diff))
+            : esc("volné " + money(Math.max(0, t.free)) + (t.ok ? "" : ", nestačí"))})</option>`).join("");
+        const none = !usable.length
+            ? `<p class="form-error">${targets.length
+                ? "Žádná jiná položka této kapitoly nemá dost nevyčerpané alokace. Nejdřív ji navyšte nebo uvolněte jinde."
+                : "V kapitole není jiná upravitelná položka, se kterou by šlo alokaci vyrovnat. Přidejte položku, nebo zrušte označení konečné u jiné."}</p>`
+            : "";
+        await openDialog({
+            title: "Vyrovnat alokaci",
+            body: head + intro + (usable.length ? `<label class="field"><span>${plus ? "Převést do položky" : "Vzít z položky"}</span><select name="target">${opts}</select></label>` : none),
+            actions: usable.length
+                ? [{ label: "Zrušit", value: "cancel" }, { label: plus ? "Převést a vyrovnat" : "Navýšit a vyrovnat", value: "ok", cls: "btn-primary" }]
+                : [{ label: "Zavřít", value: "cancel" }],
+            onSubmit: async (_, form) => {
+                const v = formValues(form);
+                await run("Alokace vyrovnána", () => store.settleItem(currentBudget(), itemId, v.target));
+            }
+        });
     }
 
     async function moveItemDialog(itemId) {
@@ -4088,6 +4178,7 @@
             case "budget-history": openBell("budget", null); break;
             case "open-bell": if (bell.open) closeBell(); else openBell(null); break;
             case "item-menu": itemMenu(id); break;
+            case "settle-item": settleDialog(id); break;
             case "chapter-menu": chapterMenu(id); break;
             case "column-add": if (canManageColumns(id)) columnFormDialog(null, id); break;
             case "column-menu": columnMenu(id); break;
@@ -4166,6 +4257,9 @@
             } else if (e.target.name && e.target.name.indexOf("p_") === 0) onPersonalChange(e.target);
         });
         $("adminView").addEventListener("change", onAdminChange);
+        $("main").addEventListener("change", e => {
+            if (e.target.hasAttribute && e.target.hasAttribute("data-final-item")) toggleItemFinal(e.target);
+        });
         $("adminView").addEventListener("submit", onAdminSubmit);
         $("adminView").addEventListener("input", e => {
             if (e.target.id === "as_warn" && $("as_warn_show")) $("as_warn_show").textContent = e.target.value;

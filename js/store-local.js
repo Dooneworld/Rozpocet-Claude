@@ -192,6 +192,12 @@
         async moveItem(b, id, targetChapterId, position) {
             this._mutate("Položka přesunuta", () => M.moveItem(b, id, targetChapterId, position));
         },
+        async setItemFinal(b, id, final) {
+            this._mutate(final ? "Položka uzamčena" : "Položka odemčena", () => M.setItemFinal(b, id, final));
+        },
+        async settleItem(b, id, otherId) {
+            this._mutate("Alokace vyrovnána", () => M.settleItem(b, id, otherId));
+        },
 
         // ---------------------------------------------------------------- vlastní sloupce
         async addColumn(b, chapterId, data, index) {

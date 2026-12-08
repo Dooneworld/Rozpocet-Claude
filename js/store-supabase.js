@@ -22,7 +22,8 @@
     const toItem = r => ({
         id: r.id, name: r.name, allocated: Number(r.allocated) || 0, spent: Number(r.spent) || 0,
         note: r.note || "", extra: Object.assign({}, r.extra || {}),
-        version: r.version, updatedAt: r.updated_at, updatedBy: r.updated_by
+        version: r.version, updatedAt: r.updated_at, updatedBy: r.updated_by,
+        final: !!r.final_at // konečná položka = jen pro čtení (migrace 032)
     });
 
     const toChapter = r => ({
@@ -232,7 +233,7 @@
             if (!r) return budget && this._manages(budget) ? M.FULL_RIGHTS : M.NO_RIGHTS;
             return {
                 allocated: !!r.allocated, spent: !!r.spent, extra: !!r.extra, note: !!r.note,
-                structure: !!r.structure, columns: !!r.columns,
+                structure: !!r.structure, columns: !!r.columns, finalize: r.finalize === true,
                 spending: M.SPENDING_LEVELS.indexOf(r.spending) >= 0 ? r.spending : "none",
                 hidden: new Set(r.hidden || [])
             };
@@ -627,6 +628,18 @@
             }
         },
         /** data.sources (čerpání po zdrojích) = nahradit rozpad; bez něj se rozpad nemění. */
+        /** Uzamčení (konečná položka, jen pro čtení) nebo odemčení. */
+        async setItemFinal(b, id, final, version) {
+            await this._withConflict("item", id, () => this._rpc("set_item_final", { p_item: id, p_version: version, p_final: !!final }));
+        },
+        /** Vyrovná alokaci položky na vyčerpáno, rozdíl převede na položku otherId stejné kapitoly. */
+        async settleItem(b, id, otherId) {
+            this._dry(b, c => M.settleItem(c, id, otherId));
+            const f = M.findItem(b, id), o = M.findItem(b, otherId);
+            await this._rpc("settle_item", {
+                p_item: id, p_version: f ? f.item.version : null, p_other: otherId, p_other_version: o ? o.item.version : null
+            });
+        },
         async updateItem(b, id, data, version) {
             const allocated = M.toAmount(data.allocated), spent = M.toAmount(data.spent);
             if (isNaN(allocated) || isNaN(spent)) throw new Error("Neplatná částka.");
@@ -840,7 +853,8 @@
                 p_role: roleId, p_chapter: chapterId, p_allocated: !!rights.allocated, p_extra: !!rights.extra,
                 p_note: !!rights.note, p_structure: !!rights.structure, p_columns: !!rights.columns,
                 p_hidden: [...(rights.hidden || [])],
-                p_spending: M.SPENDING_LEVELS.indexOf(rights.spending) >= 0 ? rights.spending : "none"
+                p_spending: M.SPENDING_LEVELS.indexOf(rights.spending) >= 0 ? rights.spending : "none",
+                p_finalize: typeof rights.finalize === "boolean" ? rights.finalize : null
             }));
         },
         async setDisplayName(userId, name) {
