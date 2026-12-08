@@ -861,6 +861,16 @@ dialog { max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-are
 @keyframes bell-in { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
 .bell-head { display: flex; align-items: center; gap: 6px; padding: calc(10px + env(safe-area-inset-top)) 12px 10px 16px; border-bottom: 1px solid var(--border); }
 .bell-head h3 { margin: 0; font-size: 18px; flex: 1; }
+.bell-filters { display: flex; flex-wrap: wrap; gap: 2px 14px; padding: 6px 16px; border-bottom: 1px solid var(--border); }
+.bell-filters[hidden] { display: none; }
+.bell-filters .check { min-height: 32px; font-size: 14px; gap: 6px; white-space: nowrap; }
+.bell-filters .check input { width: 18px; height: 18px; margin: 0; }
+.bell-filters .hf-short { display: none; }
+@media (max-width: 480px) {
+    .bell-filters { gap: 2px 12px; }
+    .bell-filters .hf-long { display: none; }
+    .bell-filters .hf-short { display: inline; }
+}
 .bell-list { flex: 1; overflow: auto; padding: 8px 16px; -webkit-overflow-scrolling: touch; }
 .bell-tabs { display: flex; border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); background: var(--surface-2); }
 .bell-tab {
