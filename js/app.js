@@ -882,8 +882,8 @@
         const final = M.isFinal(it);
         const edit = M.canEditAnyField(rights);
         const open = edit && !final; // okno položky jen pro toho, kdo v ní smí něco měnit (ne v uzavřeném roce, ne konečná)
-        const move = canEdit() && rights.structure && !final;
-        const menu = edit && (!final || rights.structure); // u konečné jen posun v kapitole a vložení pod
+        const move = canEdit() && rights.structure; // i konečnou položku lze přesouvat
+        const menu = edit && (!final || rights.structure); // u konečné jen přesuny a vložení pod
         const diff = canEdit() && rights.allocated && !hid.has("allocated") ? M.settleDiff(info.kind, it) : 0;
         return `
             <div class="row item-row${M.isOverspent(info.kind, it.allocated, it.spent) ? " is-over" : ""}${final ? " is-final" : ""}${move ? " can-move" : ""}" data-item="${esc(it.id)}">
@@ -2844,11 +2844,11 @@
         const num = M.itemNumber(f.chapterInfo, f.chapter, f.index);
         const version = f.item.version;
         const rights = store.chapterRights(b, f.chapterInfo.root.id);
-        const final = M.isFinal(f.item); // konečná položka: jen posun v kapitole a vložení nové pod ni
+        const final = M.isFinal(f.item); // konečná položka: jen přesuny a vložení nové pod ni (ne úpravy a smazání)
         const choice = await actionSheet(num + " " + (f.item.name || "Položka"), (final ? [] : [{ label: "Upravit", value: "edit" }]).concat(rights.structure ? [
             { label: "Posunout nahoru", value: "up", disabled: f.index === 0 },
             { label: "Posunout dolů", value: "down", disabled: f.index === f.chapter.items.length - 1 }
-        ].concat(final ? [{ label: "Vložit novou položku pod", value: "insert" }] : [
+        ].concat(final ? [{ label: "Přesunout do jiné kapitoly…", value: "move" }, { label: "Vložit novou položku pod", value: "insert" }] : [
             { label: "Přesunout do jiné kapitoly…", value: "move" },
             { label: "Vložit novou položku pod", value: "insert" },
             { sep: true },

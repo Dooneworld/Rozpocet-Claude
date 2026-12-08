@@ -1465,7 +1465,12 @@ begin
     perform expect_error(format('select update_item(%L, %s, %L, 200, 150, %L, %L)', c, (select version from items where id = c), 'C2', '', '{}'), 'RB400');
     perform expect_error(format('select update_item(%L, %s, %L, 150, 150, %L, %L)', c, (select version from items where id = c), 'C', '', '{}'), 'RB400');
     perform expect_error(format('select delete_item(%L, %s)', c, (select version from items where id = c)), 'RB400');
-    perform expect_error(format('select move_item(%L, null, %L, null)', c, (select chapter_id from items where id = x)), 'RB400');
+    -- konečnou položku lze přesouvat (034), obsah zůstává
+    perform move_item(c, null, (select chapter_id from items where id = x), null);
+    perform move_item(c, null, (select chapter_id from items where id = a), 2);
+    assert (select chapter_id from items where id = c) = (select chapter_id from items where id = a) and (select final_at is not null from items where id = c), 'přesun konečné';
+    -- přečerpané položce nelze alokaci snížit (034)
+    perform expect_error(format('select update_item(%L, %s, %L, 90, 120, %L, %L)', a, (select version from items where id = a), 'A', '', '{}'), 'RB400');
     perform expect_error(format('update items set note = %L where id = %L', 'x', c), 'RB400');
     -- přečerpaná A: navýšit alokaci z B
     perform settle_item(a, null, bb, null);

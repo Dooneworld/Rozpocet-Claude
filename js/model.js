@@ -1020,6 +1020,9 @@
             if (data.spent === undefined) next.spent = round2(f.item.spent - sourcesSum(f.item) + sourcesSum(next));
             if (sourcesSum(next) > next.spent + 1e-9) throw new Error("Čerpáno nesmí být menší než součet čerpání ze zdrojů.");
         }
+        if (next.allocated < f.item.allocated - 1e-9 && isOverspent(f.chapterInfo.kind, f.item.allocated, f.item.spent)) {
+            throw new Error("Položka je přečerpaná – její alokaci lze jen zvýšit, ne snížit.");
+        }
         checkSourceLimits(budget, f.item, f.chapterInfo.kind, data.sources !== undefined ? next : { allocated: next.allocated });
         checkPlanMove(budget, null, f.chapterInfo.kind, next.allocated - f.item.allocated);
         Object.assign(f.item, next);
@@ -1087,7 +1090,6 @@
         if (!f) throw new Error("Položka neexistuje.");
         const t = findChapter(budget, targetChapterId);
         if (!t) throw new Error("Cílová kapitola neexistuje.");
-        if (t.chapter !== f.chapter) checkNotFinal(f.item);
         if (t.kind !== f.chapterInfo.kind) {
             if (f.chapterInfo.kind === KIND.INCOME) checkSourcesUnused(budget, [f.item], "položku přesunout do výdajů");
             else checkNoOwnSources([f.item], "ji přesunout do zdrojů");
