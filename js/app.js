@@ -268,7 +268,7 @@
 
     async function selectYear(year) {
         ui.year = Number(year);
-        ui.view = "budget";
+        if (ui.view !== "overview") ui.view = "budget";
         setBusy(true);
         try {
             await store.loadYear(ui.year);
@@ -293,19 +293,22 @@
         if (ui.view === "admin" && !(store.mode === "remote" && store.isAdmin())) ui.view = "budget";
         const inAdmin = ui.view === "admin";
         const inSettings = ui.view === "settings";
+        if (ui.view === "overview" && !currentYear()) ui.view = "budget";
+        const inOverview = ui.view === "overview";
         $("settingsView").hidden = !inSettings;
         $("adminView").hidden = !inAdmin;
-        document.body.classList.toggle("read-only", !inSettings && !inAdmin && !canEdit());
+        $("overviewView").hidden = !inOverview;
+        document.body.classList.toggle("read-only", !inSettings && !inAdmin && !inOverview && !canEdit());
         document.body.classList.toggle("no-root-edit", !canManageBudget());
         $("undoBtn").hidden = store.mode !== "local";
         $("undoBtn").disabled = !store.canUndo;
         $("undoBtn").title = store.canUndo ? "Zpět: " + store.undoLabel : "Zpět";
         renderFooter();
-        if (inSettings || inAdmin) {
+        if (inSettings || inAdmin || inOverview) {
             document.querySelectorAll(".kind-section, .summary, .toolbar").forEach(el => { el.hidden = true; });
             $("emptyState").hidden = true;
             layoutColumns(null);
-            if (inSettings) renderSettings(); else renderAdmin();
+            if (inSettings) renderSettings(); else if (inAdmin) renderAdmin(); else renderOverview();
             updateSummaryCompact();
             return;
         }
@@ -384,14 +387,17 @@
         const y = currentYear();
         const inSettings = ui.view === "settings";
         const inAdmin = ui.view === "admin";
-        const onBudget = !inSettings && !inAdmin;
+        const inOverview = ui.view === "overview";
+        const onBudget = !inSettings && !inAdmin && !inOverview;
         const showAdmin = store.mode === "remote" && store.isAdmin();
         // pořadí záložek mění přetažením administrátor a správce rozpočtu (u rozpočtů, které spravuje)
         const reorder = y && y.budgets.length > 1 && y.budgets.some(b => store.canManageBudget(b));
         const tabs = y ? y.budgets.map((b, i) =>
             `<button type="button" role="tab" class="tab tab-budget${onBudget && b.code === ui.budget ? " active" : ""}" aria-selected="${onBudget && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}" aria-haspopup="menu" title="${esc(b.name)} – ${reorder && store.canManageBudget(b) ? "přetažením změníte pořadí, " : ""}pravým tlačítkem (na mobilu podržením) nabídka rozpočtu"${reorder ? `${store.canManageBudget(b) ? ` draggable="true"` : ""} data-drag="budget" data-key="${esc(b.code)}" data-root="year-${y.year}" data-index="${i}"` : ""}>
                 <span class="tab-code">${esc(b.name)}</span></button>`).join("") : "";
-        $("budgetTabs").innerHTML = tabs
+        const overviewTab = y ? `<button type="button" role="tab" class="tab tab-overview${inOverview ? " active" : ""}" aria-selected="${inOverview}" data-action="open-overview" title="Souhrn všech rozpočtů roku a srovnání s minulým rokem">
+                <span class="tab-code"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Přehled roku</span></button>` : "";
+        $("budgetTabs").innerHTML = overviewTab + tabs
             + (y && canCreate() && !yearLocked() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
             + (showAdmin ? `<button type="button" role="tab" class="tab tab-admin${inAdmin ? " active" : ""}" aria-selected="${inAdmin}" data-action="open-admin" aria-label="Administrace" title="Administrace">
                 <span class="tab-code">🛡<span class="tab-settings-label"> Administrace</span></span><span class="tab-name">role a práva</span></button>` : "")
@@ -443,6 +449,193 @@
             </div>`;
         measureSummary();
         updateSummaryCompact();
+    }
+
+    // ------------------------------------------------------------ přehled celého roku
+
+    /** Stav obrazovky Přehled roku: rozbalené rozpočty, ukazatel grafu a načtené rozpočty minulých roků. */
+    const overview = { open: new Set(), metric: "expense.allocated", cache: new Map(), seq: 0 };
+    const OV_METRICS = [
+        { key: "expense.allocated", label: "Výdaje – plán" },
+        { key: "expense.spent", label: "Výdaje – skutečnost" },
+        { key: "income.allocated", label: "Příjmy – přiděleno" }
+    ];
+    const ovPick = (v, key) => { const [side, f] = key.split("."); return v ? v[side][f] : 0; };
+
+    /** Rozpočty minulého roku pro srovnání (jednou za otevření přehledu); undefined = načítá se. */
+    function overviewPrev(year) {
+        if (year === null) return null;
+        if (overview.cache.has(year)) return overview.cache.get(year);
+        overview.cache.set(year, undefined);
+        const seq = ++overview.seq;
+        store.yearBudgets(year).then(list => {
+            overview.cache.set(year, { budgets: list });
+        }).catch(e => {
+            overview.cache.set(year, { error: e.message || String(e) });
+        }).then(() => {
+            if (seq === overview.seq && ui.view === "overview") renderOverview();
+        });
+        return undefined;
+    }
+
+    function ovChange(cur, prev, prevYear) {
+        if (prev === null || prev === undefined) return "";
+        const c = M.yearChange(cur, prev);
+        if (!c.diff) return `<div class="ov-change">stejně jako v roce ${esc(prevYear)}</div>`;
+        const arrow = c.diff > 0 ? "▲" : "▼";
+        const pct = c.pct === null ? "" : ` ${c.pct > 0 ? "+" : ""}${fmt.format(c.pct)} %`;
+        return `<div class="ov-change" title="Rok ${esc(prevYear)}: ${esc(money(prev))}"><span aria-hidden="true">${arrow}</span>${pct}<span class="ov-diff"> (${c.diff > 0 ? "+" : "−"}${esc(money(Math.abs(c.diff)))})</span> proti ${esc(prevYear)}</div>`;
+    }
+
+    function ovDelta(cur, prev) {
+        if (prev === null || prev === undefined) return `<span class="muted">–</span>`;
+        const c = M.yearChange(cur, prev);
+        if (!c.diff) return `<span class="muted">0</span>`;
+        return `${c.diff > 0 ? "+" : "−"}${esc(money(Math.abs(c.diff)))}${c.pct === null ? "" : `<small>${c.pct > 0 ? "+" : ""}${fmt.format(c.pct)} %</small>`}`;
+    }
+
+    function renderOverview() {
+        const view = $("overviewView");
+        const year = ui.year;
+        const prevYear = M.previousYear(state(), year);
+        const prevData = overviewPrev(prevYear);
+        const loading = prevYear !== null && prevData === undefined;
+        const prevBudgets = prevData && prevData.budgets ? prevData.budgets : null;
+        const o = M.yearOverview(currentYear() ? currentYear().budgets : [], prevBudgets);
+        const has = o.hasPrev;
+        const t = o.total.cur, tp = o.total.prev;
+        const tpv = (side, f) => tp ? tp[side][f] : null;
+        const pctOf = (a, b) => b > 0 ? Math.round(a / b * 100) + " %" : "–";
+        const intro = prevYear === null
+            ? `Všechny rozpočty, ke kterým máte přístup. Starší rok pro srovnání v aplikaci není.`
+            : loading ? `Všechny rozpočty, ke kterým máte přístup. Načítám rok ${esc(prevYear)} pro srovnání…`
+            : prevData && prevData.error ? `Všechny rozpočty, ke kterým máte přístup. Rok ${esc(prevYear)} se nepodařilo načíst: ${esc(prevData.error)}`
+            : `Všechny rozpočty, ke kterým máte přístup, a srovnání s rokem ${esc(prevYear)}.`;
+
+        const cards = `
+            <div class="ov-cards">
+                <div class="card stat">
+                    <div class="stat-label">Příjmy – přiděleno</div>
+                    <div class="stat-value">${money(t.income.allocated)}</div>
+                    <div class="stat-sub">čerpáno ${money(t.income.spent)}</div>
+                    ${has ? ovChange(t.income.allocated, tpv("income", "allocated"), prevYear) : ""}
+                </div>
+                <div class="card stat">
+                    <div class="stat-label">Výdaje – plán</div>
+                    <div class="stat-value">${money(t.expense.allocated)}</div>
+                    <div class="stat-sub">${t.income.allocated > 0 ? pctOf(t.expense.allocated, t.income.allocated) + " příjmů" : "&nbsp;"}</div>
+                    ${has ? ovChange(t.expense.allocated, tpv("expense", "allocated"), prevYear) : ""}
+                </div>
+                <div class="card stat">
+                    <div class="stat-label">Výdaje – skutečnost</div>
+                    <div class="stat-value">${money(t.expense.spent)}</div>
+                    <div class="stat-sub">${pctOf(t.expense.spent, t.expense.allocated)} plánu</div>
+                    ${has ? ovChange(t.expense.spent, tpv("expense", "spent"), prevYear) : ""}
+                    ${ratioBar(t.expense.spent, t.expense.allocated)}
+                </div>
+                <div class="card stat">
+                    <div class="stat-label">Zbývá dočerpat</div>
+                    <div class="stat-value${t.income.allocated - t.expense.spent < 0 ? " neg" : ""}">${money(t.income.allocated - t.expense.spent)}</div>
+                    <div class="stat-sub">k rozdělení ${money(t.income.allocated - t.expense.allocated)}</div>
+                    ${has ? ovChange(t.income.allocated - t.expense.spent, tp ? tp.income.allocated - tp.expense.spent : null, prevYear) : ""}
+                </div>
+            </div>`;
+
+        const cmpHead = has ? `<th colspan="3" class="ov-group">Srovnání s ${esc(prevYear)}</th>` : "";
+        const cmpSub = has ? `<th>Plán ${esc(prevYear)}</th><th>Skutečnost ${esc(prevYear)}</th><th>Změna plánu</th>` : "";
+        const row = r => {
+            const open = overview.open.has(r.code);
+            const cur = r.cur, prev = r.prev;
+            const name = r.onlyPrev
+                ? `<span class="ov-name">${esc(r.name)}</span> <span class="ov-badge">jen v roce ${esc(prevYear)}</span>`
+                : `<button type="button" class="ov-name-btn" data-action="ov-toggle" data-code="${esc(r.code)}" aria-expanded="${open}"><span class="ov-caret" aria-hidden="true">${open ? "▾" : "▸"}</span><span class="ov-name">${esc(r.name)}</span></button>`;
+            const cmp = has ? `<td class="num" data-label="Plán ${esc(prevYear)}">${prev ? money(prev.expense.allocated) : "–"}</td><td class="num" data-label="Skutečnost ${esc(prevYear)}">${prev ? money(prev.expense.spent) : "–"}</td><td class="num ov-delta" data-label="Změna plánu">${prev ? ovDelta(cur.expense.allocated, prev.expense.allocated) : `<span class="ov-badge">nový</span>`}</td>` : "";
+            const main = `<tr class="${r.onlyPrev ? "ov-old" : ""}${open ? " ov-open" : ""}">
+                <th scope="row">${name}</th>
+                <td class="num" data-label="Příjmy – přiděleno">${r.onlyPrev ? "–" : money(cur.income.allocated)}</td>
+                <td class="num" data-label="Příjmy – čerpáno">${r.onlyPrev ? "–" : money(cur.income.spent)}</td>
+                <td class="num" data-label="Výdaje – plán">${r.onlyPrev ? "–" : money(cur.expense.allocated)}</td>
+                <td class="num${M.isOverspent("expense", cur.expense.allocated, cur.expense.spent) ? " neg" : ""}" data-label="Výdaje – skutečnost">${r.onlyPrev ? "–" : money(cur.expense.spent)}</td>
+                <td class="ov-ratio">${r.onlyPrev ? "" : `${ratioBar(cur.expense.spent, cur.expense.allocated, true)}<span>${pctOf(cur.expense.spent, cur.expense.allocated)}</span>`}</td>
+                ${cmp}
+            </tr>`;
+            if (!open || r.onlyPrev) return main;
+            const chRows = (kind, a, sp) => r.chapters.filter(c => c.kind === kind).map(c => `<tr class="${c.onlyPrev ? "ov-old" : ""}">
+                    <th scope="row">${esc(c.name)}${c.onlyPrev ? ` <span class="ov-badge">jen v roce ${esc(prevYear)}</span>` : ""}</th>
+                    <td class="num" data-label="${a}">${c.onlyPrev ? "–" : money(c.cur.allocated)}</td>
+                    <td class="num${kind === "expense" && M.isOverspent("expense", c.cur.allocated, c.cur.spent) ? " neg" : ""}" data-label="${sp}">${c.onlyPrev ? "–" : money(c.cur.spent)}</td>
+                    ${has ? `<td class="num" data-label="${a} ${esc(prevYear)}">${c.prev ? money(c.prev.allocated) : "–"}</td><td class="num" data-label="${sp} ${esc(prevYear)}">${c.prev ? money(c.prev.spent) : "–"}</td><td class="num ov-delta" data-label="Změna">${c.prev ? ovDelta(c.cur.allocated, c.prev.allocated) : `<span class="ov-badge">nová</span>`}</td>` : ""}
+                </tr>`).join("") || `<tr><td colspan="${has ? 6 : 3}" class="muted">Žádné kapitoly.</td></tr>`;
+            const chTable = (kind, a, sp) => `
+                <table class="ov-table ov-sub">
+                    <thead><tr><th>${kind === "expense" ? "Výdaje – hlavní kapitoly" : "Příjmy – hlavní kapitoly"}</th><th>${a}</th><th>${sp}</th>
+                    ${has ? `<th>${a} ${esc(prevYear)}</th><th>${sp} ${esc(prevYear)}</th><th>Změna</th>` : ""}</tr></thead>
+                    <tbody>${chRows(kind, a, sp)}</tbody>
+                </table>`;
+            return main + `<tr class="ov-detail"><td colspan="${has ? 9 : 6}">
+                <div class="ov-detail-box">
+                    ${chTable("expense", "Plán", "Skutečnost")}
+                    ${chTable("income", "Přiděleno", "Čerpáno")}
+                    <button type="button" class="btn btn-ghost btn-sm" data-action="ov-open" data-code="${esc(r.code)}">Otevřít rozpočet ${esc(r.name)} →</button>
+                </div></td></tr>`;
+        };
+        const table = o.rows.length ? `
+            <div class="card ov-card">
+                <h3>Rozpočty</h3>
+                <div class="ov-scroll">
+                <table class="ov-table">
+                    <thead>
+                        <tr><th rowspan="2" class="ov-first">Rozpočet</th><th colspan="2" class="ov-group">Příjmy</th><th colspan="3" class="ov-group">Výdaje</th>${cmpHead}</tr>
+                        <tr><th>Přiděleno</th><th>Čerpáno</th><th>Plán</th><th>Skutečnost</th><th>Čerpání</th>${cmpSub}</tr>
+                    </thead>
+                    <tbody>${o.rows.map(row).join("")}</tbody>
+                    <tfoot><tr>
+                        <th scope="row">Celkem</th>
+                        <td class="num" data-label="Příjmy – přiděleno">${money(t.income.allocated)}</td><td class="num" data-label="Příjmy – čerpáno">${money(t.income.spent)}</td>
+                        <td class="num" data-label="Výdaje – plán">${money(t.expense.allocated)}</td><td class="num" data-label="Výdaje – skutečnost">${money(t.expense.spent)}</td>
+                        <td class="ov-ratio">${ratioBar(t.expense.spent, t.expense.allocated, true)}<span>${pctOf(t.expense.spent, t.expense.allocated)}</span></td>
+                        ${has ? `<td class="num" data-label="Plán ${esc(prevYear)}">${money(tp.expense.allocated)}</td><td class="num" data-label="Skutečnost ${esc(prevYear)}">${money(tp.expense.spent)}</td><td class="num ov-delta" data-label="Změna plánu">${ovDelta(t.expense.allocated, tp.expense.allocated)}</td>` : ""}
+                    </tr></tfoot>
+                </table>
+                </div>
+                <p class="muted small ov-hint">Kliknutím na název rozpočtu zobrazíte hlavní kapitoly${has ? " a jejich srovnání" : ""}.</p>
+            </div>` : `<div class="empty"><p>V roce ${esc(year)} nemáte přístup k žádnému rozpočtu.</p></div>`;
+
+        let chart = "";
+        if (has && o.rows.length) {
+            const metric = OV_METRICS.find(m => m.key === overview.metric) || OV_METRICS[0];
+            const max = Math.max(1, ...o.rows.map(r => Math.max(ovPick(r.cur, metric.key), ovPick(r.prev, metric.key))));
+            const bar = (v, cls, label, y) => v === null
+                ? `<div class="ov-bar ${cls} none"><b>v roce ${esc(y)} nebyl</b></div>`
+                : `<div class="ov-bar ${cls}" title="${esc(label)}: ${esc(money(v))}"><span style="width:${Math.max(0, v / max * 78)}%"></span><b>${money(v)}</b></div>`;
+            chart = `
+            <div class="card ov-card">
+                <div class="ov-chart-head">
+                    <h3>Srovnání s rokem ${esc(prevYear)}</h3>
+                    <div class="ov-seg" role="group" aria-label="Co porovnat">${OV_METRICS.map(m =>
+                        `<button type="button" class="btn btn-sm${m.key === metric.key ? " active" : ""}" aria-pressed="${m.key === metric.key}" data-action="ov-metric" data-metric="${m.key}">${m.label}</button>`).join("")}</div>
+                </div>
+                <div class="ov-legend"><span class="ov-key cur"></span>${esc(year)}<span class="ov-key prev"></span>${esc(prevYear)}</div>
+                <div class="ov-chart">${o.rows.map(r => `
+                    <div class="ov-chart-row">
+                        <div class="ov-chart-name">${esc(r.name)}</div>
+                        <div class="ov-chart-bars">
+                            ${bar(r.onlyPrev ? null : ovPick(r.cur, metric.key), "cur", r.name + " " + year, year)}
+                            ${bar(r.prev ? ovPick(r.prev, metric.key) : null, "prev", r.name + " " + prevYear, prevYear)}
+                        </div>
+                    </div>`).join("")}
+                </div>
+            </div>`;
+        }
+
+        view.innerHTML = `
+            <div class="ov-head">
+                <h2>Přehled roku ${esc(year)}${yearLocked() ? ` <span class="ov-badge">uzavřený</span>` : ""}</h2>
+                <p class="muted">${intro}</p>
+            </div>
+            ${o.rows.length ? cards : ""}
+            ${table}
+            ${chart}`;
     }
 
     /** Změří plnou výšku karet a přehledu (a výšku horní lišty), aby šlo animovat a stránka neposkakovala. */
@@ -3928,6 +4121,14 @@
             case "select-budget": ui.budget = el.getAttribute("data-code"); ui.view = "budget"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "open-settings": ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "open-admin": ui.view = "admin"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
+            case "open-overview": overview.cache.clear(); ui.view = "overview"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
+            case "ov-toggle": {
+                const code = el.getAttribute("data-code");
+                if (overview.open.has(code)) overview.open.delete(code); else overview.open.add(code);
+                renderOverview(); break;
+            }
+            case "ov-open": ui.budget = el.getAttribute("data-code"); ui.view = "budget"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
+            case "ov-metric": overview.metric = el.getAttribute("data-metric"); renderOverview(); break;
             case "delete-role": deleteRole(id); break;
             case "admin-tab": ui.adminTab = id; saveUi(); drawAdmin(); break;
             case "user-menu": userMenu(id); break;

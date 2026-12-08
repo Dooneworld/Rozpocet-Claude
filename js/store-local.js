@@ -80,6 +80,8 @@
         get undoLabel() { return this.undoStack.length ? this.undoStack[this.undoStack.length - 1].label : ""; },
 
         async loadYear() { /* vše je v paměti */ },
+        /** Rozpočty roku jen pro čtení (přehled celého roku). */
+        async yearBudgets(year) { const y = M.getYear(this.state, Number(year)); return y ? y.budgets : []; },
         async refresh() { /* nic */ },
 
         _persist() {

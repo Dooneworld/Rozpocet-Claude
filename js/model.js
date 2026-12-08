@@ -1770,6 +1770,85 @@
         return prefs;
     }
 
+    // ------------------------------------------------------------ přehled celého roku
+
+    /** Číslo změny proti minulému roku: { diff, pct } (pct = null, když loni nic nebylo). */
+    function yearChange(cur, prev) {
+        const diff = round2((cur || 0) - (prev || 0));
+        return { diff, pct: prev ? Math.round(diff / Math.abs(prev) * 1000) / 10 : null };
+    }
+
+    function nameKey(s) { return String(s || "").trim().toLocaleLowerCase("cs"); }
+
+    /** Součty jedné strany (výdaje/příjmy) rozpočtu: { allocated, spent } z hlavních kapitol. */
+    function sideTotals(budget, kind) {
+        const t = kindTotals(budget, kind);
+        return { allocated: round2(t.allocated), spent: round2(t.spent) };
+    }
+
+    /**
+     * Přehled celého roku: souhrn všech rozpočtů roku a srovnání s minulým rokem.
+     * Rozpočty se párují podle (skrytého) kódu, který je napříč roky stejný; hlavní kapitoly podle druhu a názvu.
+     * budgets / prevBudgets = rozpočty, ke kterým má uživatel přístup (prevBudgets null = bez srovnání).
+     * Vrací { rows: [{ code, name, cur, prev, onlyPrev, chapters }], total: { cur, prev }, hasPrev }, kde
+     * cur/prev = { income: {allocated, spent}, expense: {allocated, spent} } (prev null, když rozpočet loni nebyl).
+     */
+    function yearOverview(budgets, prevBudgets) {
+        const hasPrev = Array.isArray(prevBudgets);
+        const prevByCode = new Map((prevBudgets || []).map(b => [b.code, b]));
+        const sides = b => b ? { income: sideTotals(b, KIND.INCOME), expense: sideTotals(b, KIND.EXPENSE) } : null;
+        const chapterRows = (b, p) => {
+            const out = [];
+            [KIND.EXPENSE, KIND.INCOME].forEach(kind => {
+                const prevRoots = new Map();
+                (p ? p[kind] : []).forEach(ch => { const k = nameKey(ch.name); if (!prevRoots.has(k)) prevRoots.set(k, ch); });
+                const used = new Set();
+                (b ? b[kind] : []).forEach(ch => {
+                    const k = nameKey(ch.name);
+                    const pc = used.has(k) ? null : prevRoots.get(k) || null;
+                    if (pc) used.add(k);
+                    const t = chapterTotals(ch);
+                    const pt = pc ? chapterTotals(pc) : null;
+                    out.push({ kind, name: ch.name, cur: { allocated: round2(t.allocated), spent: round2(t.spent) },
+                        prev: pt ? { allocated: round2(pt.allocated), spent: round2(pt.spent) } : null, onlyPrev: false });
+                });
+                prevRoots.forEach((pc, k) => {
+                    if (used.has(k) || !b) return;
+                    const pt = chapterTotals(pc);
+                    out.push({ kind, name: pc.name, cur: { allocated: 0, spent: 0 },
+                        prev: { allocated: round2(pt.allocated), spent: round2(pt.spent) }, onlyPrev: true });
+                });
+            });
+            return out;
+        };
+        const rows = (budgets || []).map(b => {
+            const p = prevByCode.get(b.code) || null;
+            return { code: b.code, name: b.name, cur: sides(b), prev: sides(p), onlyPrev: false, chapters: chapterRows(b, p) };
+        });
+        const curCodes = new Set((budgets || []).map(b => b.code));
+        (prevBudgets || []).forEach(p => {
+            if (curCodes.has(p.code)) return;
+            const zero = { income: { allocated: 0, spent: 0 }, expense: { allocated: 0, spent: 0 } };
+            rows.push({ code: p.code, name: p.name, cur: zero, prev: sides(p), onlyPrev: true, chapters: [] });
+        });
+        const sum = (list, pick) => {
+            const t = { income: { allocated: 0, spent: 0 }, expense: { allocated: 0, spent: 0 } };
+            list.forEach(r => {
+                const v = pick(r);
+                if (!v) return;
+                ["income", "expense"].forEach(k => { t[k].allocated = round2(t[k].allocated + v[k].allocated); t[k].spent = round2(t[k].spent + v[k].spent); });
+            });
+            return t;
+        };
+        return { rows, hasPrev, total: { cur: sum(rows, r => r.cur), prev: hasPrev ? sum(rows, r => r.prev) : null } };
+    }
+
+    /** Rok pro srovnání: nejbližší dřívější rok, který v aplikaci existuje (null = žádný). */
+    function previousYear(state, year) {
+        const earlier = state.years.map(y => y.year).filter(y => y < year);
+        return earlier.length ? Math.max.apply(null, earlier) : null;
+    }
+
     const api = {
         SCHEMA_VERSION, KIND, COLUMN_TYPES, CURRENCIES, columnType, columnKind, columnCurrency, isSumColumn,
         parseDate, formatDate, parseRange, splitRange, formatRange, formatCurrency, formatColumnValue, normalizeColumnValue,
@@ -1788,6 +1867,7 @@
         historyColumn, historyVisible, historyFormField,
         THEME_VALUES, APP_SETTINGS_DEFAULTS, normalizeAppSettings, appTitle, ratioLevel,
         PREF_HIDDEN_KEYS, PREFS_DEFAULTS, normalizePrefs, startTarget, defaultCollapsed, setChapterCollapsed,
+        yearOverview, yearChange, previousYear,
         normalizeState, flattenBudget, budgetToCsv, budgetToSheet, overviewSheet, workbookSheets, csvColumnNames, maskBudget, sampleState
     };
 
