@@ -712,7 +712,7 @@
         const tracks = 7 + (hasCols ? 1 : 0); // číslo, název, [sloupce], oddělovač, 3 částky, akce
         // vše kromě Názvu a vlastních sloupců: stopy, mezery, odsazení řádku, okraj karty, rezerva na odsazení podkapitol
         const fixed = cssNum(main, "--numw", 64) + cssNum(main, "--sep", 28) + 3 * cssNum(main, "--amt", 130)
-            + cssNum(rootEl, "--tap", 44) + (main.classList.contains("has-final") ? FINAL_W : 0) + GAP * (tracks - 1) + 24 + 2 + 16;
+            + cssNum(rootEl, "--tap", 44) + (main.classList.contains("has-final") ? FINAL_W : 0) + GAP * (tracks - 1) + 40 + 2 + 16;
         const full = fixed + NAME_W + columnArea(1);
         rootEl.style.setProperty("--frame-w", Math.max(1200, Math.ceil(full + 2 * pad)) + "px");
         let scale = 1, nameMin = NAME_W;
