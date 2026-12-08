@@ -456,8 +456,8 @@
     /** Stav obrazovky Přehled roku: rozbalené rozpočty, ukazatel grafu a načtené rozpočty minulých roků. */
     const overview = { open: new Set(), metric: "expense.allocated", cache: new Map(), seq: 0 };
     const OV_METRICS = [
-        { key: "expense.allocated", label: "Výdaje – plán" },
-        { key: "expense.spent", label: "Výdaje – skutečnost" },
+        { key: "expense.allocated", label: "Výdaje – alokováno" },
+        { key: "expense.spent", label: "Výdaje – vyčerpáno" },
         { key: "income.allocated", label: "Příjmy – přiděleno" }
     ];
     const ovPick = (v, key) => { const [side, f] = key.split("."); return v ? v[side][f] : 0; };
@@ -521,15 +521,15 @@
                     ${has ? ovChange(t.income.allocated, tpv("income", "allocated"), prevYear) : ""}
                 </div>
                 <div class="card stat">
-                    <div class="stat-label">Výdaje – plán</div>
+                    <div class="stat-label">Výdaje – alokováno</div>
                     <div class="stat-value">${money(t.expense.allocated)}</div>
                     <div class="stat-sub">${t.income.allocated > 0 ? pctOf(t.expense.allocated, t.income.allocated) + " příjmů" : "&nbsp;"}</div>
                     ${has ? ovChange(t.expense.allocated, tpv("expense", "allocated"), prevYear) : ""}
                 </div>
                 <div class="card stat">
-                    <div class="stat-label">Výdaje – skutečnost</div>
+                    <div class="stat-label">Výdaje – vyčerpáno</div>
                     <div class="stat-value">${money(t.expense.spent)}</div>
-                    <div class="stat-sub">${pctOf(t.expense.spent, t.expense.allocated)} plánu</div>
+                    <div class="stat-sub">${pctOf(t.expense.spent, t.expense.allocated)} alokovaného</div>
                     ${has ? ovChange(t.expense.spent, tpv("expense", "spent"), prevYear) : ""}
                     ${ratioBar(t.expense.spent, t.expense.allocated)}
                 </div>
@@ -542,20 +542,20 @@
             </div>`;
 
         const cmpHead = has ? `<th colspan="3" class="ov-group">Srovnání s ${esc(prevYear)}</th>` : "";
-        const cmpSub = has ? `<th>Plán ${esc(prevYear)}</th><th>Skutečnost ${esc(prevYear)}</th><th>Změna plánu</th>` : "";
+        const cmpSub = has ? `<th>Alokováno ${esc(prevYear)}</th><th>Vyčerpáno ${esc(prevYear)}</th><th>Změna alokace</th>` : "";
         const row = r => {
             const open = overview.open.has(r.code);
             const cur = r.cur, prev = r.prev;
             const name = r.onlyPrev
                 ? `<span class="ov-name">${esc(r.name)}</span> <span class="ov-badge">jen v roce ${esc(prevYear)}</span>`
                 : `<button type="button" class="ov-name-btn" data-action="ov-toggle" data-code="${esc(r.code)}" aria-expanded="${open}"><span class="ov-caret" aria-hidden="true">${open ? "▾" : "▸"}</span><span class="ov-name">${esc(r.name)}</span></button>`;
-            const cmp = has ? `<td class="num" data-label="Plán ${esc(prevYear)}">${prev ? money(prev.expense.allocated) : "–"}</td><td class="num" data-label="Skutečnost ${esc(prevYear)}">${prev ? money(prev.expense.spent) : "–"}</td><td class="num ov-delta" data-label="Změna plánu">${prev ? ovDelta(cur.expense.allocated, prev.expense.allocated) : `<span class="ov-badge">nový</span>`}</td>` : "";
+            const cmp = has ? `<td class="num" data-label="Alokováno ${esc(prevYear)}">${prev ? money(prev.expense.allocated) : "–"}</td><td class="num" data-label="Vyčerpáno ${esc(prevYear)}">${prev ? money(prev.expense.spent) : "–"}</td><td class="num ov-delta" data-label="Změna alokace">${prev ? ovDelta(cur.expense.allocated, prev.expense.allocated) : `<span class="ov-badge">nový</span>`}</td>` : "";
             const main = `<tr class="${r.onlyPrev ? "ov-old" : ""}${open ? " ov-open" : ""}">
                 <th scope="row">${name}</th>
                 <td class="num" data-label="Příjmy – přiděleno">${r.onlyPrev ? "–" : money(cur.income.allocated)}</td>
                 <td class="num" data-label="Příjmy – čerpáno">${r.onlyPrev ? "–" : money(cur.income.spent)}</td>
-                <td class="num" data-label="Výdaje – plán">${r.onlyPrev ? "–" : money(cur.expense.allocated)}</td>
-                <td class="num${M.isOverspent("expense", cur.expense.allocated, cur.expense.spent) ? " neg" : ""}" data-label="Výdaje – skutečnost">${r.onlyPrev ? "–" : money(cur.expense.spent)}</td>
+                <td class="num" data-label="Výdaje – alokováno">${r.onlyPrev ? "–" : money(cur.expense.allocated)}</td>
+                <td class="num${M.isOverspent("expense", cur.expense.allocated, cur.expense.spent) ? " neg" : ""}" data-label="Výdaje – vyčerpáno">${r.onlyPrev ? "–" : money(cur.expense.spent)}</td>
                 <td class="ov-ratio">${r.onlyPrev ? "" : `${ratioBar(cur.expense.spent, cur.expense.allocated, true)}<span>${pctOf(cur.expense.spent, cur.expense.allocated)}</span>`}</td>
                 ${cmp}
             </tr>`;
@@ -574,7 +574,7 @@
                 </table>`;
             return main + `<tr class="ov-detail"><td colspan="${has ? 9 : 6}">
                 <div class="ov-detail-box">
-                    ${chTable("expense", "Plán", "Skutečnost")}
+                    ${chTable("expense", "Alokováno", "Vyčerpáno")}
                     ${chTable("income", "Přiděleno", "Čerpáno")}
                     <button type="button" class="btn btn-ghost btn-sm" data-action="ov-open" data-code="${esc(r.code)}">Otevřít rozpočet ${esc(r.name)} →</button>
                 </div></td></tr>`;
@@ -586,15 +586,15 @@
                 <table class="ov-table">
                     <thead>
                         <tr><th rowspan="2" class="ov-first">Rozpočet</th><th colspan="2" class="ov-group">Příjmy</th><th colspan="3" class="ov-group">Výdaje</th>${cmpHead}</tr>
-                        <tr><th>Přiděleno</th><th>Čerpáno</th><th>Plán</th><th>Skutečnost</th><th>Čerpání</th>${cmpSub}</tr>
+                        <tr><th>Přiděleno</th><th>Čerpáno</th><th>Alokováno</th><th>Vyčerpáno</th><th>Čerpání</th>${cmpSub}</tr>
                     </thead>
                     <tbody>${o.rows.map(row).join("")}</tbody>
                     <tfoot><tr>
                         <th scope="row">Celkem</th>
                         <td class="num" data-label="Příjmy – přiděleno">${money(t.income.allocated)}</td><td class="num" data-label="Příjmy – čerpáno">${money(t.income.spent)}</td>
-                        <td class="num" data-label="Výdaje – plán">${money(t.expense.allocated)}</td><td class="num" data-label="Výdaje – skutečnost">${money(t.expense.spent)}</td>
+                        <td class="num" data-label="Výdaje – alokováno">${money(t.expense.allocated)}</td><td class="num" data-label="Výdaje – vyčerpáno">${money(t.expense.spent)}</td>
                         <td class="ov-ratio">${ratioBar(t.expense.spent, t.expense.allocated, true)}<span>${pctOf(t.expense.spent, t.expense.allocated)}</span></td>
-                        ${has ? `<td class="num" data-label="Plán ${esc(prevYear)}">${money(tp.expense.allocated)}</td><td class="num" data-label="Skutečnost ${esc(prevYear)}">${money(tp.expense.spent)}</td><td class="num ov-delta" data-label="Změna plánu">${ovDelta(t.expense.allocated, tp.expense.allocated)}</td>` : ""}
+                        ${has ? `<td class="num" data-label="Alokováno ${esc(prevYear)}">${money(tp.expense.allocated)}</td><td class="num" data-label="Vyčerpáno ${esc(prevYear)}">${money(tp.expense.spent)}</td><td class="num ov-delta" data-label="Změna alokace">${ovDelta(t.expense.allocated, tp.expense.allocated)}</td>` : ""}
                     </tr></tfoot>
                 </table>
                 </div>
@@ -715,7 +715,7 @@
     const fmtNum = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 4 });
 
     const AMOUNT_LABEL = {
-        expense: { allocated: "Plán", spent: "Skutečnost", remaining: "Zbývá" },
+        expense: { allocated: "Alokováno", spent: "Vyčerpáno", remaining: "Zbývá" },
         income: { allocated: "Přiděleno", spent: "Čerpáno", remaining: "Zbývá" }
     };
     const amountOrderOf = root => M.isAmountOrder(root.amountOrder) ? root.amountOrder : M.AMOUNT_COLUMNS;
@@ -977,7 +977,7 @@
             ${renderPersonalSettings()}`;
     }
 
-    const HIDDEN_LABEL = { allocated: "Plán / Přiděleno", spent: "Skutečnost / Čerpáno", remaining: "Zbývá", note: "Poznámka" };
+    const HIDDEN_LABEL = { allocated: "Alokováno / Přiděleno", spent: "Vyčerpáno / Čerpáno", remaining: "Zbývá", note: "Poznámka" };
 
     /** Nastavení → Osobní nastavení: start, rozbalení, hustota, vlastní skryté sloupce. */
     function renderPersonalSettings() {
@@ -1085,7 +1085,7 @@
     const ACCESS_RANK = { read: 1, edit: 2, manage: 3 };
     const ACCESS_LABEL = { read: "čtení", edit: "úpravy", manage: "správce rozpočtu" };
     const RIGHT_COLUMNS = [
-        ["allocated", "Plán", "Měnit plánované částky"],
+        ["allocated", "Alokováno", "Měnit alokované částky"],
         ["extra", "Hodnoty sloupců", "Měnit hodnoty volitelných sloupců"],
         ["note", "Poznámka", "Měnit poznámku"],
         ["structure", "Položky a podkapitoly", "Přidávat, mazat, přejmenovávat a přesouvat položky a podkapitoly"],
@@ -2271,7 +2271,7 @@
         });
     }
 
-    const ITEM_FIELDS = [["name", "Název"], ["allocated", "Plán"], ["spent", "Skutečnost"], ["note", "Poznámka"], ["sources", "Skutečnost podle zdrojů"]];
+    const ITEM_FIELDS = [["name", "Název"], ["allocated", "Alokováno"], ["spent", "Vyčerpáno"], ["note", "Poznámka"], ["sources", "Vyčerpáno podle zdrojů"]];
     const CHAPTER_FIELDS = [["name", "Název"]];
 
     /** Pole položky včetně vlastních sloupců její hlavní kapitoly (hodnota sloupce = pole „x_<id>“). */
@@ -2388,9 +2388,9 @@
             if (other || !list.length) rows.push(field("src_other", "Bez určení zdroje", amt(other), { number: true, placeholder: "0" }));
             return {
                 pair: "",
-                block: `<fieldset class="sources"><legend>Skutečnost podle zdrojů (Kč)</legend>
+                block: `<fieldset class="sources"><legend>Vyčerpáno podle zdrojů (Kč)</legend>
                     <div class="field-grid">${rows.join("")}</div>
-                    <p class="sources-total">Skutečnost celkem: <b data-sources-total>${money(item ? item.spent : 0)}</b></p>
+                    <p class="sources-total">Vyčerpáno celkem: <b data-sources-total>${money(item ? item.spent : 0)}</b></p>
                     ${list.length ? "" : `<p class="hint">Rozpočet zatím nemá žádnou příjmovou položku (zdroj financování).</p>`}
                 </fieldset>`
             };
@@ -2445,7 +2445,7 @@
      */
     function itemForm(item, cols, kind, rights) {
         const r = rights || M.FULL_RIGHTS;
-        const a = kind === "income" ? ["Přiděleno (Kč)", "Čerpáno (Kč)"] : ["Plán (Kč)", "Skutečnost (Kč)"];
+        const a = kind === "income" ? ["Přiděleno (Kč)", "Čerpáno (Kč)"] : ["Alokováno (Kč)", "Vyčerpáno (Kč)"];
         const visible = cols.filter(c => !r.hidden.has(c.id));
         const spent = spentFields(item, kind, r, a[1]);
         const amounts = [
@@ -2675,8 +2675,8 @@
     function historyFieldLabel(e, b) {
         const f = e.field || "";
         if (f === "name") return "Název";
-        if (f === "allocated") return e.kind === "income" ? "Přiděleno" : "Plán";
-        if (f === "spent") return e.kind === "income" ? "Čerpáno" : "Skutečnost";
+        if (f === "allocated") return e.kind === "income" ? "Přiděleno" : "Alokováno";
+        if (f === "spent") return e.kind === "income" ? "Čerpáno" : "Vyčerpáno";
         if (f === "note") return "Poznámka";
         if (f.startsWith("extra:")) {
             const fc = b ? M.findColumn(b, f.slice(6)) : null;
@@ -3917,7 +3917,7 @@
             }).join("");
             return `<section class="p-budget"><h2>${esc(b.name)} <small>${esc(y.year)}</small></h2>
                 <p class="p-sum">Příjmy ${amount(s.income)} (přijato ${amount(s.received)}) · Naplánováno na výdaje ${amount(s.allocated)} · Čerpáno ${amount(s.spent)} · K rozdělení ${amount(s.unassigned)} · Zbývá dočerpat ${amount(s.remaining)}</p>
-                <table><thead><tr><th>Číslo</th><th>Název</th><th class="num">Plán</th><th class="num">Skutečnost</th><th class="num">Zbývá</th><th>Poznámka</th>${names.map(n => `<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></section>`;
+                <table><thead><tr><th>Číslo</th><th>Název</th><th class="num">Alokováno</th><th class="num">Vyčerpáno</th><th class="num">Zbývá</th><th>Poznámka</th>${names.map(n => `<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></section>`;
         }).join("");
         let el = $("printYear");
         if (!el) { el = document.createElement("div"); el.id = "printYear"; document.body.appendChild(el); }

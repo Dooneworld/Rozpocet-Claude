@@ -1294,7 +1294,7 @@
     }
 
     function budgetToCsv(budget) {
-        const head = ["Typ", "Číslo", "Název", "Plán (Kč)", "Skutečnost (Kč)", "Zbývá (Kč)", "Poznámka"].concat(csvColumnNames(budget));
+        const head = ["Typ", "Číslo", "Název", "Alokováno (Kč)", "Vyčerpáno (Kč)", "Zbývá (Kč)", "Poznámka"].concat(csvColumnNames(budget));
         const lines = [head.map(csvCell).join(";")];
         flattenBudget(budget).forEach(r => {
             const typ = r.type === "chapter" ? (r.kind === KIND.INCOME ? "Příjmová kapitola" : "Kapitola") : "Položka";
@@ -1408,7 +1408,7 @@
             const label = fill(XL.section);
             label[0] = { v: kind === KIND.INCOME ? "PŘÍJMY" : "VÝDAJE", s: XL.section };
             push(label);
-            const head = ["Číslo", "Název", kind === KIND.INCOME ? "Přiděleno" : "Plán", kind === KIND.INCOME ? "Čerpáno" : "Skutečnost", "Zbývá", "Čerpáno %", "Poznámka"].concat(extraNames);
+            const head = ["Číslo", "Název", kind === KIND.INCOME ? "Přiděleno" : "Alokováno", kind === KIND.INCOME ? "Čerpáno" : "Vyčerpáno", "Zbývá", "Čerpáno %", "Poznámka"].concat(extraNames);
             const hr = push(head.map((h, i) => ({ v: h, s: XL.head(i >= C.alloc && i <= C.pct ? "right" : "left", i === C.note ? 1 : undefined) })));
             if (!firstHeader) firstHeader = hr;
             const start = hr + 1;
@@ -1516,7 +1516,7 @@
         const count = entries.length;
         push([{ v: "exportováno " + czDate(opts.date) + "  ·  rozpočtů: " + count, s: XL.subtitle }]);
         push([]);
-        const head = ["Rozpočet", "Příjmy", "Plán", "Skutečnost", "Zbývá", "Čerpáno %", "K rozdělení"];
+        const head = ["Rozpočet", "Příjmy", "Alokováno", "Vyčerpáno", "Zbývá", "Čerpáno %", "K rozdělení"];
         const hr = push(head.map((h, i) => ({ v: h, s: XL.head(i ? "right" : "left") })));
         const plain = type => XL.cell("item", type, 1, { font: { sz: 11, color: "263238" } });
         let sum = { income: 0, allocated: 0, spent: 0 };
