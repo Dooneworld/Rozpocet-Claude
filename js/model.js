@@ -597,12 +597,12 @@
                 const total = round2((usage[s.id] || 0) + add);
                 if (add > 1e-9 && total > s.item.allocated + 1e-9) {
                     throw new Error("Čerpání ze zdroje „" + (s.name || s.number) + "“ by bylo " + formatAmount(total)
-                        + ", víc než přiděleno (" + formatAmount(s.item.allocated) + ").");
+                        + ", víc než alokováno (" + formatAmount(s.item.allocated) + ").");
                 }
             });
         }
         if (kind === KIND.INCOME && item && next.allocated < item.allocated - 1e-9 && (usage[item.id] || 0) > next.allocated + 1e-9) {
-            throw new Error("Přiděleno nesmí být nižší než čerpání výdajů z tohoto zdroje (" + formatAmount(usage[item.id]) + ").");
+            throw new Error("Alokováno nesmí být nižší než čerpání výdajů z tohoto zdroje (" + formatAmount(usage[item.id]) + ").");
         }
     }
 
@@ -985,7 +985,7 @@
         if (isNaN(it.allocated) || isNaN(it.spent)) throw new Error("Neplatná částka.");
         if (f.kind !== KIND.EXPENSE) it.sources = {};
         checkSources(budget, it.sources);
-        if (sourcesSum(it) > it.spent + 1e-9) throw new Error("Čerpáno nesmí být menší než součet čerpání ze zdrojů.");
+        if (sourcesSum(it) > it.spent + 1e-9) throw new Error("Vyčerpáno nesmí být menší než součet čerpání ze zdrojů.");
         checkSourceLimits(budget, null, f.kind, it);
         checkPlanMove(budget, null, f.kind, it.allocated);
         if (typeof position === "number" && position >= 0 && position <= f.chapter.items.length) {
@@ -1018,7 +1018,7 @@
             checkSources(budget, next.sources);
             // bez zadaného celku zůstane část „bez určení zdroje“ stejná
             if (data.spent === undefined) next.spent = round2(f.item.spent - sourcesSum(f.item) + sourcesSum(next));
-            if (sourcesSum(next) > next.spent + 1e-9) throw new Error("Čerpáno nesmí být menší než součet čerpání ze zdrojů.");
+            if (sourcesSum(next) > next.spent + 1e-9) throw new Error("Vyčerpáno nesmí být menší než součet čerpání ze zdrojů.");
         }
         if (next.allocated < f.item.allocated - 1e-9 && isOverspent(f.chapterInfo.kind, f.item.allocated, f.item.spent)) {
             throw new Error("Položka je přečerpaná – její alokaci lze jen zvýšit, ne snížit.");
@@ -1498,9 +1498,9 @@
         [KIND.EXPENSE, KIND.INCOME].forEach(kind => {
             const list = all.filter(r => r.kind === kind);
             const label = fill(XL.section);
-            label[0] = { v: kind === KIND.INCOME ? "PŘÍJMY" : "VÝDAJE", s: XL.section };
+            label[0] = { v: kind === KIND.INCOME ? "ZDROJE" : "VÝDAJE", s: XL.section };
             push(label);
-            const head = ["Číslo", "Název", kind === KIND.INCOME ? "Přiděleno" : "Alokováno", kind === KIND.INCOME ? "Čerpáno" : "Vyčerpáno", "Zbývá", "Čerpáno %", "Poznámka"].concat(extraNames);
+            const head = ["Číslo", "Název", "Alokováno", "Vyčerpáno", "Zbývá", "Vyčerpáno %", "Poznámka"].concat(extraNames);
             const hr = push(head.map((h, i) => ({ v: h, s: XL.head(i >= C.alloc && i <= C.pct ? "right" : "left", i === C.note ? 1 : undefined) })));
             if (!firstHeader) firstHeader = hr;
             const start = hr + 1;
@@ -1610,7 +1610,7 @@
         const count = entries.length;
         push([{ v: "exportováno " + czDate(opts.date) + "  ·  rozpočtů: " + count, s: XL.subtitle }]);
         push([]);
-        const head = ["Rozpočet", "Zdroje", "Alokováno", "Vyčerpáno", "Zbývá", "Čerpáno %", "K rozdělení"];
+        const head = ["Rozpočet", "Zdroje", "Alokováno", "Vyčerpáno", "Zbývá", "Vyčerpáno %", "K rozdělení"];
         const hr = push(head.map((h, i) => ({ v: h, s: XL.head(i ? "right" : "left") })));
         const plain = type => XL.cell("item", type, 1, { font: { sz: 11, color: "263238" } });
         let sum = { income: 0, allocated: 0, spent: 0 };
@@ -1731,6 +1731,28 @@
         return true;
     }
 
+    /** Filtry historie: částky (alokováno/vyčerpáno, čerpání ze zdrojů), kapitoly a položky (vznik, smazání, přesun, přejmenování), ostatní. */
+    const HISTORY_FILTERS = ["amounts", "structure", "other"];
+    const HISTORY_FILTER_TABS = ["new", "budget", "all"];
+
+    /** Do kterého filtru historie záznam patří: "amounts" | "structure" | "other". */
+    function historyCategory(entry) {
+        const e = entry || {};
+        const f = e.field || "";
+        if (e.entity === "item" && (f === "allocated" || f === "spent" || f.startsWith("source:"))) return "amounts";
+        if (e.entity === "item" || e.entity === "chapter") {
+            if (e.action === "insert" || e.action === "delete" || e.action === "move") return "structure";
+            if (e.entity === "chapter" && e.action === "update" && (!f || f === "name")) return "structure";
+            if (f === "name") return "structure";
+        }
+        return "other";
+    }
+
+    /** Projde záznam zaškrtnutými filtry (pole kategorií)? */
+    function historyMatches(entry, filters) {
+        return !!filters && filters.indexOf(historyCategory(entry)) >= 0;
+    }
+
     /** Pole formuláře položky, do kterého jde záznam vrátit (název pole), nebo null. */
     function historyFormField(entry) {
         if (!entry || entry.entity !== "item" || entry.action !== "update") return null;
@@ -1797,7 +1819,7 @@
     const PREF_HIDDEN_KEYS = ["allocated", "spent", "remaining", "note"]; // + "col:<název sloupce>"
     const PREFS_DEFAULTS = Object.freeze({
         start: "last", startYear: null, startBudget: null, lastYear: null, lastBudget: null,
-        expand: "last", density: "normal", collapsed: {}, hidden: {}
+        expand: "last", density: "normal", collapsed: {}, hidden: {}, historyFilters: {}
     });
     const PREFS_MAX_BUDGETS = 60; // kolik rozpočtů si pamatuje sbalení kapitol (nejstarší se zapomínají)
 
@@ -1805,7 +1827,8 @@
      * Osobní nastavení (app_users.prefs nebo kopie v prohlížeči) → úplné a ověřené.
      * startYear: číslo roku nebo "current" (aktuální kalendářní rok); expand: "last" (pamatovat si z minula),
      * "all" nebo "main"; collapsed: { idRozpočtu: [id kapitol] } (ukládá se jen při "last");
-     * hidden: { "rok:KÓD": [klíče skrytých sloupců] } – pro rozpočet v konkrétním roce.
+     * hidden: { "rok:KÓD": [klíče skrytých sloupců] } – pro rozpočet v konkrétním roce;
+     * historyFilters: { new|budget|all: [zaškrtnuté filtry historie] } – chybějící záložka = vše zaškrtnuté.
      */
     function normalizePrefs(raw) {
         const d = PREFS_DEFAULTS;
@@ -1823,6 +1846,8 @@
         keys.slice(0, Math.max(0, keys.length - PREFS_MAX_BUDGETS)).forEach(k => { delete collapsed[k]; });
         const hidden = map(r.hidden, k => /^\d{4}:[A-Z0-9_-]{1,20}$/.test(k), v => ids(v).filter(k => PREF_HIDDEN_KEYS.indexOf(k) >= 0 || /^col:.{1,200}$/.test(k)));
         Object.keys(hidden).forEach(k => { if (!hidden[k].length) delete hidden[k]; });
+        const historyFilters = map(r.historyFilters, k => HISTORY_FILTER_TABS.indexOf(k) >= 0 && Array.isArray(r.historyFilters[k]),
+            v => HISTORY_FILTERS.filter(x => v.indexOf(x) >= 0));
         return {
             start: r.start === "fixed" ? "fixed" : d.start,
             startYear: year(r.startYear),
@@ -1831,7 +1856,7 @@
             lastBudget: code(r.lastBudget),
             expand: r.expand === "main" || r.expand === "all" ? r.expand : d.expand,
             density: r.density === "compact" ? "compact" : d.density,
-            collapsed, hidden
+            collapsed, hidden, historyFilters
         };
     }
 
@@ -1984,7 +2009,7 @@
         addYear, deleteYear, renameYear, copyBudgetStructure, addBudget, newBudgetCode, moveBudget, renameBudget, duplicateBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets, sameColumns, moveItemLostColumns, moveChapterLostColumns,
-        historyColumn, historyVisible, historyFormField,
+        historyColumn, historyVisible, historyFormField, HISTORY_FILTERS, historyCategory, historyMatches,
         THEME_VALUES, APP_SETTINGS_DEFAULTS, normalizeAppSettings, appTitle, ratioLevel,
         PREF_HIDDEN_KEYS, PREFS_DEFAULTS, normalizePrefs, startTarget, defaultCollapsed, setChapterCollapsed,
         yearOverview, overviewAlerts, yearChange, previousYear,

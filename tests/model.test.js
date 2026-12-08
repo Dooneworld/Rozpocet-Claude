@@ -410,7 +410,7 @@ test("čerpání po zdrojích: součet u výdaje i u zdroje (příjmové položk
     assert.equal(M.budgetSummary(b).spent, 350 + 100 + 450, "dashboard počítá se součtem");
     // kontroly
     assert.throws(() => M.updateItem(b, a.id, { spent: 100, sources: { [d.id]: 350 } }), /menší než součet/);
-    assert.throws(() => M.updateItem(b, a.id, { sources: { [d.id]: 2500 } }), /víc než přiděleno/); // zdroj se přečerpat nesmí
+    assert.throws(() => M.updateItem(b, a.id, { sources: { [d.id]: 2500 } }), /víc než alokováno/); // zdroj se přečerpat nesmí
     assert.throws(() => M.updateItem(b, a.id, { sources: { [c.id]: 10 } }), /neexistuje/, "zdrojem je jen příjmová položka");
     assert.equal(d.spent, 350, "neúspěšná změna nic nezměnila");
     // příjem, ze kterého se čerpá, nejde smazat ani přesunout do výdajů
@@ -459,8 +459,8 @@ test("čerpání ze zdroje nesmí přesáhnout přiděleno zdroje", () => {
     M.updateItem(b, bb.id, { spent: 300, sources: { [d.id]: 300 } });
     assert.equal(d.spent, 1299);
     M.updateItem(b, d.id, { allocated: 1299 }); // rovno je v pořádku
-    assert.throws(() => M.updateItem(b, a.id, { spent: 1000, sources: { [d.id]: 1000 } }), /by bylo 1\s?300,00 Kč, víc než přiděleno/);
-    assert.throws(() => M.addItem(b, c2.id, { name: "X", allocated: 10, spent: 10, sources: { [d.id]: 10 } }), /víc než přiděleno/);
+    assert.throws(() => M.updateItem(b, a.id, { spent: 1000, sources: { [d.id]: 1000 } }), /by bylo 1\s?300,00 Kč, víc než alokováno/);
+    assert.throws(() => M.addItem(b, c2.id, { name: "X", allocated: 10, spent: 10, sources: { [d.id]: 10 } }), /víc než alokováno/);
     assert.throws(() => M.updateItem(b, d.id, { allocated: 1298 }), /nesmí být nižší než čerpání/);
     assert.equal(d.allocated, 1299, "nic se nezměnilo");
     M.updateItem(b, bb.id, { spent: 200, sources: { [d.id]: 200 } }); // snížení projde vždy
@@ -748,4 +748,30 @@ test("konečná položka je jen pro čtení, vyrovnání alokace v kapitole", ()
     let anyFinal = false;
     M.walkChapters(copy, ch => ch.items.forEach(it => { if (M.isFinal(it)) anyFinal = true; }));
     assert.equal(anyFinal, false);
+});
+
+test("historie změn: filtry částky / kapitoly a položky / ostatní", () => {
+    const e = (entity, action, field) => ({ entity, action, field });
+    assert.equal(M.historyCategory(e("item", "update", "allocated")), "amounts");
+    assert.equal(M.historyCategory(e("item", "update", "spent")), "amounts");
+    assert.equal(M.historyCategory(e("item", "update", "source:abc")), "amounts");
+    assert.equal(M.historyCategory(e("item", "insert", null)), "structure");
+    assert.equal(M.historyCategory(e("item", "delete", null)), "structure");
+    assert.equal(M.historyCategory(e("item", "move", null)), "structure");
+    assert.equal(M.historyCategory(e("item", "update", "name")), "structure");
+    assert.equal(M.historyCategory(e("chapter", "update", "name")), "structure");
+    assert.equal(M.historyCategory(e("chapter", "insert", null)), "structure");
+    assert.equal(M.historyCategory(e("item", "update", "note")), "other");
+    assert.equal(M.historyCategory(e("item", "update", "extra:x")), "other");
+    assert.equal(M.historyCategory(e("item", "update", "final")), "other");
+    assert.equal(M.historyCategory(e("column", "insert", null)), "other");
+    assert.equal(M.historyMatches(e("item", "update", "spent"), ["amounts", "other"]), true);
+    assert.equal(M.historyMatches(e("item", "move", null), ["amounts", "other"]), false);
+    assert.equal(M.historyMatches(e("item", "move", null), []), false);
+});
+
+test("osobní nastavení: filtry historie per záložka", () => {
+    const p = M.normalizePrefs({ historyFilters: { new: ["amounts", "bad"], all: [], budget: "x", users: ["other"], evil: ["amounts"] } });
+    assert.deepEqual(p.historyFilters, { new: ["amounts"], all: [] });
+    assert.deepEqual(M.normalizePrefs(null).historyFilters, {});
 });

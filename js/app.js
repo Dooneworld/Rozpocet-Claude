@@ -444,7 +444,7 @@
                 ${shareBar(s.unassigned, s.income, true)}
             </div>
             <div class="card stat">
-                <div class="stat-label">Čerpáno</div>
+                <div class="stat-label">Vyčerpáno</div>
                 <div class="stat-value">${money(s.spent)}</div>
                 <div class="stat-sub">${pct(s.spent)}</div>
                 ${shareBar(s.spent, s.income)}
@@ -667,7 +667,7 @@
 
     const AMOUNT_LABEL = {
         expense: { allocated: "Alokováno", spent: "Vyčerpáno", remaining: "Zbývá" },
-        income: { allocated: "Přiděleno", spent: "Čerpáno", remaining: "Zbývá" }
+        income: { allocated: "Alokováno", spent: "Vyčerpáno", remaining: "Zbývá" }
     };
     const amountOrderOf = root => M.isAmountOrder(root.amountOrder) ? root.amountOrder : M.AMOUNT_COLUMNS;
 
@@ -955,7 +955,7 @@
             ${renderPersonalSettings()}`;
     }
 
-    const HIDDEN_LABEL = { allocated: "Alokováno / Přiděleno", spent: "Vyčerpáno / Čerpáno", remaining: "Zbývá", note: "Poznámka" };
+    const HIDDEN_LABEL = { allocated: "Alokováno", spent: "Vyčerpáno", remaining: "Zbývá", note: "Poznámka" };
 
     /** Nastavení → Osobní nastavení: start, rozbalení, hustota, vlastní skryté sloupce. */
     function renderPersonalSettings() {
@@ -1404,7 +1404,7 @@
                 <h3>Podrobná práva v kapitolách</h3>
                 <p class="muted small">Co smí role s právem <b>úpravy</b> nebo <b>správce rozpočtu</b> v jednotlivých hlavních kapitolách (platí i pro jejich podkapitoly) a které sloupce nevidí.
                 Bez nastavení platí výchozí stav: úpravy smí vše kromě správy sloupců, čerpání po zdrojích a uzamykání položek, správce rozpočtu smí vše; nic není skryté. Zdroje mění jen správce rozpočtu a administrátor.
-                <b>Čerpání po zdrojích</b>: <i>nevidí</i> = role vidí jen součet ve sloupci Čerpáno, <i>vidí</i> = v okně položky vidí čerpání z jednotlivých zdrojů (položek ve zdrojích), <i>mění</i> = může ho i zadávat (jen s právem úpravy, u práva čtení platí jako <i>vidí</i>).
+                <b>Čerpání po zdrojích</b>: <i>nevidí</i> = role vidí jen součet ve sloupci Vyčerpáno, <i>vidí</i> = v okně položky vidí čerpání z jednotlivých zdrojů (položek ve zdrojích), <i>mění</i> = může ho i zadávat (jen s právem úpravy, u práva čtení platí jako <i>vidí</i>).
                 <b>Uzamykat položky</b> = na konci řádku položky je zaškrtávátko „konečná“; konečná položka je pro všechny jen pro čtení, jen alokaci lze vyrovnat s vyčerpáním (tlačítko na částce, smí ten, kdo mění alokaci).
                 Nastavení patří rozpočtu roku ${esc(ui.year)}; při založení dalšího roku kopií se přenese. Skryté sloupce se jen nezobrazují.
                 <b>Správa roků</b> = role smí ve výběru roku rok přejmenovat, smazat, uzavřít a odemknout (uzavřený rok je pro všechny jen ke čtení); platí pro celou roli bez ohledu na vybraný rozpočet.</p>
@@ -2426,7 +2426,7 @@
      */
     function itemForm(item, cols, kind, rights) {
         const r = rights || M.FULL_RIGHTS;
-        const a = kind === "income" ? ["Přiděleno (Kč)", "Čerpáno (Kč)"] : ["Alokováno (Kč)", "Vyčerpáno (Kč)"];
+        const a = ["Alokováno (Kč)", "Vyčerpáno (Kč)"];
         const visible = cols.filter(c => !r.hidden.has(c.id));
         const spent = spentFields(item, kind, r, a[1]);
         const amounts = [
@@ -2658,8 +2658,8 @@
     function historyFieldLabel(e, b) {
         const f = e.field || "";
         if (f === "name") return "Název";
-        if (f === "allocated") return e.kind === "income" ? "Přiděleno" : "Alokováno";
-        if (f === "spent") return e.kind === "income" ? "Čerpáno" : "Vyčerpáno";
+        if (f === "allocated") return "Alokováno";
+        if (f === "spent") return "Vyčerpáno";
         if (f === "note") return "Poznámka";
         if (f === "final") return "Konečná";
         if (f.startsWith("extra:")) {
@@ -2720,6 +2720,58 @@
         return vis.filter(e => !(e.field === "spent" && bySource.has(e.entity_id + "|" + e.at)));
     }
 
+    // filtry historie (Novinky / Rozpočet / Vše zvlášť), zaškrtnutí se pamatuje u účtu (prefs.historyFilters)
+    const HISTORY_FILTER_LABELS = { amounts: "Alokováno / Vyčerpáno", structure: "Kapitoly a položky", other: "Ostatní" };
+    const HISTORY_FILTER_SHORT = { amounts: "Částky" }; // úzký displej (aby se tři filtry vešly vedle sebe)
+    const HISTORY_FILTER_TITLES = {
+        amounts: "Změny částek Alokováno a Vyčerpáno (i čerpání ze zdrojů)",
+        structure: "Kapitoly, podkapitoly a položky: přidání, smazání, přesun, přejmenování",
+        other: "Ostatní změny: poznámky, hodnoty a správa sloupců, uzamčení položek…"
+    };
+    const historyFilters = tab => prefs.historyFilters[tab] || M.HISTORY_FILTERS.slice();
+    const historyFiltered = tab => historyFilters(tab).length < M.HISTORY_FILTERS.length;
+    /** Záznamy záložky, které uživatel smí vidět a které projdou zaškrtnutými filtry. */
+    const shownHistory = (tab, entries) => visibleHistory(entries).filter(e => M.historyMatches(e, historyFilters(tab)));
+
+    function bellFiltersHtml(tab) {
+        if (tab === "users") return "";
+        const on = historyFilters(tab);
+        return M.HISTORY_FILTERS.map(f => `<label class="check" title="${esc(HISTORY_FILTER_TITLES[f])}"><input type="checkbox" data-bell-filter="${f}"${on.indexOf(f) >= 0 ? " checked" : ""}> ${HISTORY_FILTER_SHORT[f] ? `<span class="hf-long">${esc(HISTORY_FILTER_LABELS[f])}</span><span class="hf-short">${esc(HISTORY_FILTER_SHORT[f])}</span>` : esc(HISTORY_FILTER_LABELS[f])}</label>`).join("");
+    }
+
+    function setHistoryFilter(tab, filter, checked) {
+        const next = new Set(historyFilters(tab));
+        if (checked) next.add(filter); else next.delete(filter);
+        const list = M.HISTORY_FILTERS.filter(f => next.has(f));
+        if (list.length === M.HISTORY_FILTERS.length) delete prefs.historyFilters[tab]; // vše zaškrtnuté = výchozí
+        else prefs.historyFilters[tab] = list;
+        savePrefs();
+        if (tab === "new") updateUnread();
+        renderBell();
+        fillFiltered(tab);
+    }
+
+    function updateUnread() {
+        const list = bell.lists.new;
+        if (!list || !list.loaded || list.first) return;
+        bell.unread = shownHistory("new", list.entries).length + (list.more ? 1 : 0);
+    }
+
+    /** Při zúženém filtru dočte starší záznamy, dokud jich není aspoň pár vidět (nejvýš několik stránek). */
+    async function fillFiltered(tab) {
+        const list = bell.lists[tab];
+        if (!list || !list.loaded || list.error || list.first || list.filling || tab === "users") return;
+        if (!historyFiltered(tab)) return;
+        list.filling = true;
+        try {
+            for (let i = 0; i < 6 && list.more && shownHistory(tab, list.entries).length < 20 && bell.lists[tab] === list; i++) {
+                await loadBellTab(tab, false, true);
+            }
+        } finally {
+            list.filling = false;
+        }
+    }
+
     function bellButton() {
         if (!hasHistory()) return "";
         const n = bell.seen ? 0 : bell.unread;
@@ -2728,7 +2780,7 @@
     }
 
     /** Načte (nebo doplní starší) záznamy záložky panelu. */
-    async function loadBellTab(tab, reset) {
+    async function loadBellTab(tab, reset, inner) {
         const list = reset || !bell.lists[tab] ? (bell.lists[tab] = { entries: [], before: null, more: false, error: "", loaded: false }) : bell.lists[tab];
         try {
             if (tab === "users") {
@@ -2756,8 +2808,9 @@
             list.error = err.message;
         }
         list.loaded = true;
-        if (tab === "new") bell.unread = visibleHistory(list.entries).length + (list.more ? 1 : 0);
+        if (tab === "new") updateUnread();
         renderBell();
+        if (!inner) await fillFiltered(tab);
     }
 
     function bellListHtml(tab) {
@@ -2770,15 +2823,18 @@
             return `<p class="hint">Vidí jen administrátor.</p><ol class="history-items">${rows.join("")}</ol>`;
         }
         if (list.first) return `<p class="hint">Toto je vaše první spuštění se záznamem historie. Příště tu uvidíte změny ostatních od vaší poslední návštěvy.</p>`;
-        const vis = visibleHistory(list.entries);
+        const vis = shownHistory(tab, list.entries);
         list.visible = vis;
+        if (!historyFilters(tab).length) return `<p class="hint">Zaškrtněte aspoň jeden filtr nahoře.</p>`;
         const rows = vis.map((e, i) => {
             const b = historyBudget(e);
             return `<li>${historyMeta(e, tab !== "budget")}<span class="history-text">${historyText(e, b)}</span></li>`;
         });
         const intro = tab === "new" ? `<p class="hint">Změny ostatních od vašeho posledního spuštění aplikace (${esc(fmtTime(store.lastOpened))}).</p>`
             : tab === "budget" ? `<p class="hint">Rozpočet ${esc(list.budget || "")}.</p>` : `<p class="hint">Všechny rozpočty, ke kterým máte přístup.</p>`;
-        return intro + (rows.length ? `<ol class="history-items">${rows.join("")}</ol>` : `<p class="hint">${tab === "new" ? "Žádné nové změny." : "Zatím žádné zaznamenané změny."}</p>`)
+        const none = historyFiltered(tab) && list.entries.length ? "Žádné změny odpovídající filtru." + (list.more ? " Starší záznamy načtete tlačítkem níže." : "")
+            : tab === "new" ? "Žádné nové změny." : "Zatím žádné zaznamenané změny.";
+        return intro + (rows.length ? `<ol class="history-items">${rows.join("")}</ol>` : `<p class="hint">${none}</p>`)
             + (list.more ? `<button type="button" class="btn btn-ghost btn-sm" data-bell-more>Načíst starší</button>` : "");
     }
 
@@ -2794,6 +2850,9 @@
         if (btn) btn.outerHTML = bellButton();
         if (!bell.open) return;
         $("bellTitle").textContent = tabs.find(t => t.id === bell.tab).label;
+        const filters = $("bellFilters");
+        filters.innerHTML = bellFiltersHtml(bell.tab);
+        filters.hidden = bell.tab === "users";
         $("bellList").innerHTML = bellListHtml(bell.tab);
         $("bellTabs").innerHTML = tabs.map(t => `<button type="button" role="tab" class="bell-tab${t.id === bell.tab ? " active" : ""}" aria-selected="${t.id === bell.tab}" data-bell-tab="${t.id}">
             ${lineIcon(t.icon)}<span>${esc(t.label)}</span>${t.id === "new" && bell.unread && !bell.seen ? `<span class="bell-badge">${bell.unread > 99 ? "99+" : bell.unread}</span>` : ""}</button>`).join("");
@@ -2835,6 +2894,10 @@
             if (bell.tab === "budget") { bell.budgetCode = null; }
             renderBell();
             if (bell.tab !== "new" || !bell.lists.new) loadBellTab(bell.tab, true);
+        });
+        $("bellFilters").addEventListener("change", e => {
+            const f = e.target.closest("[data-bell-filter]");
+            if (f) setHistoryFilter(bell.tab, f.getAttribute("data-bell-filter"), f.checked);
         });
         $("bellList").addEventListener("click", e => {
             if (e.target.closest("[data-bell-more]")) loadBellTab(bell.tab, false);
@@ -3554,7 +3617,7 @@
                    <div id="nyCopyOpts">
                      <fieldset class="ny-budgets"><legend>Rozpočty ke zkopírování</legend><div id="nyBudgets" class="ny-list"><p class="muted small">Načítám…</p></div></fieldset>
                      <label class="check"><input type="checkbox" name="structure" id="nyStructure" checked> Kopírovat strukturu (kapitoly, podkapitoly, položky, sloupce)</label>
-                     <label class="check"><input type="checkbox" name="amounts" id="nyAmounts" checked> Kopírovat naplánované a přidělené částky</label>
+                     <label class="check"><input type="checkbox" name="amounts" id="nyAmounts" checked> Kopírovat alokované částky</label>
                      <p class="muted small">Čerpání se do nového roku nekopíruje. Bez struktury vzniknou prázdné rozpočty se stejným názvem.${store.mode === "remote" ? " Přístupy uživatelů k rozpočtům platí i v novém roce." : ""}</p>
                    </div>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Založit", value: "ok", cls: "btn-primary" }],
@@ -3957,7 +4020,7 @@
                     + r.extra.map((v, i) => `<td${typeof v === "number" ? ` class="num"` : ""}>${esc(typeof v === "number" ? (r.extraCur[i] ? M.formatCurrency(v, r.extraCur[i]) : fmtNum.format(v)) : v)}</td>`).join("") + `</tr>`;
             }).join("");
             return `<section class="p-budget"><h2>${esc(b.name)} <small>${esc(y.year)}</small></h2>
-                <p class="p-sum">Zdroje ${amount(s.income)} (přijato ${amount(s.received)}) · Naplánováno na výdaje ${amount(s.allocated)} · Čerpáno ${amount(s.spent)} · K rozdělení ${amount(s.unassigned)} · Zbývá dočerpat ${amount(s.remaining)}</p>
+                <p class="p-sum">Zdroje ${amount(s.income)} (přijato ${amount(s.received)}) · Naplánováno na výdaje ${amount(s.allocated)} · Vyčerpáno ${amount(s.spent)} · K rozdělení ${amount(s.unassigned)} · Zbývá dočerpat ${amount(s.remaining)}</p>
                 <table><thead><tr><th>Číslo</th><th>Název</th><th class="num">Alokováno</th><th class="num">Vyčerpáno</th><th class="num">Zbývá</th><th>Poznámka</th>${names.map(n => `<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></section>`;
         }).join("");
         let el = $("printYear");
