@@ -1544,3 +1544,68 @@ do $$ begin
 end $$;
 delete from years where year in (2070, 2071);
 delete from roles where name = 'Úpravy REPRE';
+
+-- ---------------------------------------------------------------- podkapitoly mezi položkami (036)
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select create_year(2072);
+insert into budgets (year, code, name) values (2072, 'SVAZ', 'Svaz');
+create or replace function pg_temp.poradi(p_chapter uuid) returns text language sql as $$
+    select string_agg(n, ',' order by p) from (
+        select position p, name n from items where chapter_id = p_chapter
+        union all select position, '#' || name from chapters where parent_id = p_chapter) u
+$$;
+do $$
+declare
+    b uuid := (select id from budgets where year = 2072 and code = 'SVAZ');
+    inc uuid; e uuid; e2 uuid; s1 uuid; s2 uuid; a uuid; bb uuid; c uuid; x uuid;
+begin
+    inc := (add_chapter(b, 'income', null, 'Příjmy')).id;
+    perform add_item(inc, null, 'Dotace', 10000, 0, '', '{}');
+    e := (add_chapter(b, 'expense', null, 'Výdaje')).id;
+    e2 := (add_chapter(b, 'expense', null, 'Jiné')).id;
+    a := (add_item(e, null, 'A', 1, 0, '', '{}')).id;
+    s1 := (add_chapter(b, null, e, 'S1')).id;
+    bb := (add_item(e, null, 'B', 1, 0, '', '{}')).id; -- bez místa: za poslední položku, před podkapitolu
+    assert pg_temp.poradi(e) = 'A,B,#S1', 'nová položka před podkapitolou: ' || pg_temp.poradi(e);
+    -- podkapitola mezi položky
+    perform move_chapter(s1, null, e, null, 1);
+    assert pg_temp.poradi(e) = 'A,#S1,B', 'podkapitola mezi položkami: ' || pg_temp.poradi(e);
+    -- položka na konkrétní místo, i za podkapitolu
+    c := (add_item(e, 0, 'C', 1, 0, '', '{}')).id;
+    assert pg_temp.poradi(e) = 'C,A,#S1,B', pg_temp.poradi(e);
+    perform move_item(c, null, e, 2);
+    assert pg_temp.poradi(e) = 'A,#S1,C,B', 'přesun za podkapitolu: ' || pg_temp.poradi(e);
+    -- přesun podkapitoly ve stejné kapitole dolů (dřív se místo posunulo o jedno)
+    s2 := (add_chapter(b, null, e, 'S2')).id;
+    assert pg_temp.poradi(e) = 'A,#S1,C,B,#S2', 'nová podkapitola na konec: ' || pg_temp.poradi(e);
+    perform move_chapter(s1, null, e, null, 3);
+    assert pg_temp.poradi(e) = 'A,C,B,#S1,#S2', 'posun podkapitoly dolů: ' || pg_temp.poradi(e);
+    perform move_chapter(s2, null, e, null, 0);
+    assert pg_temp.poradi(e) = '#S2,A,C,B,#S1', 'posun podkapitoly nahoru: ' || pg_temp.poradi(e);
+    -- přesun do jiné kapitoly na místo mezi položkami, smazání drží souvislé pořadí
+    x := (add_item(e2, null, 'X', 1, 0, '', '{}')).id;
+    perform add_item(e2, null, 'Y', 1, 0, '', '{}');
+    perform move_chapter(s1, null, e2, null, 1);
+    assert pg_temp.poradi(e2) = 'X,#S1,Y', 'do jiné kapitoly mezi položky: ' || pg_temp.poradi(e2);
+    assert pg_temp.poradi(e) = '#S2,A,C,B', pg_temp.poradi(e);
+    perform delete_item(x, (select version from items where id = x));
+    assert (select string_agg(position::text, ',' order by position) from (
+        select position from items where chapter_id = e2 union all select position from chapters where parent_id = e2) u) = '0,1',
+        'souvislé pořadí po smazání';
+    perform delete_chapter(s2, (select version from chapters where id = s2));
+    assert (select min(position) from items where chapter_id = e) = 0, 'přečíslováno po smazání podkapitoly';
+    -- hlavní kapitoly dál zvlášť
+    perform move_chapter(e2, null, null, 'expense', 0);
+    assert (select position from chapters where id = e2) = 0 and (select position from chapters where id = e) = 1, 'hlavní kapitoly';
+end $$;
+reset role;
+do $$
+declare
+    e2 uuid := (select c.id from chapters c join budgets b on b.id = c.budget_id where b.year = 2072 and c.name = 'Jiné');
+begin
+    -- Jiné: S1, Y → podkapitola 1.1, položka za ní 1.2 (historie čísluje stejně jako aplikace)
+    assert _chapter_number((select id from chapters where parent_id = e2)) = '1.1', 'číslo podkapitoly';
+    assert _item_number_at(e2, (select position from items where chapter_id = e2)) = '1.2', 'číslo položky za podkapitolou';
+end $$;
+delete from years where year = 2072;

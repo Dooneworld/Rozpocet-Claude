@@ -32,6 +32,25 @@
         items: [], children: [], version: r.version, updatedAt: r.updated_at, updatedBy: r.updated_by
     });
 
+    /**
+     * Místa podkapitol mezi položkami: položky a podkapitoly jedné kapitoly mají v databázi společné pořadí
+     * (position, migrace 036). Podkapitola dostane at = počet položek kapitoly s menším pořadím.
+     */
+    function attachSlots(chapterRows, itemRows) {
+        const itemPos = new Map();
+        itemRows.forEach(r => {
+            if (!itemPos.has(r.chapter_id)) itemPos.set(r.chapter_id, []);
+            itemPos.get(r.chapter_id).push(Number(r.position) || 0);
+        });
+        const at = new Map();
+        chapterRows.forEach(r => {
+            if (!r.parent_id) return;
+            const pos = Number(r.position) || 0;
+            at.set(r.id, (itemPos.get(r.parent_id) || []).filter(p => p < pos).length);
+        });
+        return at;
+    }
+
     /** Převede chybu z Supabase na srozumitelnou českou zprávu. */
     function friendlyError(error) {
         if (!error) return new Error("Neznámá chyba.");
@@ -293,7 +312,8 @@
                 id: b.id, code: b.code, name: b.name, expense: [], income: []
             }));
             const budgetById = new Map(built.map(b => [b.id, b]));
-            chapters.forEach(r => byId.set(r.id, Object.assign(toChapter(r), { _row: r })));
+            const slotOf = attachSlots(chapters, items);
+            chapters.forEach(r => byId.set(r.id, Object.assign(toChapter(r), { _row: r }, slotOf.has(r.id) ? { at: slotOf.get(r.id) } : {})));
             chapters.forEach(r => {
                 const ch = byId.get(r.id);
                 const parent = r.parent_id ? byId.get(r.parent_id) : null;
@@ -340,7 +360,9 @@
             ]);
             const built = budgets.map(b => ({ id: b.id, code: b.code, name: b.name, expense: [], income: [] }));
             const budgetById = new Map(built.map(b => [b.id, b]));
-            const byId = new Map(chapters.map(r => [r.id, { id: r.id, name: r.name, items: [], children: [], columns: [] }]));
+            const slotOf = attachSlots(chapters, items);
+            const byId = new Map(chapters.map(r => [r.id, Object.assign({ id: r.id, name: r.name, items: [], children: [], columns: [] },
+                slotOf.has(r.id) ? { at: slotOf.get(r.id) } : {})]));
             chapters.forEach(r => {
                 const ch = byId.get(r.id);
                 const parent = r.parent_id ? byId.get(r.parent_id) : null;
@@ -578,6 +600,21 @@
             if (b) fn(M.deepClone(b));
         },
 
+        /**
+         * Pořadí, které po operaci fn (nanečisto na kopii) bude mít položka nebo podkapitola id mezi položkami
+         * a podkapitolami své kapitoly – to databáze dostane jako p_index (společné pořadí, migrace 036).
+         * Hlavní kapitola: pořadí mezi hlavními kapitolami. fn může vrátit id nového záznamu.
+         */
+        _placed(b, id, fn) {
+            const c = M.deepClone(b);
+            const made = fn(c);
+            const key = id || (made && made.id);
+            const pos = M.entryPos(c, key);
+            if (pos) return pos.index;
+            const f = M.findChapter(c, key);
+            return f ? f.index : null;
+        },
+
         // ---------------------------------------------------------------- kapitoly
         async addChapter(b, kind, parentId, data) {
             await this._rpc("add_chapter", {
@@ -595,27 +632,31 @@
         },
         async shiftChapter(b, id, delta) {
             const f = M.findChapter(b, id);
-            const target = f.index + delta;
-            if (target < 0 || target >= f.siblings.length) return;
+            if (!f) return;
+            const c = M.deepClone(b);
+            if (!M.shiftChapter(c, id, delta)) return;
             await this._rpc("move_chapter", {
-                p_chapter: id, p_version: null, p_parent: f.parent ? f.parent.id : null, p_kind: f.kind, p_index: target
+                p_chapter: id, p_version: null, p_parent: f.parent ? f.parent.id : null, p_kind: f.kind,
+                p_index: this._placed(b, id, x => M.shiftChapter(x, id, delta))
             });
         },
         async moveChapter(b, id, target) {
             this._dry(b, c => M.moveChapter(c, id, target));
+            const index = target.parentId || typeof target.index === "number"
+                ? this._placed(b, id, x => M.moveChapter(x, id, target)) : null;
             await this._rpc("move_chapter", {
-                p_chapter: id, p_version: null, p_parent: target.parentId || null, p_kind: target.kind || null,
-                p_index: typeof target.index === "number" ? target.index : null
+                p_chapter: id, p_version: null, p_parent: target.parentId || null, p_kind: target.kind || null, p_index: index
             });
         },
 
         // ---------------------------------------------------------------- položky
         async addItem(b, chapterId, data, position) {
             this._dry(b, c => M.addItem(c, chapterId, data));
+            const index = this._placed(b, null, c => M.addItem(c, chapterId, data, position));
             const sources = M.cleanSources(data.sources);
             const withSources = Object.keys(sources).length > 0;
             const row = await this._rpc("add_item", {
-                p_chapter: chapterId, p_index: typeof position === "number" ? position : null, p_name: data.name,
+                p_chapter: chapterId, p_index: index, p_name: data.name,
                 p_allocated: M.toAmount(data.allocated), p_spent: withSources ? 0 : M.toAmount(data.spent), p_note: data.note || "",
                 p_extra: data.extra || {}
             });
@@ -709,14 +750,19 @@
         },
         async shiftItem(b, id, delta) {
             const f = M.findItem(b, id);
-            const target = f.index + delta;
-            if (target < 0 || target >= f.chapter.items.length) return;
-            await this._rpc("move_item", { p_item: id, p_version: null, p_target: f.chapter.id, p_index: target });
+            if (!f) return;
+            const c = M.deepClone(b);
+            if (!M.shiftItem(c, id, delta)) return;
+            await this._rpc("move_item", {
+                p_item: id, p_version: null, p_target: f.chapter.id, p_index: this._placed(b, id, x => M.shiftItem(x, id, delta))
+            });
         },
-        async moveItem(b, id, targetChapterId, position) {
+        /** position = pořadí mezi položkami cíle, mixed = pořadí mezi položkami i podkapitolami cíle (má přednost). */
+        async moveItem(b, id, targetChapterId, position, mixed) {
             this._dry(b, c => M.moveItem(c, id, targetChapterId));
             await this._rpc("move_item", {
-                p_item: id, p_version: null, p_target: targetChapterId, p_index: typeof position === "number" ? position : null
+                p_item: id, p_version: null, p_target: targetChapterId,
+                p_index: this._placed(b, id, c => M.moveItem(c, id, targetChapterId, position, mixed))
             });
         },
 

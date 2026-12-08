@@ -189,8 +189,8 @@
         async shiftItem(b, id, delta) {
             this._mutate(delta < 0 ? "Položka posunuta nahoru" : "Položka posunuta dolů", () => M.shiftItem(b, id, delta));
         },
-        async moveItem(b, id, targetChapterId, position) {
-            this._mutate("Položka přesunuta", () => M.moveItem(b, id, targetChapterId, position));
+        async moveItem(b, id, targetChapterId, position, mixed) {
+            this._mutate("Položka přesunuta", () => M.moveItem(b, id, targetChapterId, position, mixed));
         },
         async setItemFinal(b, id, final) {
             this._mutate(final ? "Položka uzamčena" : "Položka odemčena", () => M.setItemFinal(b, id, final));

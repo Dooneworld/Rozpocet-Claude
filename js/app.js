@@ -832,7 +832,8 @@
         const b = currentBudget();
         const collapsed = !ui.search && isCollapsed(b, ch.id);
         const items = ch.items.map((it, i) => ({ it, i })).filter(x => !ui.search || itemMatches(x.it) || matchesSearch(ch.name));
-        const children = ch.children.filter(chapterMatches);
+        const shownItems = new Set(items.map(x => x.i));
+        const children = ch.children.filter(chapterMatches); // podkapitoly stojí mezi položkami (M.entries)
         const rights = store.chapterRights(b, info.root.id);
         const cols = tableColumns(info.root, rights);
         const hid = viewHidden(rights);
@@ -842,7 +843,7 @@
         <article class="chapter depth-${Math.min(info.depth, 4)}" style="--lvl:${info.depth - 1};${info.depth === 1 ? xcolsStyle(ch) : ""}" data-chapter="${esc(ch.id)}">
             ${info.depth === 1 ? renderColumnHead(ch, info.kind) : ""}
             <div class="row chapter-row${collapsed ? " collapsed" : ""}${move ? " can-move" : ""}">
-                ${move ? `<span class="grip" data-grip-chapter="${esc(ch.id)}" title="Přetažením přesunete podkapitolu; puštěním na jinou podkapitolu ji do ní vnoříte" aria-hidden="true"></span>` : ""}
+                ${move ? `<span class="grip" data-grip-chapter="${esc(ch.id)}" title="Přetažením přesunete podkapitolu, i mezi položky; puštěním doprostřed záhlaví jiné podkapitoly ji do ní vnoříte" aria-hidden="true"></span>` : ""}
                 <button type="button" class="toggle" data-action="toggle" data-id="${esc(ch.id)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Rozbalit" : "Sbalit"} kapitolu">${collapsed ? "▸" : "▾"}</button>
                 <span class="c-num">${esc(info.number)}</span>
                 <span class="c-name">
@@ -854,8 +855,9 @@
             </div>
             ${collapsed ? "" : `
             <div class="chapter-body">
-                ${items.map(({ it, i }) => renderItem(b, it, M.itemNumber(info, ch, i), info, rights, cols, hid)).join("")}
-                ${children.map(c => renderChapter(c, infos)).join("")}
+                ${M.entries(ch).map(e => e.type === "item"
+                    ? (shownItems.has(e.index) ? renderItem(b, e.item, M.itemNumber(info, ch, e.index), info, rights, cols, hid) : "")
+                    : (children.includes(e.chapter) ? renderChapter(e.chapter, infos) : "")).join("")}
                 ${rights.structure ? `<div class="row add-row">
                     <button type="button" class="btn btn-ghost btn-sm" data-action="add-item" data-id="${esc(ch.id)}">+ Položka</button>
                     <button type="button" class="btn btn-ghost btn-sm" data-action="add-sub" data-id="${esc(ch.id)}">+ Podkapitola</button>
@@ -2912,9 +2914,10 @@
         const version = f.item.version;
         const rights = store.chapterRights(b, f.chapterInfo.root.id);
         const final = M.isFinal(f.item); // konečná položka: jen přesuny a vložení nové pod ni (ne úpravy a smazání)
+        const at = M.entryPos(b, itemId); // posun o jedno místo mezi položkami a podkapitolami
         const choice = await actionSheet(num + " " + (f.item.name || "Položka"), (final ? [] : [{ label: "Upravit", value: "edit" }]).concat(rights.structure ? [
-            { label: "Posunout nahoru", value: "up", disabled: f.index === 0 },
-            { label: "Posunout dolů", value: "down", disabled: f.index === f.chapter.items.length - 1 }
+            { label: "Posunout nahoru", value: "up", disabled: at.index === 0 },
+            { label: "Posunout dolů", value: "down", disabled: at.index === at.count - 1 }
         ].concat(final ? [{ label: "Přesunout do jiné kapitoly…", value: "move" }, { label: "Vložit novou položku pod", value: "insert" }] : [
             { label: "Přesunout do jiné kapitoly…", value: "move" },
             { label: "Vložit novou položku pod", value: "insert" },
@@ -3023,15 +3026,16 @@
     }
 
     /**
-     * Přesune položku do kapitoly (index = pořadí v cílové kapitole, undefined = na konec). Má-li cílová
+     * Přesune položku do kapitoly (index = pořadí mezi položkami cílové kapitoly, undefined = za poslední položku;
+     * mixed = pořadí mezi položkami i podkapitolami, má přednost). Má-li cílová
      * hlavní kapitola jiné volitelné sloupce a položka v nich vyplněné hodnoty, nejdřív se zeptá.
      */
-    async function moveItemTo(itemId, chapterId, index) {
+    async function moveItemTo(itemId, chapterId, index, mixed) {
         const b = currentBudget();
         if (!b || !M.findItem(b, itemId) || !M.findChapter(b, chapterId)) return;
         const lost = M.moveItemLostColumns(b, itemId, chapterId);
         if (lost.length && !(await confirmColumnLoss(b, itemId, chapterId, lost))) return;
-        await runSafe("Položka přesunuta", () => store.moveItem(currentBudget(), itemId, chapterId, index));
+        await runSafe("Položka přesunuta", () => store.moveItem(currentBudget(), itemId, chapterId, index, mixed));
     }
 
     function confirmColumnLoss(b, itemId, chapterId, lost) {
@@ -3068,7 +3072,13 @@
     const DROP_CLASSES = ["drop-before", "drop-after", "drop-into", "drop-denied", "drop-below"];
     const DROP_SELECTOR = DROP_CLASSES.map(c => ".tree ." + c).join(", ");
 
-    /** Kam by položka (nebo podkapitola) spadla v bodě x, y: { chapterId, index, el, cls } nebo null (nelze). */
+    /**
+     * Kam by položka (nebo podkapitola) spadla v bodě x, y: { chapterId, mixed, el, cls } nebo null (nelze).
+     * mixed = pořadí mezi položkami i podkapitolami cílové kapitoly (před vyjmutím přetahované položky).
+     * Řádek položky: horní půlka = před ni, dolní = za ni. Záhlaví podkapitoly: horní část = před podkapitolu,
+     * dolní část = za celou podkapitolu, prostředek (a záhlaví hlavní kapitoly) = na začátek kapitoly.
+     * Řádek „+ Položka“ = na konec kapitoly.
+     */
     function itemDropAt(x, y) {
         if (itemDrag && itemDrag.type === "chapter") return chapterDropAt(x, y);
         const b = currentBudget();
@@ -3076,58 +3086,75 @@
         if (!b || !hit || !itemDrag) return null;
         const row = hit.closest(".item-row[data-item], .chapter-row, .add-row");
         if (!row || !row.closest(".tree")) return null;
-        let chapterId, index, cls;
+        let chapterId, mixed, el = row, cls;
+        const r = row.getBoundingClientRect();
+        const rel = (y - r.top) / (r.height || 1);
         if (row.classList.contains("item-row")) {
             const f = M.findItem(b, row.getAttribute("data-item"));
             if (!f) return null;
-            const r = row.getBoundingClientRect();
-            const after = y > r.top + r.height / 2;
+            const after = rel > 0.5;
             chapterId = f.chapter.id;
-            index = f.index + (after ? 1 : 0);
+            mixed = M.itemEntryIndex(f.chapter, f.index) + (after ? 1 : 0);
             cls = after ? "drop-after" : "drop-before";
         } else {
             const art = row.closest("[data-chapter]");
             const t = art && M.findChapter(b, art.getAttribute("data-chapter"));
             if (!t) return null;
-            chapterId = t.chapter.id;
-            // na záhlaví kapitoly = na začátek jejích položek, na řádek „+ Položka“ = na konec
-            index = row.classList.contains("add-row") ? t.chapter.items.length : 0;
-            cls = row.classList.contains("add-row") ? "drop-before" : "drop-into";
+            if (row.classList.contains("add-row")) {
+                chapterId = t.chapter.id; mixed = M.entries(t.chapter).length; cls = "drop-before";
+            } else if (t.depth > 1 && rel < 0.3) {
+                chapterId = t.parent.id; mixed = M.childEntryIndex(t.parent, t.index); cls = "drop-before";
+            } else if (t.depth > 1 && rel > 0.7) {
+                chapterId = t.parent.id; mixed = M.childEntryIndex(t.parent, t.index) + 1; el = art; cls = "drop-below";
+            } else {
+                chapterId = t.chapter.id; mixed = 0; cls = "drop-into";
+            }
         }
         if (!canEdit() || !rightsFor(chapterId).structure) return { el: row, cls: "drop-denied", denied: true };
-        return { chapterId, index, el: row, cls };
+        return { chapterId, mixed, el, cls };
     }
 
     /**
-     * Kam by podkapitola spadla: horní část záhlaví podkapitoly = před ni, dolní část = za ni (za celý její obsah),
-     * prostředek záhlaví (a záhlaví hlavní kapitoly) = vnořit do ní jako poslední podkapitolu (o úroveň níž),
-     * řádek „+ Položka / + Podkapitola“ = na konec podkapitol té kapitoly.
-     * Vrací { parentId, index, el, cls } nebo null (na sebe ani do vlastního podstromu nelze).
+     * Kam by podkapitola spadla: na řádek položky = před ni / za ni (horní / dolní půlka), horní část záhlaví
+     * podkapitoly = před ni, dolní část = za ni (za celý její obsah), prostředek záhlaví (a záhlaví hlavní
+     * kapitoly) = vnořit do ní na konec (o úroveň níž), řádek „+ Položka / + Podkapitola“ = na konec té kapitoly.
+     * Vrací { parentId, mixed, el, cls } (mixed = pořadí mezi položkami i podkapitolami cíle před vyjmutím)
+     * nebo null (na sebe ani do vlastního podstromu nelze).
      */
     function chapterDropAt(x, y) {
         const b = currentBudget();
         const hit = document.elementFromPoint(x, y);
         if (!b || !hit || !itemDrag) return null;
-        const row = hit.closest(".chapter-row, .add-row");
+        const row = hit.closest(".item-row[data-item], .chapter-row, .add-row");
         if (!row || !row.closest(".tree")) return null;
-        const art = row.closest("[data-chapter]");
-        const t = art && M.findChapter(b, art.getAttribute("data-chapter"));
         const src = M.findChapter(b, itemDrag.id);
-        if (!t || !src || M.isInSubtree(src.chapter, t.chapter.id)) return null;
-        let parentId, index, el = row, cls;
+        if (!src) return null;
+        let parentId, mixed, el = row, cls;
         const r = row.getBoundingClientRect();
         const rel = (y - r.top) / (r.height || 1);
-        if (row.classList.contains("add-row")) {
-            parentId = t.chapter.id; index = t.chapter.children.length; cls = "drop-before";
-        } else if (t.depth > 1 && rel < 0.3) {
-            parentId = t.parent.id; index = t.index; cls = "drop-before";
-        } else if (t.depth > 1 && rel > 0.7) {
-            parentId = t.parent.id; index = t.index + 1; el = art; cls = "drop-below";
+        if (row.classList.contains("item-row")) {
+            const f = M.findItem(b, row.getAttribute("data-item"));
+            if (!f || M.isInSubtree(src.chapter, f.chapter.id)) return null;
+            const after = rel > 0.5;
+            parentId = f.chapter.id;
+            mixed = M.itemEntryIndex(f.chapter, f.index) + (after ? 1 : 0);
+            cls = after ? "drop-after" : "drop-before";
         } else {
-            parentId = t.chapter.id; index = t.chapter.children.length; cls = "drop-into";
+            const art = row.closest("[data-chapter]");
+            const t = art && M.findChapter(b, art.getAttribute("data-chapter"));
+            if (!t || M.isInSubtree(src.chapter, t.chapter.id)) return null;
+            if (row.classList.contains("add-row")) {
+                parentId = t.chapter.id; mixed = M.entries(t.chapter).length; cls = "drop-before";
+            } else if (t.depth > 1 && rel < 0.3) {
+                parentId = t.parent.id; mixed = M.childEntryIndex(t.parent, t.index); cls = "drop-before";
+            } else if (t.depth > 1 && rel > 0.7) {
+                parentId = t.parent.id; mixed = M.childEntryIndex(t.parent, t.index) + 1; el = art; cls = "drop-below";
+            } else {
+                parentId = t.chapter.id; mixed = M.entries(t.chapter).length; cls = "drop-into";
+            }
         }
         if (!canEdit() || !rightsFor(parentId).structure) return { el: row, cls: "drop-denied", denied: true };
-        return { parentId, index, el, cls };
+        return { parentId, mixed, el, cls };
     }
 
     function markItemDrop(t) {
@@ -3171,23 +3198,25 @@
             if (t.denied) { toast("Do této kapitoly nemáte oprávnění přesouvat podkapitoly."); return; }
             const fc = M.findChapter(currentBudget(), d.id);
             if (!fc) return;
-            let index = t.index;
+            let mixed = t.mixed;
             if (fc.parent && fc.parent.id === t.parentId) {
-                if (fc.index < index) index--; // kapitola se nejdřív vyjme
-                if (index === fc.index) return;
+                const from = M.childEntryIndex(fc.parent, fc.index);
+                if (from < mixed) mixed--; // kapitola se nejdřív vyjme
+                if (mixed === from) return;
             }
-            moveChapterTo(d.id, { parentId: t.parentId, index });
+            moveChapterTo(d.id, { parentId: t.parentId, mixed });
             return;
         }
         if (t.denied) { toast("Do této kapitoly nemáte oprávnění přesouvat položky."); return; }
         const f = M.findItem(currentBudget(), d.id);
         if (!f) return;
-        let to = t.index;
+        let to = t.mixed;
         if (t.chapterId === f.chapter.id) {
-            if (f.index < to) to--; // položka se nejdřív vyjme
-            if (to === f.index) return;
+            const from = M.itemEntryIndex(f.chapter, f.index);
+            if (from < to) to--; // položka se nejdřív vyjme
+            if (to === from) return;
         }
-        moveItemTo(d.id, t.chapterId, to);
+        moveItemTo(d.id, t.chapterId, undefined, to);
     }
 
     /** Při tažení u horního/dolního okraje okna stránka sama posouvá. */
@@ -3518,14 +3547,15 @@
         const rights = store.chapterRights(b, f.root.id);
         // hlavní kapitolu přesouvá a maže jen správce rozpočtu (s právem ke struktuře); podkapitoly ten, kdo smí měnit strukturu
         const place = f.depth === 1 ? canManageBudget() && rights.structure : rights.structure;
+        const at = M.entryPos(b, chapterId); // podkapitola: místo mezi položkami a podkapitolami (hlavní: null)
         const entries = [];
         if (rights.structure) entries.push(
             { label: "Upravit název a údaje", value: "edit" },
             { label: "Přidat položku", value: "add-item" },
             { label: "Přidat podkapitolu", value: "add-sub" });
         if (place) entries.push(
-            { label: "Posunout nahoru", value: "up", disabled: f.index === 0 },
-            { label: "Posunout dolů", value: "down", disabled: f.index === f.siblings.length - 1 },
+            { label: "Posunout nahoru", value: "up", disabled: (at ? at.index : f.index) === 0 },
+            { label: "Posunout dolů", value: "down", disabled: at ? at.index === at.count - 1 : f.index === f.siblings.length - 1 },
             { label: "Přesunout jinam…", value: "move" });
         if (rights.columns || canManageBudget()) entries.push({ label: "Sloupce kapitoly…", value: "columns" });
         if (place) entries.push({ sep: true }, { label: "Smazat kapitolu", value: "delete", danger: true });
@@ -3586,7 +3616,8 @@
     }
 
     /**
-     * Přesune kapitolu i s obsahem. target = { parentId, kind?, index? } (index = pořadí mezi podkapitolami cíle).
+     * Přesune kapitolu i s obsahem. target = { parentId, kind?, index?, mixed? } (index = pořadí mezi podkapitolami cíle,
+     * mixed = pořadí mezi položkami i podkapitolami cíle).
      * Má-li cílová hlavní kapitola jiné volitelné sloupce a položky kapitoly v nich vyplněné hodnoty, nejdřív se zeptá.
      */
     async function moveChapterTo(chapterId, target) {
