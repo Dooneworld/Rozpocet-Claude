@@ -340,9 +340,10 @@
     function walkChapters(budget, cb) {
         [KIND.EXPENSE, KIND.INCOME].forEach(kind => {
             const visit = (list, parent, root, depth, parentNumber) => {
-                const offset = parent ? parent.items.length : 0; // podkapitoly následují za přímými položkami
+                // podkapitola se čísluje podle místa mezi přímými položkami nadřazené kapitoly
+                const at = parent ? slots(parent) : null;
                 list.forEach((ch, index) => {
-                    const number = depth === 1 ? String(index + 1) : parentNumber + "." + (offset + index + 1);
+                    const number = depth === 1 ? String(index + 1) : parentNumber + "." + (at[index] + index + 1);
                     const r = root || ch;
                     cb(ch, { kind, depth, parent, root: r, siblings: list, index, number });
                     visit(ch.children, ch, r, depth + 1, number);
@@ -378,9 +379,78 @@
         return found;
     }
 
-    /** Číslo položky: číslo kapitoly + pořadí položky (přímé položky jsou před podkapitolami). */
+    /** Číslo položky: číslo kapitoly + pořadí položky mezi přímými položkami a podkapitolami kapitoly. */
     function itemNumber(chapterInfo, chapter, index) {
-        return chapterInfo.number + "." + (index + 1);
+        return chapterInfo.number + "." + (itemEntryIndex(chapter, index) + 1);
+    }
+
+    // ------------------------------------------------------------ společné pořadí položek a podkapitol
+    // Podkapitola může stát kdekoli mezi přímými položkami nadřazené kapitoly. Místo si nese v údaji
+    // at = kolik přímých položek nadřazené kapitoly je před ní (bez údaje = za všemi položkami, jako dřív).
+    // Pole items a children zůstávají každé ve svém pořadí; společné pořadí = entries().
+
+    /** Skutečná místa podkapitol (neklesající, v rozsahu 0..počet položek), v pořadí pole children. */
+    function slots(chapter) {
+        const n = chapter.items.length;
+        let prev = 0;
+        return chapter.children.map(c => {
+            const a = typeof c.at === "number" && c.at >= 0 ? Math.min(Math.floor(c.at), n) : n;
+            prev = Math.max(prev, a);
+            return prev;
+        });
+    }
+
+    /** Společné pořadí přímého obsahu kapitoly: [{ type: "item"|"chapter", item|chapter, index }]. */
+    function entries(chapter) {
+        const at = slots(chapter);
+        const out = [];
+        let c = 0;
+        for (let i = 0; i <= chapter.items.length; i++) {
+            while (c < at.length && at[c] <= i) { out.push({ type: "chapter", chapter: chapter.children[c], index: c }); c++; }
+            if (i < chapter.items.length) out.push({ type: "item", item: chapter.items[i], index: i });
+        }
+        return out;
+    }
+
+    /** Nastaví obsah kapitoly podle společného pořadí (doplní podkapitolám údaj at). */
+    function setEntries(chapter, list) {
+        const items = [], children = [];
+        list.forEach(e => {
+            if (e.type === "item") items.push(e.item);
+            else { e.chapter.at = items.length; children.push(e.chapter); }
+        });
+        chapter.items = items;
+        chapter.children = children;
+    }
+
+    /** Pořadí položky (index v items) ve společném pořadí kapitoly. */
+    function itemEntryIndex(chapter, index) {
+        return index + slots(chapter).filter(a => a <= index).length;
+    }
+
+    /** Pořadí podkapitoly (index v children) ve společném pořadí nadřazené kapitoly. */
+    function childEntryIndex(chapter, index) {
+        return slots(chapter)[index] + index;
+    }
+
+    /** Přesune záznam (položku nebo podkapitolu) ve společném pořadí kapitoly z from na to (to = po vyjmutí). */
+    function moveEntry(chapter, from, to) {
+        const list = entries(chapter);
+        const [e] = list.splice(from, 1);
+        list.splice(Math.max(0, Math.min(to, list.length)), 0, e);
+        setEntries(chapter, list);
+    }
+
+    /**
+     * Kde je položka nebo podkapitola ve společném pořadí své kapitoly: { chapter, index, count } (count = počet
+     * záznamů kapitoly), nebo null (neexistuje nebo jde o hlavní kapitolu).
+     */
+    function entryPos(budget, id) {
+        const it = findItem(budget, id);
+        if (it) return { chapter: it.chapter, index: itemEntryIndex(it.chapter, it.index), count: it.chapter.items.length + it.chapter.children.length };
+        const f = findChapter(budget, id);
+        if (!f || !f.parent) return null;
+        return { chapter: f.parent, index: childEntryIndex(f.parent, f.index), count: f.parent.items.length + f.parent.children.length };
     }
 
     function isInSubtree(rootChapter, chapterId) {
@@ -948,6 +1018,7 @@
         if (parentId) {
             const p = findChapter(budget, parentId);
             if (!p) throw new Error("Nadřazená kapitola neexistuje.");
+            ch.at = p.chapter.items.length; // na konec kapitoly (za položky i podkapitoly)
             p.chapter.children.push(ch);
         } else {
             if (kind !== KIND.EXPENSE && kind !== KIND.INCOME) throw new Error("Neznámý druh kapitoly.");
@@ -988,11 +1059,7 @@
         if (sourcesSum(it) > it.spent + 1e-9) throw new Error("Vyčerpáno nesmí být menší než součet čerpání ze zdrojů.");
         checkSourceLimits(budget, null, f.kind, it);
         checkPlanMove(budget, null, f.kind, it.allocated);
-        if (typeof position === "number" && position >= 0 && position <= f.chapter.items.length) {
-            f.chapter.items.splice(position, 0, it);
-        } else {
-            f.chapter.items.push(it);
-        }
+        insertItem(f.chapter, it, position);
         syncSourceSpent(budget);
         return it;
     }
@@ -1036,22 +1103,55 @@
         checkNotFinal(f.item);
         if (f.chapterInfo.kind === KIND.INCOME) checkSourcesUnused(budget, [f.item], "položku smazat");
         checkPlanMove(budget, f.chapterInfo.kind, null, f.item.allocated);
-        f.chapter.items.splice(f.index, 1);
+        removeItem(f.chapter, f.index);
         syncSourceSpent(budget);
     }
 
-    /** Posune položku o delta (−1 nahoru, +1 dolů) v rámci kapitoly. */
+    /**
+     * Vloží položku do kapitoly. position = pořadí mezi položkami (nová je hned za položkou position − 1,
+     * tedy před podkapitolami, které za ní stojí); bez něj za poslední položku.
+     */
+    function insertItem(chapter, item, position, mixed) {
+        const list = entries(chapter);
+        const n = chapter.items.length;
+        let k;
+        if (typeof mixed === "number") k = Math.max(0, Math.min(Math.floor(mixed), list.length));
+        else {
+            const p = typeof position === "number" && position >= 0 && position <= n ? position : n;
+            k = p === 0 ? 0 : itemEntryIndex(chapter, p - 1) + 1;
+        }
+        list.splice(k, 0, { type: "item", item });
+        setEntries(chapter, list);
+    }
+
+    /** Vyjme položku z kapitoly (podkapitoly zůstanou na svých místech mezi ostatními položkami). */
+    function removeItem(chapter, index) {
+        const list = entries(chapter);
+        list.splice(itemEntryIndex(chapter, index), 1);
+        setEntries(chapter, list);
+    }
+
+    /** Posune položku o delta (−1 nahoru, +1 dolů) v rámci kapitoly – o jedno místo mezi položkami a podkapitolami. */
     function shiftItem(budget, itemId, delta) {
         const f = findItem(budget, itemId);
         if (!f) throw new Error("Položka neexistuje.");
-        return shiftInList(f.chapter.items, f.index, delta);
+        const from = itemEntryIndex(f.chapter, f.index);
+        const to = from + delta;
+        if (to < 0 || to >= f.chapter.items.length + f.chapter.children.length) return false;
+        moveEntry(f.chapter, from, to);
+        return true;
     }
 
-    /** Posune kapitolu o delta mezi sourozenci. */
+    /** Posune kapitolu o delta: hlavní mezi hlavními, podkapitolu o jedno místo mezi položkami a podkapitolami. */
     function shiftChapter(budget, chapterId, delta) {
         const f = findChapter(budget, chapterId);
         if (!f) throw new Error("Kapitola neexistuje.");
-        return shiftInList(f.siblings, f.index, delta);
+        if (!f.parent) return shiftInList(f.siblings, f.index, delta);
+        const from = childEntryIndex(f.parent, f.index);
+        const to = from + delta;
+        if (to < 0 || to >= f.parent.items.length + f.parent.children.length) return false;
+        moveEntry(f.parent, from, to);
+        return true;
     }
 
     function shiftInList(list, index, delta) {
@@ -1082,10 +1182,11 @@
     }
 
     /**
-     * Přesune položku do jiné kapitoly (na konec, nebo na zadanou pozici). Jiná hlavní kapitola se stejnými
+     * Přesune položku do jiné kapitoly (za poslední položku, nebo na zadanou pozici). Jiná hlavní kapitola se stejnými
      * sloupci hodnoty zachová, s jinými sloupci dostane položka sloupce cíle s prázdnými hodnotami.
+     * position = pořadí mezi položkami cíle; mixed = pořadí mezi položkami i podkapitolami cíle (po vyjmutí, má přednost).
      */
-    function moveItem(budget, itemId, targetChapterId, position) {
+    function moveItem(budget, itemId, targetChapterId, position, mixed) {
         const f = findItem(budget, itemId);
         if (!f) throw new Error("Položka neexistuje.");
         const t = findChapter(budget, targetChapterId);
@@ -1100,10 +1201,8 @@
             if (sameColumns(f.chapterInfo.root.columns, t.root.columns)) remapExtra([f.item], f.chapterInfo.root.columns, t.root.columns);
             else f.item.extra = {};
         }
-        f.chapter.items.splice(f.index, 1);
-        const list = t.chapter.items;
-        if (typeof position === "number" && position >= 0 && position <= list.length) list.splice(position, 0, f.item);
-        else list.push(f.item);
+        removeItem(f.chapter, f.index);
+        insertItem(t.chapter, f.item, position, mixed);
         syncSourceSpent(budget);
     }
 
@@ -1132,7 +1231,8 @@
 
     /**
      * Přesune kapitolu (celý podstrom). target = { parentId } (null = kořen), volitelně { kind } pro kořen
-     * a { index } = pořadí mezi sourozenci v cíli (po vyjmutí kapitoly; bez něj na konec).
+     * a { index } = pořadí mezi sourozenci v cíli (po vyjmutí kapitoly; bez něj na konec), u podkapitoly případně
+     * { mixed } = pořadí mezi položkami i podkapitolami cílové kapitoly (po vyjmutí; má přednost před index).
      * Přesun do vlastního podstromu je zakázán (Q4). Přesun může změnit úroveň.
      * Hodnoty sloupců: cílová hlavní kapitola se stejnými sloupci je zachová, s jinými se vyprázdní (jako u položky).
      */
@@ -1140,12 +1240,13 @@
         const f = findChapter(budget, chapterId);
         if (!f) throw new Error("Kapitola neexistuje.");
         const parentId = target && target.parentId ? target.parentId : null;
-        let destList, destKind, destRoot = null;
+        let destList, destKind, destRoot = null, destParent = null;
         if (parentId) {
             if (isInSubtree(f.chapter, parentId)) throw new Error("Kapitolu nelze přesunout do jejího vlastního podstromu.");
             const p = findChapter(budget, parentId);
             if (!p) throw new Error("Cílová kapitola neexistuje.");
             destList = p.chapter.children;
+            destParent = p.chapter;
             destKind = p.kind;
             destRoot = p.root;
         } else {
@@ -1162,10 +1263,26 @@
             else checkNoOwnSources(subtreeItems(f.chapter), "kapitolu přesunout do zdrojů");
             checkPlanMove(budget, f.kind, destKind, chapterTotals(f.chapter).allocated);
         }
-        f.siblings.splice(f.index, 1);
+        if (f.parent) {
+            const src = entries(f.parent);
+            src.splice(childEntryIndex(f.parent, f.index), 1);
+            setEntries(f.parent, src);
+        } else {
+            f.siblings.splice(f.index, 1);
+        }
         const index = target && typeof target.index === "number" ? target.index : -1;
-        if (index >= 0 && index <= destList.length) destList.splice(index, 0, f.chapter);
-        else destList.push(f.chapter);
+        if (destParent) {
+            const list = entries(destParent);
+            let k = list.length;
+            if (target && typeof target.mixed === "number") k = Math.max(0, Math.min(Math.floor(target.mixed), list.length));
+            else if (index >= 0 && index < destParent.children.length) k = childEntryIndex(destParent, index);
+            list.splice(k, 0, { type: "chapter", chapter: f.chapter });
+            setEntries(destParent, list);
+        } else {
+            delete f.chapter.at;
+            if (index >= 0 && index <= destList.length) destList.splice(index, 0, f.chapter);
+            else destList.push(f.chapter);
+        }
         // volitelné sloupce: z podkapitoly se stane hlavní kapitola s kopií sloupců; pod jinou hlavní kapitolou
         // se stejnými sloupci se hodnoty převedou podle názvu, s jinými sloupci se vyprázdní
         const oldRoot = f.root;
@@ -1314,6 +1431,8 @@
             return it;
         });
         ch.children = (c.children || []).map(x => normalizeChapter(x, columns, map));
+        // místo podkapitoly mezi položkami nadřazené kapitoly (bez údaje = za položkami)
+        if (typeof c.at === "number" && c.at >= 0) ch.at = Math.floor(c.at);
         return ch;
     }
 
@@ -1325,7 +1444,10 @@
         const names = csvColumnNames(budget);
         // měna sloupce typu měna (pro formát v tisku a v Excelu), jinak ""
         const colCur = c => c && columnKind(c) === "currency" ? columnCurrency(c) : "";
-        walkChapters(budget, (ch, info) => {
+        const infos = {};
+        walkChapters(budget, (ch, info) => { infos[ch.id] = info; });
+        const emit = ch => {
+            const info = infos[ch.id];
             const t = chapterTotals(ch);
             const own = info.root.columns || [];
             const cols = names.map(n => own.find(c => c.name.toLowerCase() === n.toLowerCase()) || null);
@@ -1335,9 +1457,11 @@
                 extra: cols.map(c => c && isSumColumn(c) ? chapterColumnSum(ch, c.id) : ""),
                 extraCur: cols.map(colCur)
             });
-            ch.items.forEach((it, i) => {
+            entries(ch).forEach(e => {
+                if (e.type === "chapter") { emit(e.chapter); return; }
+                const it = e.item;
                 rows.push({
-                    type: "item", kind: info.kind, depth: info.depth + 1, number: itemNumber(info, ch, i), name: it.name, root: info.root.id,
+                    type: "item", kind: info.kind, depth: info.depth + 1, number: itemNumber(info, ch, e.index), name: it.name, root: info.root.id,
                     allocated: it.allocated, spent: it.spent, remaining: round2(it.allocated - it.spent), note: it.note,
                     extra: cols.map(c => {
                         if (!c) return "";
@@ -1350,7 +1474,8 @@
                     extraCur: cols.map(colCur)
                 });
             });
-        });
+        };
+        [KIND.EXPENSE, KIND.INCOME].forEach(kind => budget[kind].forEach(emit));
         return rows;
     }
 
@@ -2003,6 +2128,7 @@
         uid, deepClone, toNumber, toAmount, isValidNumber, XL,
         createState, createBudget, createChapter, createItem,
         getYear, getBudget, walkChapters, findChapter, findItem, itemNumber, isInSubtree, countSubtree,
+        slots, entries, entryPos, itemEntryIndex, childEntryIndex,
         chapterTotals, kindTotals, budgetSummary, isOverspent, isFinal, settleDiff, settleTargets, settleItem, setItemFinal, checkPlan, checkPlanMove, chapterColumnSum,
         COLUMN_WIDTH, COLUMN_WIDTH_MIN, COLUMN_WIDTH_MAX, columnWidth, widthOf,
         columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder, amountOrderOf,

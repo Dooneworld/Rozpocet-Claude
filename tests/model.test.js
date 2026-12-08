@@ -775,3 +775,37 @@ test("osobní nastavení: filtry historie per záložka", () => {
     assert.deepEqual(p.historyFilters, { new: ["amounts"], all: [] });
     assert.deepEqual(M.normalizePrefs(null).historyFilters, {});
 });
+
+test("podkapitola může stát mezi položkami (společné pořadí a číslování)", () => {
+    const { b, c1, a, bb } = fixture();
+    const sub = M.addChapter(b, "expense", c1.id, { name: "Sub" });
+    const kind = ch => M.entries(ch).map(e => e.type === "item" ? e.item.name : "#" + e.chapter.name);
+    assert.deepEqual(kind(c1), ["Mzdy", "Odvody", "#Sub"]);
+    // přesun podkapitoly mezi položky (pořadí 1 = za první položku)
+    M.moveChapter(b, sub.id, { parentId: c1.id, mixed: 1 });
+    assert.deepEqual(kind(c1), ["Mzdy", "#Sub", "Odvody"]);
+    assert.equal(M.findChapter(b, sub.id).number, "1.2");
+    const fo = M.findItem(b, bb.id);
+    assert.equal(M.itemNumber(fo.chapterInfo, fo.chapter, fo.index), "1.3");
+    assert.deepEqual(M.flattenBudget(b).filter(r => r.root === c1.id).map(r => r.number), ["1", "1.1", "1.2", "1.3"]);
+    // nová položka „pod Mzdy“ jde hned za ni (před podkapitolu), bez pozice za poslední položku
+    M.addItem(b, c1.id, { name: "Nová" }, 1);
+    M.addItem(b, c1.id, { name: "Konec" });
+    assert.deepEqual(kind(c1), ["Mzdy", "Nová", "#Sub", "Odvody", "Konec"]);
+    // smazání položky před podkapitolou ji posune o místo výš
+    M.deleteItem(b, a.id);
+    assert.deepEqual(kind(c1), ["Nová", "#Sub", "Odvody", "Konec"]);
+    // posun o jedno místo mezi položkami a podkapitolami
+    M.shiftItem(b, bb.id, -1);
+    assert.deepEqual(kind(c1), ["Nová", "Odvody", "#Sub", "Konec"]);
+    M.shiftChapter(b, sub.id, 1);
+    assert.deepEqual(kind(c1), ["Nová", "Odvody", "Konec", "#Sub"]);
+    assert.equal(M.entryPos(b, sub.id).index, 3);
+    // přesun položky na konkrétní místo mezi položkami a podkapitolami
+    M.moveItem(b, bb.id, c1.id, undefined, 3);
+    assert.deepEqual(kind(c1), ["Nová", "Konec", "#Sub", "Odvody"]);
+    // místo se zachová i přes uložení (normalizace)
+    const again = M.normalizeState(JSON.parse(JSON.stringify(M.createState ? { version: 1, years: [{ year: 2026, budgets: [b] }] } : {})));
+    const b2 = again.years[0].budgets[0];
+    assert.deepEqual(kind(M.findChapter(b2, c1.id).chapter), ["Nová", "Konec", "#Sub", "Odvody"]);
+});
