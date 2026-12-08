@@ -709,8 +709,10 @@ test("konečná položka je jen pro čtení, vyrovnání alokace v kapitole", ()
     assert.throws(() => M.updateItem(b, a.id, { name: "x" }), /konečná/);
     assert.throws(() => M.deleteItem(b, a.id), /konečná/);
     const c2 = b.expense[1];
-    assert.throws(() => M.moveItem(b, a.id, c2.id), /konečná/);
-    M.shiftItem(b, a.id, 1); // pořadí v kapitole jde měnit
+    M.moveItem(b, a.id, c2.id); // konečnou položku lze přesouvat
+    M.moveItem(b, a.id, c1.id, 0);
+    assert.ok(M.isFinal(a));
+    M.shiftItem(b, a.id, 1);
     assert.equal(M.settleDiff("expense", a), 600);
     assert.deepEqual(M.settleTargets(b, a.id).map(t => [t.item.id, t.ok]), [[bb.id, true]]);
     M.settleItem(b, a.id, bb.id);
@@ -721,6 +723,7 @@ test("konečná položka je jen pro čtení, vyrovnání alokace v kapitole", ()
     // přečerpaná položka: chybějící částka jen z nevyčerpané alokace, ne z konečné položky
     const o = M.addItem(b, c1.id, { name: "Dohody", allocated: 100, spent: 1000 });
     assert.equal(M.settleDiff("expense", o), -900);
+    assert.throws(() => M.updateItem(b, o.id, { allocated: 50 }), /jen zvýšit/); // přečerpaná: alokace jen nahoru
     assert.throws(() => M.settleItem(b, o.id, a.id), /konečná/);
     assert.deepEqual(M.settleTargets(b, o.id).map(t => [t.ok, t.take]), [[true, 800]]); // Odvody: volné jen 800 z 900
     M.settleItem(b, o.id, bb.id); // převede se jen 800, deficit se zmenší na 100
