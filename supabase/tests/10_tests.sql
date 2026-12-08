@@ -1427,3 +1427,105 @@ begin
     perform delete_column(m); perform delete_column(d); perform delete_column(r);
 end $$;
 reset role;
+
+-- ---------------------------------------------------------------- konečné položky a vyrovnání alokace (032)
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select create_year(2070);
+insert into budgets (year, code, name) values (2070, 'SVAZ', 'Svaz'), (2070, 'REPRE', 'Reprezentace');
+do $$
+declare
+    b uuid := (select id from budgets where year = 2070 and code = 'SVAZ');
+    inc uuid; e uuid; e2 uuid;
+begin
+    inc := (add_chapter(b, 'income', null, 'Příjmy')).id;
+    perform add_item(inc, null, 'Dotace', 10000, 0, '', '{}');
+    e := (add_chapter(b, 'expense', null, 'Výdaje')).id;
+    e2 := (add_chapter(b, 'expense', null, 'Jiné')).id;
+    perform add_item(e, null, 'A', 100, 120, '', '{}');
+    perform add_item(e, null, 'B', 300, 50, '', '{}');
+    perform add_item(e, null, 'C', 200, 150, '', '{}');
+    perform add_item(e2, null, 'X', 500, 0, '', '{}');
+end $$;
+-- správce rozpočtu (výchozí právo uzamykat)
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+do $$
+declare
+    a uuid := (select id from items where name = 'A' and budget_id in (select id from budgets where year = 2070));
+    bb uuid := (select id from items where name = 'B' and budget_id in (select id from budgets where year = 2070));
+    c uuid := (select id from items where name = 'C' and budget_id in (select id from budgets where year = 2070));
+    x uuid := (select id from items where name = 'X' and budget_id in (select id from budgets where year = 2070));
+    d uuid;
+begin
+    assert (select bool_and(finalize) from my_chapter_rights(2070) r join budgets bu on true where bu.year = 2070 and bu.code = 'SVAZ'
+            and r.chapter_id in (select id from chapters where budget_id = bu.id)), 'správce smí uzamykat';
+    perform set_item_final(c, null, true);
+    assert (select final_at is not null and final_by = auth.uid() from items where id = c), 'uzamčeno';
+    assert exists (select 1 from change_log where entity_id = c and field = 'final' and new_value = 'true'::jsonb), 'historie uzamčení';
+    perform expect_error(format('select update_item(%L, %s, %L, 200, 150, %L, %L)', c, (select version from items where id = c), 'C2', '', '{}'), 'RB400');
+    perform expect_error(format('select update_item(%L, %s, %L, 150, 150, %L, %L)', c, (select version from items where id = c), 'C', '', '{}'), 'RB400');
+    perform expect_error(format('select delete_item(%L, %s)', c, (select version from items where id = c)), 'RB400');
+    perform expect_error(format('select move_item(%L, null, %L, null)', c, (select chapter_id from items where id = x)), 'RB400');
+    perform expect_error(format('update items set note = %L where id = %L', 'x', c), 'RB400');
+    -- přečerpaná A: navýšit alokaci z B
+    perform settle_item(a, null, bb, null);
+    assert (select allocated from items where id = a) = 120 and (select allocated from items where id = bb) = 280, 'vyrovnání přečerpané';
+    assert (select count(*) from change_log where entity_id in (a, bb) and field = 'allocated') = 2, 'historie vyrovnání';
+    perform expect_error(format('select settle_item(%L, null, %L, null)', a, bb), 'RB400'); -- už vyrovnaná
+    perform expect_error(format('select settle_item(%L, null, %L, null)', bb, a), 'RB400'); -- ani konečná, ani přečerpaná
+    perform expect_error(format('select settle_item(%L, null, %L, null)', c, x), 'RB400'); -- jiná kapitola
+    perform expect_error(format('select settle_item(%L, null, %L, null)', c, c), 'RB400');
+    perform expect_error(format('select settle_item(%L, 999, %L, null)', c, bb), 'RB409');
+    -- konečná C: přebytek 50 do B
+    perform settle_item(c, null, bb, null);
+    assert (select allocated from items where id = c) = 150 and (select allocated from items where id = bb) = 330, 'vyrovnání konečné';
+    assert (select final_at is not null from items where id = c), 'zůstává konečná';
+    -- do konečné položky alokaci převést nelze; chybějící částku jen z nevyčerpané alokace
+    d := (add_item((select chapter_id from items where id = a), null, 'D', 10, 500, '', '{}')).id;
+    perform expect_error(format('select settle_item(%L, null, %L, null)', d, c), 'RB400');
+    perform expect_error(format('select settle_item(%L, null, %L, null)', d, bb), 'RB400'); -- B má volných jen 280
+    -- odemčení vrátí úpravy
+    perform set_item_final(c, null, false);
+    perform update_item(c, (select version from items where id = c), 'C2', 150, 150, '', '{}');
+    perform delete_item(d, (select version from items where id = d));
+    assert not exists (select 1 from items where id = d), 'smazáno';
+end $$;
+-- právo úprav: bez nastavení uzamykat nesmí, s nastavením ano
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+insert into roles (name, position) values ('Úpravy REPRE', 20);
+insert into role_permissions (role_id, budget_code, access) select id, 'REPRE', 'edit' from roles where name = 'Úpravy REPRE';
+select set_user_roles('00000000-0000-0000-0000-00000000000e', array(select id from roles where name = 'Úpravy REPRE'));
+do $$
+declare
+    b uuid := (select id from budgets where year = 2070 and code = 'REPRE');
+    inc uuid; e uuid;
+begin
+    inc := (add_chapter(b, 'income', null, 'Příjmy')).id;
+    perform add_item(inc, null, 'Dotace', 1000, 0, '', '{}');
+    e := (add_chapter(b, 'expense', null, 'Výdaje')).id;
+    perform add_item(e, null, 'R1', 100, 100, '', '{}');
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
+select expect_error($q$ select set_item_final((select id from items where name = 'R1'), null, true) $q$, '42501');
+select expect_error($q$ update items set final_at = now() where name = 'R1' $q$, '42501');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select set_chapter_rights((select id from roles where name = 'Úpravy REPRE'),
+    (select c.id from chapters c join budgets b on b.id = c.budget_id where b.year = 2070 and b.code = 'REPRE' and c.kind = 'expense'),
+    true, true, true, true, false, '{}', null, true);
+-- změna jiných práv bez p_finalize právo uzamykat ponechá
+select set_chapter_rights((select id from roles where name = 'Úpravy REPRE'),
+    (select c.id from chapters c join budgets b on b.id = c.budget_id where b.year = 2070 and b.code = 'REPRE' and c.kind = 'expense'),
+    true, true, true, true, false, '{}');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
+select set_item_final((select id from items where name = 'R1'), null, true);
+do $$ begin assert (select final_at is not null from items where name = 'R1'), 'trenér s právem uzamkl'; end $$;
+-- kopie roku: práva i s uzamykáním, položky odemčené
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select create_year(2071, 2070, false);
+reset role;
+do $$ begin
+    assert not exists (select 1 from items i join budgets b on b.id = i.budget_id where b.year = 2071 and i.final_at is not null), 'kopie odemčená';
+    assert exists (select 1 from role_chapter_rights x join budgets b on b.id = x.budget_id where b.year = 2071 and x.can_finalize), 'kopie práva uzamykat';
+end $$;
+delete from years where year in (2070, 2071);
+delete from roles where name = 'Úpravy REPRE';

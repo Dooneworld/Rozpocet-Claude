@@ -265,9 +265,12 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
    Odsazení: podkapitola je na stejné úrovni jako položky nadřazené kapitoly (3.2 a 3.3),
    odsazují se až její položky (3.3.1). --lvl = hloubka kapitoly − 1, --ind = krok odsazení. */
 #main { --ind: 22px; --amt: 142px; --sep: 28px; --numw: 64px; }
+/* poslední sloupec: akce ⋯; se zaškrtávátkem „konečná“ o 32 px širší (FINAL_W v js/app.js) */
+#main { --act: var(--tap); }
+#main.has-final { --act: calc(var(--tap) + 32px); }
 .col-head, .row {
     display: grid;
-    grid-template-columns: var(--numw) minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--tap);
+    grid-template-columns: var(--numw) minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--act);
     gap: 8px 24px; align-items: center; /* 24 px mezi sloupci = GAP v js/app.js */
 }
 .col-head { padding: 0 12px 4px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
@@ -301,7 +304,7 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 .row { padding: 6px 12px; min-height: 48px; }
 .chapter-row {
     background: var(--head-4); font-weight: 650;
-    grid-template-columns: 28px 36px minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--tap);
+    grid-template-columns: 28px 36px minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--act);
     padding-left: calc(12px + max(0, var(--lvl, 0) - 1) * var(--ind));
 }
 /* záhlaví podkapitoly je vždy světlejší než úroveň nad ní */
@@ -317,6 +320,20 @@ body.read-only .edit-only { display: none; }
 /* přečerpaná položka (skutečnost > plán): celý řádek červeně, dokud se čerpání a plán nevyrovnají */
 .item-row.is-over { background: var(--danger-bg); box-shadow: inset 4px 0 0 var(--danger); }
 .item-row.is-over .c-num, .item-row.is-over .name, .item-row.is-over .c-amt { color: var(--danger); }
+/* konečná položka (uzamčená, jen pro čtení) a zaškrtávátko na konci řádku */
+.item-row.is-final:not(.is-over) { background: var(--surface-2); }
+.item-row.is-final .name { color: var(--muted); }
+.c-act { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
+.final-check { display: inline-flex; align-items: center; justify-content: center; width: 32px; min-height: var(--tap); cursor: pointer; }
+.final-check input { width: 18px; height: 18px; margin: 0; cursor: pointer; accent-color: var(--accent); }
+.final-lock { display: inline-flex; align-items: center; justify-content: center; width: 32px; color: var(--muted); }
+.final-lock .line-icon { width: 18px; height: 18px; }
+/* alokace k vyrovnání s vyčerpáním: částka jako tlačítko */
+.settle-btn {
+    font: inherit; color: inherit; font-variant-numeric: tabular-nums; background: transparent; cursor: pointer;
+    border: 1px solid currentColor; border-radius: 6px; padding: 1px 6px; margin: -2px -7px; white-space: nowrap;
+}
+.settle-btn:hover, .settle-btn:focus-visible { background: var(--accent); border-color: var(--accent); color: #fff; }
 /* přesun položek tažením: úchyt v levém okraji řádku (myš i dotyk), značky místa vložení */
 .item-row { position: relative; }
 .grip {
@@ -605,8 +622,8 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     #main { --numw: 52px; }
     .summary { grid-template-columns: repeat(2, 1fr); }
     #main { --amt: 128px; --ind: 16px; }
-    .col-head, .row { grid-template-columns: var(--numw) minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--tap); }
-    .chapter-row { grid-template-columns: 28px 24px minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--tap); }
+    .col-head, .row { grid-template-columns: var(--numw) minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--act); }
+    .chapter-row { grid-template-columns: 28px 24px minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--act); }
 }
 
 /* ---------------------------------------------------------------- telefon: karty místo tabulky */
@@ -642,6 +659,9 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .row > .c-num { grid-column: 1; grid-row: 1; }
     .row > .c-name { grid-column: 2 / span 4; grid-row: 1; }
     .row > .more { grid-column: 6; grid-row: 1; justify-self: end; }
+    .row > .c-act { grid-column: 5 / span 2; grid-row: 1; justify-self: end; }
+    #main.has-final .item-row > .c-name { grid-column: 2 / span 3; }
+    .row > .c-amt .settle-btn { margin: 0; white-space: normal; }
     .chapter-row > .toggle { grid-column: 1; grid-row: 1; justify-self: start; }
     .chapter-row > .c-num { grid-column: 1; grid-row: 1; padding-left: 26px; }
     .chapter-row > .c-name { grid-column: 2 / span 4; }
@@ -671,7 +691,7 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 @media (min-width: 641px) {
     .tree { overflow-x: auto; -webkit-overflow-scrolling: touch; }
     /* stejná minimální šířka pro všechny kapitoly, aby sloupce zůstaly pod sebou */
-    .tree > .chapter { min-width: calc(var(--numw) + var(--name-min, 240px) + var(--xarea, 0px) + var(--sep) + 3 * var(--amt) + var(--tap) + 184px); }
+    .tree > .chapter { min-width: calc(var(--numw) + var(--name-min, 240px) + var(--xarea, 0px) + var(--sep) + 3 * var(--amt) + var(--act) + 184px); }
     .c-name .name {
         overflow-wrap: break-word; word-break: normal;
         display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
@@ -790,6 +810,8 @@ dialog { max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-are
 
 @media print {
     .topbar, .toolbar, .more, .toggle, .add-row, .grip, .foot, .kind-head .btn, .toast, .banner { display: none !important; }
+    .final-check { display: none !important; }
+    .settle-btn { border: 0; padding: 0; margin: 0; }
     body { background: #fff; color: #000; font-size: 11px; }
     main { max-width: none; padding: 0; }
     .card, .chapter { box-shadow: none; break-inside: avoid; }

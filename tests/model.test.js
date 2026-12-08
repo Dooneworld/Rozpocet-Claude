@@ -699,3 +699,45 @@ test("částky s haléři: zaokrouhlení na haléře, součty bez chyb plovoucí
     assert.match(M.XL.currencyFmt("EUR"), /^#,##0\.00 "€"/);
     assert.match(M.formatCurrency(5, "CZK").replace(/\s/g, " "), /^5,00 Kč$/);
 });
+
+test("konečná položka je jen pro čtení, vyrovnání alokace v kapitole", () => {
+    const { s, b, c1, a, bb } = fixture();
+    // Mzdy 1000/400, Odvody 300/100; konečné Mzdy → přebytek 600 do Odvodů
+    assert.equal(M.settleDiff("expense", a), 0, "nekonečná a nepřečerpaná se nevyrovnává");
+    M.setItemFinal(b, a.id, true);
+    assert.ok(M.isFinal(a));
+    assert.throws(() => M.updateItem(b, a.id, { name: "x" }), /konečná/);
+    assert.throws(() => M.deleteItem(b, a.id), /konečná/);
+    const c2 = b.expense[1];
+    assert.throws(() => M.moveItem(b, a.id, c2.id), /konečná/);
+    M.shiftItem(b, a.id, 1); // pořadí v kapitole jde měnit
+    assert.equal(M.settleDiff("expense", a), 600);
+    assert.deepEqual(M.settleTargets(b, a.id).map(t => [t.item.id, t.ok]), [[bb.id, true]]);
+    M.settleItem(b, a.id, bb.id);
+    assert.equal(a.allocated, 400);
+    assert.equal(bb.allocated, 900);
+    assert.equal(M.settleDiff("expense", a), 0);
+    assert.ok(M.isFinal(a), "zůstává konečná");
+    // přečerpaná položka: chybějící částka jen z nevyčerpané alokace, ne z konečné položky
+    const o = M.addItem(b, c1.id, { name: "Dohody", allocated: 100, spent: 1000 });
+    assert.equal(M.settleDiff("expense", o), -900);
+    assert.throws(() => M.settleItem(b, o.id, a.id), /konečná/);
+    assert.deepEqual(M.settleTargets(b, o.id).map(t => t.ok), [false]); // Odvody: volné 800 < 900
+    assert.throws(() => M.settleItem(b, o.id, bb.id), /nevyčerpané/);
+    M.updateItem(b, bb.id, { allocated: 1000 });
+    M.settleItem(b, o.id, bb.id);
+    assert.equal(o.allocated, 1000);
+    assert.equal(bb.allocated, 100);
+    // odemčení
+    M.setItemFinal(b, a.id, false);
+    M.updateItem(b, a.id, { name: "Mzdy 2" });
+    // uložení a načtení zachová označení, kopie roku ho nepřenese
+    M.setItemFinal(b, a.id, true);
+    const back = M.normalizeState(JSON.parse(JSON.stringify(s)));
+    assert.ok(M.isFinal(M.findItem(back.years[0].budgets[0], a.id).item));
+    M.addYear(s, 2027, 2026, { keepAmounts: true });
+    const copy = s.years.find(y => y.year === 2027).budgets[0];
+    let anyFinal = false;
+    M.walkChapters(copy, ch => ch.items.forEach(it => { if (M.isFinal(it)) anyFinal = true; }));
+    assert.equal(anyFinal, false);
+});

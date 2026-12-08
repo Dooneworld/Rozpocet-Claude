@@ -90,8 +90,8 @@
     const RIGHT_KEYS = ["allocated", "spent", "extra", "note", "structure", "columns"];
     /** Čerpání po zdrojích v detailu položky: "none" = nevidí (jen součet v tabulce), "view" = vidí, "edit" = vidí a mění. */
     const SPENDING_LEVELS = ["none", "view", "edit"];
-    const FULL_RIGHTS = Object.freeze({ allocated: true, spent: true, extra: true, note: true, structure: true, columns: true, spending: "edit", hidden: new Set() });
-    const NO_RIGHTS = Object.freeze({ allocated: false, spent: false, extra: false, note: false, structure: false, columns: false, spending: "none", hidden: new Set() });
+    const FULL_RIGHTS = Object.freeze({ allocated: true, spent: true, extra: true, note: true, structure: true, columns: true, spending: "edit", finalize: true, hidden: new Set() });
+    const NO_RIGHTS = Object.freeze({ allocated: false, spent: false, extra: false, note: false, structure: false, columns: false, spending: "none", finalize: false, hidden: new Set() });
     /** Smí uživatel v kapitole měnit aspoň něco u položek? */
     function canEditAnyField(r) { return !!(r && (r.allocated || r.spent || r.extra || r.note || r.structure || r.spending === "edit")); }
     /** Vidí uživatel v detailu položky čerpání po zdrojích? */
@@ -447,6 +447,60 @@
 
     // ------------------------------------------------------------ kontrola čerpání
 
+    // ------------------------------------------------------------ konečné položky a vyrovnání alokace
+
+    const FINAL_MESSAGE = "Položka je označena jako konečná – je jen pro čtení. Nejdřív zrušte označení.";
+    /** Konečná (uzamčená) položka je jen pro čtení; jedinou povolenou změnou je vyrovnání alokace. */
+    function isFinal(item) { return !!(item && item.final); }
+    function checkNotFinal(item) { if (isFinal(item)) throw new Error(FINAL_MESSAGE); }
+
+    /**
+     * Rozdíl k vyrovnání (alokováno − vyčerpáno) u položky konečné nebo přečerpané, jinak 0.
+     * Kladný = přebytek k převodu do jiné položky, záporný = chybí (ubere se jiné položce).
+     */
+    function settleDiff(kind, item) {
+        if (!item) return 0;
+        const diff = round2(item.allocated - item.spent);
+        if (Math.abs(diff) < 0.005) return 0;
+        return isFinal(item) || isOverspent(kind, item.allocated, item.spent) ? diff : 0;
+    }
+
+    /**
+     * Položky stejné kapitoly, mezi které lze rozdíl převést: { item, number, free, ok }.
+     * Konečné položky se nenabízejí; při chybějící částce stačí jen položky s dost nevyčerpanou alokací.
+     */
+    function settleTargets(budget, itemId) {
+        const f = findItem(budget, itemId);
+        if (!f) return [];
+        const diff = settleDiff(f.chapterInfo.kind, f.item);
+        return f.chapter.items.map((it, i) => ({ it, i })).filter(x => x.it.id !== itemId && !isFinal(x.it)).map(x => {
+            const free = round2(x.it.allocated - x.it.spent);
+            return { item: x.it, number: itemNumber(f.chapterInfo, f.chapter, x.i), free, ok: diff > 0 || free >= -diff - 1e-9 };
+        });
+    }
+
+    /** Vyrovná alokaci položky na vyčerpáno a rozdíl převede na položku otherId ze stejné kapitoly. */
+    function settleItem(budget, itemId, otherId) {
+        const f = findItem(budget, itemId);
+        if (!f) throw new Error("Položka neexistuje.");
+        const diff = settleDiff(f.chapterInfo.kind, f.item);
+        if (!diff) throw new Error("Položku není potřeba vyrovnat.");
+        const o = f.chapter.items.find(it => it.id === otherId && it.id !== itemId);
+        if (!o) throw new Error("Alokaci lze převést jen mezi položkami stejné kapitoly.");
+        if (isFinal(o)) throw new Error("Položka „" + o.name + "“ je konečná – její alokaci nelze měnit.");
+        if (diff < 0 && round2(o.allocated - o.spent) < -diff) {
+            throw new Error("Položka „" + o.name + "“ nemá dost nevyčerpané alokace.");
+        }
+        o.allocated = round2(o.allocated + diff);
+        f.item.allocated = round2(f.item.spent);
+    }
+
+    function setItemFinal(budget, itemId, final) {
+        const f = findItem(budget, itemId);
+        if (!f) throw new Error("Položka neexistuje.");
+        if (final) f.item.final = true; else delete f.item.final;
+    }
+
     /**
      * Skutečnost (čerpáno) smí přesáhnout plán – aplikace takovou položku jen zvýrazní (isOverspent).
      * Dříve to bylo zakázáno, od migrace 030 to nebrání ani databáze.
@@ -733,6 +787,7 @@
                 const id = uid();
                 ids[it.id] = id;
                 it.id = id;
+                delete it.final; // kopie začíná odemčená
                 if (!keepAmounts) { it.spent = 0; it.sources = {}; }
                 if (!keepAmounts && options && options.resetAllocated) { it.allocated = 0; }
             });
@@ -782,7 +837,7 @@
     /** Stejná práva ke čtení (skryté sloupce, náhled čerpání), ale nic nelze měnit. */
     function readOnlyRights(rights) {
         return Object.freeze(Object.assign({}, rights, {
-            allocated: false, spent: false, extra: false, note: false, structure: false, columns: false,
+            allocated: false, spent: false, extra: false, note: false, structure: false, columns: false, finalize: false,
             spending: rights.spending === "edit" ? "view" : rights.spending
         }));
     }
@@ -943,6 +998,7 @@
     function updateItem(budget, itemId, data) {
         const f = findItem(budget, itemId);
         if (!f) throw new Error("Položka neexistuje.");
+        checkNotFinal(f.item);
         const next = Object.assign({}, f.item);
         ["name", "note"].forEach(k => {
             if (data[k] !== undefined) next[k] = String(data[k]);
@@ -972,6 +1028,7 @@
     function deleteItem(budget, itemId) {
         const f = findItem(budget, itemId);
         if (!f) throw new Error("Položka neexistuje.");
+        checkNotFinal(f.item);
         if (f.chapterInfo.kind === KIND.INCOME) checkSourcesUnused(budget, [f.item], "položku smazat");
         checkPlanMove(budget, f.chapterInfo.kind, null, f.item.allocated);
         f.chapter.items.splice(f.index, 1);
@@ -1028,6 +1085,7 @@
         if (!f) throw new Error("Položka neexistuje.");
         const t = findChapter(budget, targetChapterId);
         if (!t) throw new Error("Cílová kapitola neexistuje.");
+        if (t.chapter !== f.chapter) checkNotFinal(f.item);
         if (t.kind !== f.chapterInfo.kind) {
             if (f.chapterInfo.kind === KIND.INCOME) checkSourcesUnused(budget, [f.item], "položku přesunout do výdajů");
             else checkNoOwnSources([f.item], "ji přesunout do zdrojů");
@@ -1246,6 +1304,7 @@
             if (i.id) it.id = String(i.id);
             if (isNaN(it.allocated)) it.allocated = 0;
             if (isNaN(it.spent)) it.spent = 0;
+            if (i.final) it.final = true;
             if (map) { const e = {}; Object.keys(it.extra).forEach(k => { if (map[k]) e[map[k]] = it.extra[k]; }); it.extra = e; }
             Object.keys(it.extra).forEach(k => { if (!ids.has(k)) delete it.extra[k]; });
             return it;
@@ -1915,7 +1974,7 @@
         uid, deepClone, toNumber, toAmount, isValidNumber, XL,
         createState, createBudget, createChapter, createItem,
         getYear, getBudget, walkChapters, findChapter, findItem, itemNumber, isInSubtree, countSubtree,
-        chapterTotals, kindTotals, budgetSummary, isOverspent, checkPlan, checkPlanMove, chapterColumnSum,
+        chapterTotals, kindTotals, budgetSummary, isOverspent, isFinal, settleDiff, settleTargets, settleItem, setItemFinal, checkPlan, checkPlanMove, chapterColumnSum,
         COLUMN_WIDTH, COLUMN_WIDTH_MIN, COLUMN_WIDTH_MAX, columnWidth, widthOf,
         columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder, amountOrderOf,
         addYear, deleteYear, renameYear, copyBudgetStructure, addBudget, newBudgetCode, moveBudget, renameBudget, duplicateBudget, deleteBudget,
