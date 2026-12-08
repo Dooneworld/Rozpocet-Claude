@@ -722,12 +722,17 @@ test("konečná položka je jen pro čtení, vyrovnání alokace v kapitole", ()
     const o = M.addItem(b, c1.id, { name: "Dohody", allocated: 100, spent: 1000 });
     assert.equal(M.settleDiff("expense", o), -900);
     assert.throws(() => M.settleItem(b, o.id, a.id), /konečná/);
-    assert.deepEqual(M.settleTargets(b, o.id).map(t => t.ok), [false]); // Odvody: volné 800 < 900
-    assert.throws(() => M.settleItem(b, o.id, bb.id), /nevyčerpané/);
-    M.updateItem(b, bb.id, { allocated: 1000 });
-    M.settleItem(b, o.id, bb.id);
-    assert.equal(o.allocated, 1000);
+    assert.deepEqual(M.settleTargets(b, o.id).map(t => [t.ok, t.take]), [[true, 800]]); // Odvody: volné jen 800 z 900
+    M.settleItem(b, o.id, bb.id); // převede se jen 800, deficit se zmenší na 100
+    assert.equal(o.allocated, 900);
     assert.equal(bb.allocated, 100);
+    assert.equal(M.settleDiff("expense", o), -100);
+    assert.deepEqual(M.settleTargets(b, o.id).map(t => t.ok), [false]);
+    assert.throws(() => M.settleItem(b, o.id, bb.id), /nevyčerpan/);
+    const z = M.addItem(b, c1.id, { name: "Rezerva", allocated: 100, spent: 0 });
+    M.settleItem(b, o.id, z.id);
+    assert.equal(o.allocated, 1000);
+    assert.equal(z.allocated, 0);
     // odemčení
     M.setItemFinal(b, a.id, false);
     M.updateItem(b, a.id, { name: "Mzdy 2" });

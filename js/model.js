@@ -467,7 +467,8 @@
 
     /**
      * Položky stejné kapitoly, mezi které lze rozdíl převést: { item, number, free, ok }.
-     * Konečné položky se nenabízejí; při chybějící částce stačí jen položky s dost nevyčerpanou alokací.
+     * Konečné položky se nenabízejí. Při chybějící částce lze vzít jen nevyčerpanou část (take), aby se
+     * druhá položka nepřečerpala; deficit se pak zmenší a zbytek lze vzít z další položky.
      */
     function settleTargets(budget, itemId) {
         const f = findItem(budget, itemId);
@@ -475,7 +476,8 @@
         const diff = settleDiff(f.chapterInfo.kind, f.item);
         return f.chapter.items.map((it, i) => ({ it, i })).filter(x => x.it.id !== itemId && !isFinal(x.it)).map(x => {
             const free = round2(x.it.allocated - x.it.spent);
-            return { item: x.it, number: itemNumber(f.chapterInfo, f.chapter, x.i), free, ok: diff > 0 || free >= -diff - 1e-9 };
+            const take = diff > 0 ? diff : round2(Math.max(0, Math.min(free, -diff)));
+            return { item: x.it, number: itemNumber(f.chapterInfo, f.chapter, x.i), free, take, ok: take > 0 };
         });
     }
 
@@ -488,11 +490,11 @@
         const o = f.chapter.items.find(it => it.id === otherId && it.id !== itemId);
         if (!o) throw new Error("Alokaci lze převést jen mezi položkami stejné kapitoly.");
         if (isFinal(o)) throw new Error("Položka „" + o.name + "“ je konečná – její alokaci nelze měnit.");
-        if (diff < 0 && round2(o.allocated - o.spent) < -diff) {
-            throw new Error("Položka „" + o.name + "“ nemá dost nevyčerpané alokace.");
-        }
-        o.allocated = round2(o.allocated + diff);
-        f.item.allocated = round2(f.item.spent);
+        // chybějící částka: jen nevyčerpaná část druhé položky (deficit se zmenší, zbytek z další položky)
+        const move = diff > 0 ? diff : -Math.min(-diff, round2(o.allocated - o.spent));
+        if (diff < 0 && move >= 0) throw new Error("Položka „" + o.name + "“ nemá žádnou nevyčerpanou alokaci.");
+        o.allocated = round2(o.allocated + move);
+        f.item.allocated = round2(f.item.allocated - move);
     }
 
     function setItemFinal(budget, itemId, final) {
