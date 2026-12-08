@@ -459,7 +459,7 @@ test("čerpání ze zdroje nesmí přesáhnout přiděleno zdroje", () => {
     M.updateItem(b, bb.id, { spent: 300, sources: { [d.id]: 300 } });
     assert.equal(d.spent, 1299);
     M.updateItem(b, d.id, { allocated: 1299 }); // rovno je v pořádku
-    assert.throws(() => M.updateItem(b, a.id, { spent: 1000, sources: { [d.id]: 1000 } }), /by bylo 1\s?300 Kč, víc než přiděleno/);
+    assert.throws(() => M.updateItem(b, a.id, { spent: 1000, sources: { [d.id]: 1000 } }), /by bylo 1\s?300,00 Kč, víc než přiděleno/);
     assert.throws(() => M.addItem(b, c2.id, { name: "X", allocated: 10, spent: 10, sources: { [d.id]: 10 } }), /víc než přiděleno/);
     assert.throws(() => M.updateItem(b, d.id, { allocated: 1298 }), /nesmí být nižší než čerpání/);
     assert.equal(d.allocated, 1299, "nic se nezměnilo");
@@ -653,8 +653,8 @@ test("typy sloupců: měna, datum a termín", () => {
     assert.throws(() => M.normalizeColumnValue(eur, "abc"), /číslo/);
     assert.equal(M.formatColumnValue(d, "2026-03-01"), "1. 3. 2026");
     assert.equal(M.formatColumnValue(d, "nějaký text"), "nějaký text", "starší hodnota zůstane");
-    assert.match(M.formatColumnValue(eur, "1234,5").replace(/\s/g, " "), /^1 234,5 €$/);
-    assert.match(M.formatColumnValue(kc, "100"), /100\sKč/);
+    assert.match(M.formatColumnValue(eur, "1234,5").replace(/\s/g, " "), /^1 234,50 €$/);
+    assert.match(M.formatColumnValue(kc, "100"), /100,00\sKč/);
 
     // součet měny v kapitole, export: měna číslem, datum a termín čitelně
     a.extra[eur.id] = "10,5"; a.extra[d.id] = "2026-03-01"; a.extra[r.id] = "2026-03-01/2026-03-05";
@@ -675,4 +675,27 @@ test("typy sloupců: měna, datum a termín", () => {
     const s2 = M.normalizeState(JSON.parse(JSON.stringify({ version: M.SCHEMA_VERSION, years: [{ year: 2026, budgets: [b] }] })));
     const root = s2.years[0].budgets[0].expense.find(c => c.id === c1.id);
     assert.deepEqual(root.columns.map(c => c.type), ["currency:USD", "currency:CZK", "date", "range", "text"]);
+});
+
+test("částky s haléři: zaokrouhlení na haléře, součty bez chyb plovoucí čárky, formát Excelu", () => {
+    assert.equal(M.toAmount("1 234,567 Kč"), 1234.57);
+    assert.equal(M.toAmount("0,1"), 0.1);
+    assert.ok(isNaN(M.toAmount("abc")));
+    const s = M.createState();
+    M.addYear(s, 2026);
+    const b = M.addBudget(s, 2026, "h", "Haléře");
+    const ch = M.addChapter(b, "expense", null, { name: "K" });
+    const inc = M.addChapter(b, "income", null, { name: "P" });
+    M.addItem(b, inc.id, { name: "Dotace", allocated: "100" });
+    const x = M.addItem(b, ch.id, { name: "A", allocated: "0,1", spent: "0,005" });
+    M.addItem(b, ch.id, { name: "B", allocated: "0,2" });
+    assert.equal(x.spent, 0.01, "uloží se na haléře jako v databázi");
+    const t = M.chapterTotals(ch);
+    assert.equal(t.allocated, 0.3);
+    assert.equal(t.remaining, 0.29);
+    M.updateItem(b, x.id, { allocated: "12,345" });
+    assert.equal(x.allocated, 12.35);
+    assert.match(M.XL.MONEY, /#,##0\.00" Kč"/);
+    assert.match(M.XL.currencyFmt("EUR"), /^#,##0\.00 "€"/);
+    assert.match(M.formatCurrency(5, "CZK").replace(/\s/g, " "), /^5,00 Kč$/);
 });

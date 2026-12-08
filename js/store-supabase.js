@@ -615,20 +615,20 @@
             const withSources = Object.keys(sources).length > 0;
             const row = await this._rpc("add_item", {
                 p_chapter: chapterId, p_index: typeof position === "number" ? position : null, p_name: data.name,
-                p_allocated: M.toNumber(data.allocated), p_spent: withSources ? 0 : M.toNumber(data.spent), p_note: data.note || "",
+                p_allocated: M.toAmount(data.allocated), p_spent: withSources ? 0 : M.toAmount(data.spent), p_note: data.note || "",
                 p_extra: data.extra || {}
             });
             // čerpání po zdrojích se uloží hned po založení položky
             if (withSources && row && row.id) {
                 await this._rpc("save_item", {
                     p_item: row.id, p_version: row.version, p_name: row.name, p_allocated: Number(row.allocated) || 0,
-                    p_spent: M.toNumber(data.spent), p_note: row.note || "", p_extra: row.extra || {}, p_sources: sources
+                    p_spent: M.toAmount(data.spent), p_note: row.note || "", p_extra: row.extra || {}, p_sources: sources
                 });
             }
         },
         /** data.sources (čerpání po zdrojích) = nahradit rozpad; bez něj se rozpad nemění. */
         async updateItem(b, id, data, version) {
-            const allocated = M.toNumber(data.allocated), spent = M.toNumber(data.spent);
+            const allocated = M.toAmount(data.allocated), spent = M.toAmount(data.spent);
             if (isNaN(allocated) || isNaN(spent)) throw new Error("Neplatná částka.");
             this._dry(b, c => { if (M.findItem(c, id)) M.updateItem(c, id, data); });
             const args = {
