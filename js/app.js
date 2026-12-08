@@ -2909,13 +2909,13 @@
         const plus = diff > 0;
         const intro = plus
             ? `<p>Nevyčerpaných <b>${esc(money(diff))}</b> převést do jiné položky kapitoly. Alokace této položky se sníží na ${esc(money(f.item.spent))}.</p>`
-            : `<p>Položka je přečerpaná o <b>${esc(money(-diff))}</b>. Alokaci navýšit na ${esc(money(f.item.spent))} – o tuto částku se sníží alokace vybrané položky téže kapitoly (jen z její nevyčerpané části).</p>`;
+            : `<p>Položka je přečerpaná o <b>${esc(money(-diff))}</b>. Alokace se navýší o částku vzatou z vybrané položky téže kapitoly – nejvýš o její nevyčerpanou část, aby se nepřečerpala. Když nestačí, zbytek vezmete z další položky.</p>`;
         const opts = targets.map(t => `<option value="${esc(t.item.id)}"${t.ok ? "" : " disabled"}>${esc(label(t.number, t.item.name))} (${plus
             ? esc(money(t.item.allocated) + " → " + money(t.item.allocated + diff))
-            : esc("volné " + money(Math.max(0, t.free)) + (t.ok ? "" : ", nestačí"))})</option>`).join("");
+            : esc(t.ok ? "převede se " + money(t.take) + (t.take < -diff - 1e-9 ? ", zbude doplnit " + money(-diff - t.take) : "") : "nic volného")})</option>`).join("");
         const none = !usable.length
             ? `<p class="form-error">${targets.length
-                ? "Žádná jiná položka této kapitoly nemá dost nevyčerpané alokace. Nejdřív ji navyšte nebo uvolněte jinde."
+                ? "Žádná jiná položka této kapitoly nemá nevyčerpanou alokaci. Nejdřív ji navyšte nebo uvolněte jinde."
                 : "V kapitole není jiná upravitelná položka, se kterou by šlo alokaci vyrovnat. Přidejte položku, nebo zrušte označení konečné u jiné."}</p>`
             : "";
         await openDialog({

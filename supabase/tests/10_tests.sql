@@ -1455,7 +1455,7 @@ declare
     bb uuid := (select id from items where name = 'B' and budget_id in (select id from budgets where year = 2070));
     c uuid := (select id from items where name = 'C' and budget_id in (select id from budgets where year = 2070));
     x uuid := (select id from items where name = 'X' and budget_id in (select id from budgets where year = 2070));
-    d uuid;
+    d uuid; e2 uuid;
 begin
     assert (select bool_and(finalize) from my_chapter_rights(2070) r join budgets bu on true where bu.year = 2070 and bu.code = 'SVAZ'
             and r.chapter_id in (select id from chapters where budget_id = bu.id)), 'správce smí uzamykat';
@@ -1483,7 +1483,17 @@ begin
     -- do konečné položky alokaci převést nelze; chybějící částku jen z nevyčerpané alokace
     d := (add_item((select chapter_id from items where id = a), null, 'D', 10, 500, '', '{}')).id;
     perform expect_error(format('select settle_item(%L, null, %L, null)', d, c), 'RB400');
-    perform expect_error(format('select settle_item(%L, null, %L, null)', d, bb), 'RB400'); -- B má volných jen 280
+    -- B má volných jen 280: převede se jen to (033), deficit se zmenší
+    perform settle_item(d, null, bb, null);
+    assert (select allocated from items where id = d) = 290 and (select allocated from items where id = bb) = 50, 'částečné vyrovnání';
+    perform expect_error(format('select settle_item(%L, null, %L, null)', d, bb), 'RB400'); -- B už nemá nic volného
+    -- zbytek z další položky, i u konečné položky
+    e2 := (add_item((select chapter_id from items where id = a), null, 'E2', 100, 0, '', '{}')).id;
+    perform set_item_final(d, null, true);
+    perform settle_item(d, null, e2, null);
+    assert (select allocated from items where id = d) = 390 and (select allocated from items where id = e2) = 0, 'částečné u konečné';
+    perform set_item_final(d, null, false);
+    perform delete_item(e2, (select version from items where id = e2));
     -- odemčení vrátí úpravy
     perform set_item_final(c, null, false);
     perform update_item(c, (select version from items where id = c), 'C2', 150, 150, '', '{}');
