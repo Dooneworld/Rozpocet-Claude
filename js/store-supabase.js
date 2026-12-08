@@ -40,7 +40,7 @@
         if (code === "RB409") return new ConflictError(msg, null);
         if (code === "RB400") return new Error(msg);
         if (code === "42501") return new Error(/oprávnění|administrátor/.test(msg) ? msg : "Nemáte oprávnění k této operaci.");
-        if (code === "23503") return new Error("Z tohoto příjmu se čerpá u výdajových položek. Nejdřív u nich čerpání z tohoto zdroje odeberte.");
+        if (code === "23503") return new Error("Z tohoto zdroje se čerpá u výdajových položek. Nejdřív u nich čerpání z tohoto zdroje odeberte.");
         if (code === "23505") return new Error("Záznam se stejným názvem nebo kódem už existuje.");
         if (code === "23514") return new Error("Neplatná hodnota (zkontrolujte kód, délku textu nebo rok).");
         if (code === "PGRST301" || /JWT/i.test(msg)) return new Error("Přihlášení vypršelo. Obnovte stránku a přihlaste se znovu.");
@@ -517,7 +517,7 @@
             const row = await this._q(this.client.from("budgets").select("id").eq("year", Number(year)).eq("code", code).single());
             if (starter) {
                 await this._q(this.client.rpc("add_chapter", { p_budget: row.id, p_kind: "expense", p_parent: null, p_name: "Výdaje" }));
-                await this._q(this.client.rpc("add_chapter", { p_budget: row.id, p_kind: "income", p_parent: null, p_name: "Příjmy" }));
+                await this._q(this.client.rpc("add_chapter", { p_budget: row.id, p_kind: "income", p_parent: null, p_name: "Zdroje" }));
             }
             await this.refresh();
             return code;

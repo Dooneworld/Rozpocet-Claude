@@ -135,7 +135,7 @@
                 created = M.addBudget(this.state, year, code, name);
                 if (starter) {
                     M.addChapter(created, "expense", null, { name: "Výdaje" });
-                    M.addChapter(created, "income", null, { name: "Příjmy" });
+                    M.addChapter(created, "income", null, { name: "Zdroje" });
                 }
             });
             return created.code;
