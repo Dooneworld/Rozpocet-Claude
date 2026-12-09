@@ -309,7 +309,7 @@ $$;
 create or replace function public._notify_change_entry(c public.change_log, b public.budgets) returns jsonb
 language sql stable as $$
     select jsonb_build_object('t', 'change', 'id', c.id, 'at', c.at, 'actor', c.user_label,
-        'year', b.year, 'budget', b.name, 'entity', c.entity, 'name', c.entity_name, 'kind', c.kind,
+        'year', b.year, 'budget', b.name, 'entity', c.entity, 'name', c.entity_name, 'number', c.entity_number, 'kind', c.kind,
         'action', c.action, 'field', c.field, 'detail', c.detail, 'old', c.old_value, 'new', c.new_value)
 $$;
 
