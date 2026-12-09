@@ -4016,7 +4016,9 @@
     /** Sešit Excel: u více rozpočtů úvodní list Přehled, pak list za každý rozpočet (vzorce, formátování, bez maker). */
     function exportXlsx(budgets, filename) {
         const s = appSettings();
-        const sheets = M.workbookSheets(budgets.map(exportView), ui.year, window.XlsxWriter.sheetNames,
+        // sekce Zdroje zašedlá jako v aplikaci, pokud uživatel rozpočet nespravuje
+        const views = budgets.map(b => Object.assign(exportView(b), { mutedIncome: !store.managesBudget(b) }));
+        const sheets = M.workbookSheets(views, ui.year, window.XlsxWriter.sheetNames,
             { title: M.appTitle(s), warnPercent: s && s.warnPercent, date: new Date() });
         const bytes = window.XlsxWriter.build(sheets);
         download(filename, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");

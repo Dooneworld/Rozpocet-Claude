@@ -1,7 +1,7 @@
 /*
  * Zápis sešitu Excel (.xlsx) bez knihoven a bez maker: několik listů, text, čísla a vzorce (s poslední
- * vypočtenou hodnotou), styly (písmo, výplň, ohraničení, formát čísla, zarovnání), podmíněné formáty,
- * ukotvení příček, skrytá mřížka a nastavení tisku. ZIP bez komprese (store).
+ * vypočtenou hodnotou), styly (písmo, výplň, ohraničení, formát čísla, zarovnání), podmíněné formáty
+ * a datové pruhy, sloučené buňky, podklad listu, ukotvení příček, skrytá mřížka a nastavení tisku. ZIP bez komprese (store).
  *
  *   XlsxWriter.build([{ name: "Reprezentace", widths: [10, 40], rows: [[{ v: "Číslo", s: { font: { b: true } } }, 123.5], …] }]) → Uint8Array
  *
@@ -182,12 +182,17 @@
 
     /**
      * List: { name, rows, widths, heights: { řádek(1..): výška }, freeze: řádků | { rows, cols }, gridLines: false,
-     *   conditional: [{ ref: "F5:F20", rules: [{ formula, style: { font, fill } }] }],
+     *   background: "RRGGBB" (podklad celého listu), merges: ["B2:C2", …],
+     *   conditional: [{ ref: "F5:F20", rules: [{ formula, style: { font, fill } } | { type: "dataBar", min, max, color }] }],
      *   print: { landscape, fitWidth, titleRows: "5:5", footer } }.
      * Buňka: hodnota, null, nebo { v, s, f } – f je vzorec bez „=“, v jeho poslední vypočtená hodnota.
      */
     function sheetXml(sheet, reg) {
-        const cols = (sheet.widths || []).map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("");
+        // podklad listu: styl sloupců (prázdné buňky mimo tabulku mají barvu pozadí, jako stránka aplikace)
+        const bg = sheet.background ? ` style="${reg.xf({ fill: sheet.background })}"` : "";
+        const widths = sheet.widths || [];
+        const cols = widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"${bg}/>`).join("")
+            + (bg ? `<col min="${widths.length + 1}" max="16384" width="9.140625"${bg}/>` : "");
         const heights = sheet.heights || {};
         const rows = sheet.rows.map((row, r) => {
             const cells = (row || []).map((cell, c) => {
@@ -216,15 +221,29 @@
         const grid = sheet.gridLines === false ? ' showGridLines="0"' : "";
         const views = pane || grid ? `<sheetViews><sheetView${grid} workbookViewId="0">${pane}</sheetView></sheetViews>` : "";
         let prio = 1;
-        const cf = (sheet.conditional || []).map(c => `<conditionalFormatting sqref="${c.ref}">${c.rules.map(rule =>
-            `<cfRule type="expression" dxfId="${reg.dxf(rule.style)}" priority="${prio++}" stopIfTrue="1"><formula>${xmlEsc(rule.formula)}</formula></cfRule>`).join("")}</conditionalFormatting>`).join("");
+        const bars = []; // datové pruhy v rozšíření Excelu 2010+ (plná výplň bez přechodu)
+        const cfRule = (rule, ref) => {
+            if (rule.type !== "dataBar") {
+                return `<cfRule type="expression" dxfId="${reg.dxf(rule.style)}" priority="${prio++}"${rule.stop === false ? "" : ' stopIfTrue="1"'}><formula>${xmlEsc(rule.formula)}</formula></cfRule>`;
+            }
+            const id = `{7A3C0000-0000-4000-8000-${String(bars.length + 1).padStart(12, "0")}}`;
+            const min = rule.min !== undefined ? rule.min : 0, max = rule.max !== undefined ? rule.max : 1;
+            const color = String(rule.color || "2B7BD1").toUpperCase();
+            bars.push({ id, ref, min, max, color });
+            return `<cfRule type="dataBar" priority="${prio++}"><dataBar minLength="0" maxLength="100"><cfvo type="num" val="${min}"/><cfvo type="num" val="${max}"/><color rgb="FF${color}"/></dataBar>`
+                + `<extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id>${id}</x14:id></ext></extLst></cfRule>`;
+        };
+        const cf = (sheet.conditional || []).map(c => `<conditionalFormatting sqref="${c.ref}">${c.rules.map(rule => cfRule(rule, c.ref)).join("")}</conditionalFormatting>`).join("");
+        const ext = bars.length ? `<extLst><ext uri="{78C0D931-6437-407d-A8EE-F0AAD7539E65}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:conditionalFormattings>${bars.map(b =>
+            `<x14:conditionalFormatting xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:cfRule type="dataBar" id="${b.id}"><x14:dataBar minLength="0" maxLength="100" gradient="0" border="0"><x14:cfvo type="num"><xm:f>${b.min}</xm:f></x14:cfvo><x14:cfvo type="num"><xm:f>${b.max}</xm:f></x14:cfvo><x14:negativeFillColor rgb="FFC0392B"/><x14:axisColor rgb="FF5D6B7C"/></x14:dataBar></x14:cfRule><xm:sqref>${b.ref}</xm:sqref></x14:conditionalFormatting>`).join("")}</x14:conditionalFormattings></ext></extLst>` : "";
+        const merges = (sheet.merges || []).length ? `<mergeCells count="${sheet.merges.length}">${sheet.merges.map(m => `<mergeCell ref="${m}"/>`).join("")}</mergeCells>` : "";
         const p = sheet.print;
         const fit = p && p.fitWidth ? "<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>" : "";
         const printXml = p ? `<printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>`
             + `<pageSetup paperSize="9" orientation="${p.landscape ? "landscape" : "portrait"}"${p.fitWidth ? ' fitToWidth="1" fitToHeight="0"' : ""}/>`
             + (p.footer ? `<headerFooter><oddFooter>${xmlEsc("&C" + p.footer)}</oddFooter></headerFooter>` : "") : "";
         return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${fit}${views}<sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ""}<sheetData>${rows}</sheetData>${cf}${printXml}</worksheet>`;
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${fit}${views}<sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ""}<sheetData>${rows}</sheetData>${merges}${cf}${printXml}${ext}</worksheet>`;
     }
 
     function build(sheets) {
