@@ -2139,7 +2139,6 @@
         { key: "changes", label: "Změny ve sledovaných rozpočtech a kapitolách" },
         { key: "spending", label: "Čerpání položky nebo zdroje přes práh" },
         { key: "new", label: "Nový rok nebo rozpočet" },
-        { key: "rights", label: "Změna mých rolí a oprávnění" },
         { key: "backup", label: "Neúspěšná noční záloha", admin: true }
     ];
     const NOTIFY_CHANNELS = ["email", "push"];

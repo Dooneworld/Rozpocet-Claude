@@ -241,6 +241,29 @@
             if (error) throw friendlyError(error);
             this.user.notify = notify;
         },
+        // ---------------------------------------------------------------- push oznámení (migrace 039)
+        /** Veřejný klíč VAPID (vytvoří ho serverová funkce), nebo null; undefined = bez migrace 039. */
+        async pushPublicKey() {
+            const { data, error } = await this.client.rpc("push_public_key");
+            return error ? undefined : data || null;
+        },
+        async pushSubscribe(sub, device) {
+            const j = sub.toJSON();
+            const { error } = await this.client.rpc("push_subscribe", {
+                p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_device: device || ""
+            });
+            if (error) throw friendlyError(error);
+        },
+        async pushUnsubscribe(endpoint) {
+            const { error } = await this.client.rpc("push_unsubscribe", { p_endpoint: endpoint });
+            if (error) throw friendlyError(error);
+        },
+        /** { devices, thisDevice } */
+        async pushStatus(endpoint) {
+            const { data, error } = await this.client.rpc("push_status", { p_endpoint: endpoint || null });
+            if (error || !data || !data.length) return { devices: 0, thisDevice: false };
+            return { devices: data[0].devices, thisDevice: data[0].this_device };
+        },
         /** Pošle zkušební upozornění sobě (do minuty, migrace 038). */
         async sendTestNotify(channel) {
             const { error } = await this.client.rpc("notify_test", { p_channel: channel });

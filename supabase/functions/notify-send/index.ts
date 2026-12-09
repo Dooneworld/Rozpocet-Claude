@@ -2,7 +2,7 @@
 //
 // Volá ji databáze každou minutu, když čekají zprávy (pg_cron + pg_net, migrace 038). Zprávy připravuje
 // databáze (notify_build, migrace 037) podle nastavení a oprávnění každého uživatele; tato funkce je jen
-// vyzvedne, převede na e-mail (a v další verzi na push oznámení) a odešle.
+// vyzvedne, převede na e-mail nebo push oznámení a odešle.
 //
 // Bezpečnost: volání musí nést tajný klíč z tabulky notify_config (hlavička x-notify-secret), který zná jen
 // databáze. Proto se funkce nasazuje s vypnutým „Verify JWT“. Klíč k databázi (service_role / secret)
@@ -16,6 +16,8 @@
 //   EMAIL_DAILY_LIMIT  – kolik e-mailů denně nejvýš poslat (výchozí 280; Brevo zdarma má 300 i s obnovou hesla)
 //   APP_URL            – adresa aplikace do odkazů (výchozí https://rozpocet-csmp.pages.dev)
 // Bez EMAIL_API_KEY a EMAIL_FROM se e-maily neposílají a čekají ve frontě (nejvýš 3 dny).
+// Push oznámení nepotřebují žádné nastavení: klíče VAPID si funkce při prvním běhu vytvoří a uloží do databáze
+// (migrace 039).
 //
 // Funkce nepotřebuje žádné knihovny (databázi volá přes REST), takže jde vložit v editoru Supabase jako jeden soubor.
 
@@ -239,6 +241,114 @@ export async function sendEmail(cfg: EmailConfig, to: { email: string; name: str
     throw new SendError(`HTTP ${res.status}: ${body}`, res.status !== 400);
 }
 
+
+// ------------------------------------------------------------------------------------------- push oznámení
+// Web Push bez knihoven: šifrování obsahu podle RFC 8291 (aes128gcm) a podpis VAPID (RFC 8292, ES256) přes Web Crypto.
+
+export interface Push { title: string; body: string; url: string; tag: string }
+
+/** Text push oznámení z jedné zprávy fronty (krátký: telefon ukáže 2–4 řádky). */
+export function buildPush(msg: { id?: number; payload: any; org_name?: string }, appUrl: string): Push {
+    const app = "Rozpočet" + (msg.org_name ? " " + msg.org_name : "");
+    const entries = dedupe(Array.isArray(msg.payload?.entries) ? msg.payload.entries : []);
+    const count = entries.length + (Number(msg.payload?.more) || 0);
+    const texts = entries.map(e => entryText(e) + (e.t === "change" && e.budget ? ` (${e.budget})` : ""));
+    let title = app, body = texts[0] ?? "";
+    if (count > 1) {
+        title = `${app}: ${count} ${count < 5 ? "změny" : "změn"}`;
+        body = texts.slice(0, 3).join("\n") + (count > 3 ? "\n…" : "");
+    }
+    if (body.length > 300) body = body.slice(0, 299) + "…";
+    return { title, body, url: appUrl, tag: "rozpocet-" + (msg.id ?? Date.now()) };
+}
+
+const te = new TextEncoder();
+
+export function b64u(bytes: Uint8Array): string {
+    let s = "";
+    for (const b of bytes) s += String.fromCharCode(b);
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+export function unb64u(text: string): Uint8Array {
+    const s = atob(text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4));
+    const out = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
+    return out;
+}
+
+function concat(...parts: Uint8Array[]): Uint8Array {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let o = 0;
+    for (const p of parts) { out.set(p, o); o += p.length; }
+    return out;
+}
+
+async function hkdf(salt: Uint8Array, ikm: Uint8Array, info: Uint8Array, length: number): Promise<Uint8Array> {
+    const key = await crypto.subtle.importKey("raw", ikm, "HKDF", false, ["deriveBits"]);
+    return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt, info }, key, length * 8));
+}
+
+/** Nové klíče VAPID: veřejný (base64url, 65 B) pro prohlížeč, soukromý jako JWK (zůstává v databázi). */
+export async function generateVapid(): Promise<{ publicKey: string; privateJwk: string }> {
+    const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const pub = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+    const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+    return { publicKey: b64u(pub), privateJwk: JSON.stringify(jwk) };
+}
+
+/** Hlavička Authorization „vapid t=…, k=…“ pro danou adresu odběru. */
+export async function vapidHeader(endpoint: string, vapid: { publicKey: string; privateJwk: string }, subject: string,
+                                  now = Date.now()): Promise<string> {
+    const aud = new URL(endpoint).origin;
+    const head = b64u(te.encode(JSON.stringify({ typ: "JWT", alg: "ES256" })));
+    const body = b64u(te.encode(JSON.stringify({ aud, exp: Math.floor(now / 1000) + 12 * 3600, sub: subject })));
+    const key = await crypto.subtle.importKey("jwk", JSON.parse(vapid.privateJwk), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+    const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, te.encode(head + "." + body)));
+    return `vapid t=${head}.${body}.${b64u(sig)}, k=${vapid.publicKey}`;
+}
+
+/** Zašifruje obsah pro jedno zařízení (RFC 8291, jeden záznam aes128gcm). */
+export async function encryptPush(plain: Uint8Array, p256dh: string, auth: string,
+                                  fixed?: { salt: Uint8Array; pair: CryptoKeyPair }): Promise<Uint8Array> {
+    const uaPublic = unb64u(p256dh);
+    const authSecret = unb64u(auth);
+    const salt = fixed?.salt ?? crypto.getRandomValues(new Uint8Array(16));
+    const pair = fixed?.pair ?? await crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, true, ["deriveBits"]) as CryptoKeyPair;
+    const asPublic = new Uint8Array(await crypto.subtle.exportKey("raw", pair.publicKey));
+    const uaKey = await crypto.subtle.importKey("raw", uaPublic, { name: "ECDH", namedCurve: "P-256" }, false, []);
+    const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: uaKey }, pair.privateKey, 256));
+    const ikm = await hkdf(authSecret, shared, concat(te.encode("WebPush: info\0"), uaPublic, asPublic), 32);
+    const cek = await hkdf(salt, ikm, te.encode("Content-Encoding: aes128gcm\0"), 16);
+    const nonce = await hkdf(salt, ikm, te.encode("Content-Encoding: nonce\0"), 12);
+    const aes = await crypto.subtle.importKey("raw", cek, "AES-GCM", false, ["encrypt"]);
+    const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, aes, concat(plain, new Uint8Array([2]))));
+    const rs = new Uint8Array([0, 0, 0x10, 0]); // velikost záznamu 4096
+    return concat(salt, rs, new Uint8Array([asPublic.length]), asPublic, cipher);
+}
+
+/** Odešle push na jedno zařízení. Vrací "gone", když odběr už neplatí (zařízení se odhlásilo). */
+export async function sendPush(sub: { endpoint: string; p256dh: string; auth: string }, push: Push,
+                               vapid: { publicKey: string; privateJwk: string }, subject: string,
+                               fetchFn: typeof fetch = fetch): Promise<"ok" | "gone"> {
+    const body = await encryptPush(te.encode(JSON.stringify(push)), sub.p256dh, sub.auth);
+    const res = await fetchFn(sub.endpoint, {
+        method: "POST",
+        headers: {
+            "Authorization": await vapidHeader(sub.endpoint, vapid, subject),
+            "Content-Encoding": "aes128gcm",
+            "Content-Type": "application/octet-stream",
+            "TTL": "86400",
+            "Urgency": "normal"
+        },
+        body
+    });
+    if (res.ok) return "ok";
+    if (res.status === 404 || res.status === 410) return "gone";
+    const text = (await res.text()).slice(0, 200);
+    throw new SendError(`push HTTP ${res.status}: ${text}`, res.status === 429 || res.status >= 500);
+}
+
 // ------------------------------------------------------------------------------------------- server
 
 function key(jsonVar: string, legacyVar: string): string {
@@ -299,6 +409,45 @@ async function handle(req: Request): Promise<Response> {
         result.email = { sent, failed };
     } else {
         result.email = "nenastaveno (EMAIL_API_KEY, EMAIL_FROM)";
+    }
+
+    // push: klíče VAPID si funkce při prvním běhu vytvoří sama (bez migrace 039 se push přeskočí)
+    let vapid: { publicKey: string; privateJwk: string } | null = null;
+    try {
+        const v = (await rpc("notify_vapid", {}) ?? [])[0];
+        if (v && v.vapid_public) vapid = { publicKey: v.vapid_public, privateJwk: v.vapid_private };
+        else if (v) {
+            const fresh = await generateVapid();
+            await rpc("notify_set_vapid", { p_public: fresh.publicKey, p_private: fresh.privateJwk });
+            const again = (await rpc("notify_vapid", {}) ?? [])[0];
+            vapid = { publicKey: again.vapid_public, privateJwk: again.vapid_private };
+        }
+    } catch (e) {
+        result.push = "nedostupné: " + (e as Error).message;
+    }
+    if (vapid) {
+        const subject = cfg.from ? "mailto:" + cfg.from : appUrl;
+        const rows: any[] = await rpc("notify_take", { p_channel: "push", p_max: 50, p_daily_limit: 0 }) ?? [];
+        let sent = 0, failed = 0;
+        for (const m of rows) {
+            const targets: any[] = await rpc("push_targets", { p_user: m.user_id }) ?? [];
+            const push = buildPush(m, appUrl);
+            let ok = 0, retry = false, last = "";
+            for (const t of targets) {
+                try {
+                    const r = await sendPush(t, push, vapid, subject);
+                    await rpc("push_result", { p_endpoint: t.endpoint, p_gone: r === "gone" });
+                    if (r === "ok") ok++;
+                } catch (e) {
+                    last = (e as Error).message;
+                    retry = retry || !(e instanceof SendError) || e.retry;
+                }
+            }
+            if (ok || !targets.length || !last) await rpc("notify_done", { p_id: m.id });
+            else await rpc("notify_done", { p_id: m.id, p_error: last, p_retry: retry });
+            if (ok) sent++; else if (last) failed++;
+        }
+        result.push = { sent, failed };
     }
     return json(200, { ok: true, ...result });
 }
