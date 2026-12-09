@@ -46,6 +46,7 @@
     let prefs = M.normalizePrefs(readJsonSafe(PREFS_KEY));
     let prefsOwner = (readJsonSafe(PREFS_KEY) || {}).userId || null;
     let prefsTimer = null;
+    let recoveryLink = false; // aplikace otevřená z odkazu pro obnovu hesla (e-mail)
     let starting = true; // během otevírání po přihlášení se „naposledy otevřený rozpočet“ nepřepisuje
     let prefsBudget = null; // rozpočet zvolený v Nastavení → Skryté sloupce
     let meta = { lastExport: null, changesSinceExport: 0 };
@@ -1017,6 +1018,10 @@
                         <span>v</span> <input type="time" class="acc" name="n_time" value="${esc(n.email.time)}" step="300" aria-label="Čas souhrnu"${digest ? "" : " disabled"}>
                         <span class="pref-chips notify-days">${M.NOTIFY_DAYS.map((d, i) => `<label class="chip-check"><input type="checkbox" name="n_day" value="${i + 1}"${n.email.days.indexOf(i + 1) >= 0 ? " checked" : ""}${digest ? "" : " disabled"}> ${d}</label>`).join("")}</span>
                     </div>
+                    <div class="settings-actions">
+                        <button type="button" class="btn btn-ghost" data-action="notify-test" data-channel="email">Poslat zkušební e-mail</button>
+                        <span class="muted small">přijde do minuty na ${esc(store.user.email)}</span>
+                    </div>
                 </fieldset>
             </div>`;
     }
@@ -1711,9 +1716,37 @@
 
     function renderLoginInfo(s) {
         applyBranding(s);
+        if (resetSent) return; // ponechat potvrzení o odeslaném odkazu
+        if (s && s.passwordReset) {
+            $("authHelp").innerHTML = `<button type="button" class="link" data-action="forgot-password">Zapomenuté heslo?</button>`
+                + (s.adminContact ? ` Nebo se obraťte na administrátora: ${contactHtml(s.adminContact)}` : "");
+            return;
+        }
         $("authHelp").innerHTML = s && s.adminContact
             ? `Zapomenuté heslo vám nastaví administrátor: ${contactHtml(s.adminContact)}`
             : "Zapomenuté heslo vám nastaví administrátor.";
+    }
+
+    let resetSent = false;
+
+    /** „Zapomenuté heslo?“ na přihlašovací stránce: pošle odkaz na zadaný e-mail (migrace 038, SMTP v Supabase). */
+    async function forgotPassword() {
+        const email = $("authEmail").value.trim();
+        $("authError").hidden = true;
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            $("authError").textContent = "Napište nahoře svůj e-mail a klikněte na „Zapomenuté heslo?“ znovu.";
+            $("authError").hidden = false;
+            $("authEmail").focus();
+            return;
+        }
+        try {
+            await store.requestPasswordReset(email);
+            resetSent = true;
+            $("authHelp").textContent = "Pokud u nás existuje účet s e-mailem " + email + ", poslali jsme na něj odkaz pro nastavení nového hesla. Zkontrolujte i složku se spamem.";
+        } catch (e) {
+            $("authError").textContent = "Odkaz se nepodařilo odeslat: " + e.message;
+            $("authError").hidden = false;
+        }
     }
 
     /** Oznámení pro všechny (Administrace → Nastavení); každý si ho může skrýt, nové oznámení se ukáže znovu. */
@@ -1826,6 +1859,9 @@
                         <select id="as_theme" name="defaultTheme">${THEMES.map(t => `<option value="${t.value}"${t.value === s.defaultTheme ? " selected" : ""}>${esc(t.label)}</option>`).join("")}</select></label>
                 </div>
                 <p class="muted small field-hint">Výchozí motiv platí pro uživatele, kteří si v Nastavení vzhled sami nezvolili.</p>
+                ${store.passwordResetReady ? `
+                <label class="check" for="as_reset"><input type="checkbox" id="as_reset" name="passwordReset"${s.passwordReset ? " checked" : ""}> Obnova zapomenutého hesla e-mailem</label>
+                <p class="muted small field-hint">Na přihlašovací stránce se objeví „Zapomenuté heslo?“. Zapněte až po nastavení odesílání e-mailů v Supabase (SMTP, návod docs/NASAZENI.md, krok 5c).</p>` : ""}
                 ${store.notifyBatchReady ? `
                 <label class="field field-inline" for="as_batch"><span>E-maily „ihned“ nejvýš jednou za</span>
                     <span class="input-suffix"><input type="number" id="as_batch" name="notifyBatchMinutes" min="1" max="1440" step="1" required value="${esc(s.notifyBatchMinutes)}"> minut</span></label>
@@ -1847,7 +1883,8 @@
             await store.saveAppSettings({
                 orgName: v.orgName || "", warnPercent: warn, adminContact: v.adminContact || "",
                 announcement: v.announcement || "", idleMinutes: Number(v.idleMinutes) || 0, defaultTheme: v.defaultTheme,
-                notifyBatchMinutes: v.notifyBatchMinutes !== undefined ? Number(v.notifyBatchMinutes) : undefined
+                notifyBatchMinutes: v.notifyBatchMinutes !== undefined ? Number(v.notifyBatchMinutes) : undefined,
+                passwordReset: !!form.querySelector("#as_reset:checked")
             });
             noteActivity(); // nově zapnuté odhlášení nepočítá s dobou před uložením
             render();
@@ -1948,7 +1985,8 @@
         render();
         Object.assign(bell, { open: false, tab: "new", budgetCode: null, lists: {}, unread: 0, seen: false });
         if (hasHistory()) loadBellTab("new", true); // počet novinek na zvonečku
-        if (store.user && store.user.mustChangePassword) changePasswordDialog(true);
+        if (recoveryLink) { recoveryLink = false; changePasswordDialog("recovery"); }
+        else if (store.user && store.user.mustChangePassword) changePasswordDialog(true);
         noteActivity(true);
     }
 
@@ -4047,12 +4085,16 @@
         });
     }
 
-    /** Změna vlastního hesla; forced = po dočasném heslu od administrátora (nejde zavřít, jen odhlásit). */
+    /** Změna vlastního hesla; forced = po dočasném heslu od administrátora (nejde zavřít, jen odhlásit),
+     *  "recovery" = po kliknutí na odkaz pro obnovu hesla z e-mailu. */
     function changePasswordDialog(forced) {
+        const recovery = forced === "recovery";
         openDialog({
-            title: forced ? "Zvolte si vlastní heslo" : "Změnit heslo",
+            title: recovery ? "Nastavte si nové heslo" : forced ? "Zvolte si vlastní heslo" : "Změnit heslo",
             locked: !!forced,
-            body: (forced
+            body: (recovery
+                ? `<p class="muted small">Otevřeli jste odkaz pro obnovu hesla. Zvolte si nové heslo.</p>`
+                : forced
                 ? `<p class="muted small">Přihlásili jste se dočasným heslem od administrátora. Než budete pokračovat, zvolte si vlastní heslo.</p>`
                 : field("current", "Současné heslo", "", { type: "password", required: true, autocomplete: "current-password" }))
                 + field("password", "Nové heslo (alespoň 8 znaků)", "", { type: "password", required: true, autocomplete: "new-password" })
@@ -4395,6 +4437,10 @@
                 render(); break;
             case "undo": $("toast").hidden = true; undo(); break;
             case "change-password": changePasswordDialog(); break;
+            case "notify-test":
+                store.sendTestNotify(el.getAttribute("data-channel") || "email")
+                    .then(() => toast("Zkušební upozornění odesláno, přijde do minuty."), e => toast(e.message));
+                break;
             case "hide-announcement":
                 writeJson(ANNOUNCE_KEY, appSettings().announcementAt || "");
                 renderAnnouncement();
@@ -4444,6 +4490,9 @@
         setupColumnDrag();
         setupItemDrag();
         $("authForm").addEventListener("submit", onLogin);
+        $("authHelp").addEventListener("click", e => {
+            if (e.target.closest && e.target.closest("[data-action=\"forgot-password\"]")) forgotPassword();
+        });
         $("yearBtn").addEventListener("click", () => { if (!closeMenu) yearMenu(); });
         $("menuBtn").addEventListener("click", manageDialog);
         $("undoBtn").addEventListener("click", undo);
@@ -4485,6 +4534,9 @@
             showBanner("Nepodařilo se načíst knihovnu Supabase (js/vendor). Aplikace nemůže pracovat se sdílenými daty.");
             return;
         }
+        // odkaz pro obnovu hesla z e-mailu (Supabase přidá #…type=recovery; knihovna ho po přečtení smaže)
+        recoveryLink = remote && /(^|[#&])type=recovery(&|$)/.test(location.hash);
+        const linkError = remote && /error_code=otp_expired|error=access_denied/.test(location.hash);
         store = remote ? new window.SupabaseStore(config) : new window.LocalStore();
         store.onChange(message => {
             if (!store.user && store.mode === "remote") return;
@@ -4497,7 +4549,7 @@
         setBusy(true);
         try {
             const res = await store.init();
-            if (!res.signedIn) { showLogin(""); return; }
+            if (!res.signedIn) { showLogin(linkError ? "Odkaz pro obnovu hesla vypršel nebo už byl použit. Požádejte o nový." : ""); return; }
             await afterSignedIn();
         } catch (e) {
             if (store.mode === "remote") showLogin("Nelze načíst data: " + e.message);

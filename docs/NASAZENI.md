@@ -172,6 +172,73 @@ Aktualizace funkce: otevřete ji v **Edge Functions**, vložte nový obsah soubo
 (např. po migraci 025 kvůli změně e-mailu a mazání uživatelů; *Verify JWT* nechte vypnuté).
 Kdo používá Supabase CLI: `supabase functions deploy admin-users --no-verify-jwt`.
 
+## 5b. Upozornění e-mailem (Brevo, zdarma)
+
+Upozornění si každý nastaví v **☰ → Nastavení → Upozornění**. Zprávy připravuje databáze (migrace 037)
+a každou minutu je předá serverové funkci `notify-send`, která je odešle (migrace 038 to naplánuje
+sama přes pg_cron). Odesílá služba **Brevo**: bezplatný plán, **300 e-mailů denně**, bez vlastní domény
+stačí ověřit jednu odesílací adresu.
+
+**Účet Brevo**
+
+1. Na <https://www.brevo.com> založte bezplatný účet (*Sign up free*) a potvrďte e-mail. Brevo se může
+   zeptat na údaje o organizaci – vyplňte je, jinak nepustí odesílání.
+2. Vpravo nahoře jméno účtu → **Senders, Domains & Dedicated IPs → Senders → Add a sender**: jméno
+   (např. *Rozpočet ČSMP*) a e-mail, ze kterého se bude posílat. Brevo na něj pošle ověřovací kód.
+   Bez vlastní domény hrozí, že část e-mailů skončí ve spamu – po pořízení domény ji ověřte
+   v záložce *Domains* (stačí přidat DNS záznamy, které Brevo ukáže).
+3. Jméno účtu → **SMTP & API → API Keys → Generate a new API key** (název např. *rozpocet*).
+   Klíč se ukáže jen jednou – zkopírujte ho.
+
+**Serverová funkce `notify-send`**
+
+4. Supabase → **Edge Functions → Deploy a new function → Via Editor**, vložte celý obsah souboru
+   [`supabase/functions/notify-send/index.ts`](../supabase/functions/notify-send/index.ts),
+   název přesně **`notify-send`**, **Deploy function**.
+5. V detailu funkce **vypněte Verify JWT** (stejně jako u `admin-users`). Funkci smí spustit jen
+   databáze – ověřuje si tajný klíč, který si databáze vygenerovala sama.
+6. **Edge Functions → Secrets** (*Manage secrets*) přidejte:
+   - `EMAIL_API_KEY` = API klíč z kroku 3
+   - `EMAIL_FROM` = ověřená odesílací adresa z kroku 2
+   - nepovinně `EMAIL_FROM_NAME` (výchozí *Rozpočet* + název organizace), `EMAIL_DAILY_LIMIT`
+     (výchozí 280, rezerva pro e-maily s obnovou hesla) a `APP_URL` (výchozí `https://rozpocet-csmp.pages.dev`).
+7. Přihlaste se do aplikace jako **administrátor** – aplikace databázi sama sdělí adresu funkce.
+8. **☰ → Nastavení → Upozornění → Poslat zkušební e-mail**. Do minuty by měl přijít; když ne,
+   podívejte se do Supabase → Edge Functions → `notify-send` → *Logs*.
+
+**Jak šetří denní limit:** „ihned“ posílá jednomu člověku nejvýš jeden e-mail za interval
+z **Administrace → Nastavení** (výchozí 10 minut; změny mezitím přijdou v jednom e-mailu), souhrn je
+jeden e-mail denně. Když se limit přesto vyčerpá, zbylé e-maily počkají ve frontě do dalšího dne
+(UTC). Zprávy, které se nepodaří odeslat do 3 dnů, se zahodí.
+
+**Jiná služba:** stačí změnit `EMAIL_PROVIDER` (umí `brevo` a `resend`) a klíč. Další službu lze
+doplnit do funkce `sendEmail()` v `notify-send/index.ts`.
+
+## 5c. Obnova zapomenutého hesla e-mailem
+
+Bezplatný plán Supabase posílá přihlašovací e-maily jen členům týmu projektu, proto se použije SMTP
+od Brevo (počítá se do stejného denního limitu 300 e-mailů).
+
+1. Brevo → jméno účtu → **SMTP & API → SMTP**: opište *SMTP server* (`smtp-relay.brevo.com`),
+   *Port* (`587`) a *Login*; tlačítkem **Generate a new SMTP key** vytvořte heslo pro SMTP.
+2. Supabase → **Authentication → Emails → SMTP Settings → Enable custom SMTP**:
+   *Sender email* = ověřená adresa z 5b, *Sender name* = *Rozpočet ČSMP*, *Host* `smtp-relay.brevo.com`,
+   *Port* `587`, *Username* = Login z Brevo, *Password* = SMTP klíč. **Save**.
+3. **Authentication → URL Configuration**: *Site URL* = `https://rozpocet-csmp.pages.dev`,
+   do *Redirect URLs* přidejte `https://rozpocet-csmp.pages.dev/**`.
+4. **Authentication → Emails → Templates → Reset Password**: *Subject* `Obnova hesla – Rozpočet ČSMP`,
+   *Message body* např.:
+
+   ```html
+   <p>Dobrý den,</p>
+   <p>někdo (nejspíš vy) požádal o nové heslo do aplikace Rozpočet ČSMP.</p>
+   <p><a href="{{ .ConfirmationURL }}">Nastavit nové heslo</a></p>
+   <p>Pokud jste o obnovu nežádali, e-mail ignorujte – heslo zůstává beze změny.</p>
+   ```
+5. V aplikaci **Administrace → Nastavení → Obnova zapomenutého hesla e-mailem** zaškrtněte a uložte.
+   Na přihlašovací stránce se objeví **Zapomenuté heslo?**: uživatel napíše e-mail, přijde mu odkaz,
+   po kliknutí se aplikace otevře a vyzve ho k zadání nového hesla.
+
 ## 6. Zálohy zdarma (GitHub Actions)
 
 Bezplatný plán Supabase **nemá automatické zálohy**. Repozitář proto obsahuje workflow
@@ -220,7 +287,7 @@ Nové SQL migrace se už nemusí spouštět ručně v SQL Editoru. Po sloučení
   zčervená a GitHub pošle e-mail. Chybu je pak potřeba opravit **novou** migrací (nebo opravou
   té neproběhlé) a sloučit znovu; ručně lze běh zopakovat přes **Actions → Migrace databáze → Run workflow**.
 - Používá stejné tajné hodnoty jako záloha (`SUPABASE_DB_URL`, `BACKUP_PASSPHRASE`).
-- **Edge Functions** (`supabase/functions/`) se automaticky nenasazují, dál podle kroku 5a.
+- **Edge Functions** (`supabase/functions/`) se automaticky nenasazují, dál podle kroků 5a a 5b.
 - Cloudflare nasazuje aplikaci souběžně, takže nová verze stránky může pár desítek sekund běžet
   proti databázi ještě bez nové migrace.
 

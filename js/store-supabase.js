@@ -134,6 +134,16 @@
             this.state = M.createState();
         },
 
+        /** Pošle odkaz na obnovu hesla (Supabase Auth přes nastavený SMTP); po kliknutí se aplikace otevře s volbou nového hesla. */
+        async requestPasswordReset(email) {
+            const redirectTo = location.origin + location.pathname;
+            const { error } = await this.client.auth.resetPasswordForEmail(email, { redirectTo });
+            if (error) {
+                if (/rate limit|too many|seconds/i.test(error.message)) throw new Error("Příliš mnoho pokusů. Zkuste to za chvíli.");
+                throw new Error(error.message);
+            }
+        },
+
         /** Změna vlastního hesla; currentPassword (je-li zadané) se nejdřív ověří přihlášením. */
         async changePassword(password, currentPassword) {
             if (currentPassword !== undefined) {
@@ -155,6 +165,11 @@
             await this._loadMe();
             await this._loadYears();
             await this.loadAppSettings();
+            // adresa serverové funkce pro odesílání upozornění (migrace 038; databáze ji jinak nezná)
+            if (this.user.isAdmin) {
+                const endpoint = String(this.config.supabaseUrl || "").replace(/\/+$/, "") + "/functions/v1/notify-send";
+                this.client.rpc("notify_register", { p_endpoint: endpoint }).then(() => {}, () => {});
+            }
             // čas předchozího spuštění (bez migrace 015 funkce chybí – historie pak není)
             const opened = await this.client.rpc("app_opened");
             this.historyReady = !opened.error;
@@ -225,6 +240,11 @@
             const { error } = await this.client.rpc("set_my_notify", { p_notify: notify }); // bez načítání dat znovu
             if (error) throw friendlyError(error);
             this.user.notify = notify;
+        },
+        /** Pošle zkušební upozornění sobě (do minuty, migrace 038). */
+        async sendTestNotify(channel) {
+            const { error } = await this.client.rpc("notify_test", { p_channel: channel });
+            if (error) throw friendlyError(error);
         },
         /** Jméno uživatele pro výpisy, nebo "" (pak se použije e-mail). */
         userName(userId) { return (userId && this.userNames && this.userNames.get(userId)) || ""; },
@@ -819,6 +839,7 @@
             const res = await this.client.from("app_settings").select("*").maybeSingle();
             this.settingsReady = !res.error && !!res.data;
             this.notifyBatchReady = this.settingsReady && "notify_batch_minutes" in res.data; // migrace 037
+            this.passwordResetReady = this.settingsReady && "password_reset" in res.data; // migrace 038
             this.appSettings = M.normalizeAppSettings(this.settingsReady ? res.data : null);
             return this.appSettings;
         },
@@ -842,6 +863,7 @@
                 announcement: v.announcement, idle_minutes: v.idleMinutes, default_theme: v.defaultTheme
             };
             if (this.notifyBatchReady) row.notify_batch_minutes = v.notifyBatchMinutes;
+            if (this.passwordResetReady) row.password_reset = v.passwordReset;
             const rows = await this._q(this.client.from("app_settings").update(row).eq("id", true).select());
             if (!rows || !rows.length) throw new Error("Nastavení smí měnit jen administrátor.");
             this.appSettings = M.normalizeAppSettings(rows[0]);
