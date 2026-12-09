@@ -2039,7 +2039,7 @@
     const THEME_VALUES = ["system", "light", "dark"];
     const APP_SETTINGS_DEFAULTS = Object.freeze({
         orgName: "ČSMP", warnPercent: 90, adminContact: "", announcement: "", announcementAt: null,
-        idleMinutes: 0, defaultTheme: "system", notifyBatchMinutes: 10, updatedAt: null, updatedBy: null
+        idleMinutes: 0, defaultTheme: "system", notifyBatchMinutes: 10, passwordReset: false, updatedAt: null, updatedBy: null
     });
 
     /** Řádek app_settings (nebo uložená kopie) → úplné a ověřené nastavení; chybějící/neplatné hodnoty = výchozí. */
@@ -2059,6 +2059,7 @@
             idleMinutes: int(pick("idleMinutes", "idle_minutes"), 0, 1440, d.idleMinutes),
             defaultTheme: THEME_VALUES.indexOf(theme) >= 0 ? theme : d.defaultTheme,
             notifyBatchMinutes: int(pick("notifyBatchMinutes", "notify_batch_minutes"), 1, 1440, d.notifyBatchMinutes),
+            passwordReset: pick("passwordReset", "password_reset") === true,
             updatedAt: pick("updatedAt", "updated_at") || null,
             updatedBy: pick("updatedBy", "updated_by") || null
         };
