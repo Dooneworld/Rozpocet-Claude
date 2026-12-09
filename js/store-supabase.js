@@ -185,6 +185,10 @@
             const own2 = await this.client.from("app_users").select("prefs").eq("user_id", this.user.id).maybeSingle();
             this.user.prefsReady = !own2.error;
             this.user.prefs = !own2.error && own2.data ? own2.data.prefs || {} : null;
+            // upozornění (migrace 037; bez ní se karta v Nastavení nezobrazí)
+            const nt = await this.client.from("app_users").select("notify").eq("user_id", this.user.id).maybeSingle();
+            this.user.notifyReady = !nt.error;
+            this.user.notify = !nt.error && nt.data ? nt.data.notify || {} : {};
             this.user.isAdmin = admin === true;
             // právo Správa roků (migrace 020; bez ní jen administrátor)
             const years = await this.client.rpc("can_manage_years");
@@ -214,6 +218,13 @@
             if (!this.user || !this.user.prefsReady) return;
             await this._rpc("set_my_prefs", { p_prefs: prefs });
             this.user.prefs = prefs;
+        },
+        /** Uloží nastavení upozornění přihlášeného uživatele (celý objekt). */
+        async saveNotify(notify) {
+            if (!this.user || !this.user.notifyReady) return;
+            const { error } = await this.client.rpc("set_my_notify", { p_notify: notify }); // bez načítání dat znovu
+            if (error) throw friendlyError(error);
+            this.user.notify = notify;
         },
         /** Jméno uživatele pro výpisy, nebo "" (pak se použije e-mail). */
         userName(userId) { return (userId && this.userNames && this.userNames.get(userId)) || ""; },
@@ -807,6 +818,7 @@
         async loadAppSettings() {
             const res = await this.client.from("app_settings").select("*").maybeSingle();
             this.settingsReady = !res.error && !!res.data;
+            this.notifyBatchReady = this.settingsReady && "notify_batch_minutes" in res.data; // migrace 037
             this.appSettings = M.normalizeAppSettings(this.settingsReady ? res.data : null);
             return this.appSettings;
         },
@@ -825,10 +837,12 @@
             if (!this.settingsReady) throw new Error("Nastavení potřebuje v databázi migraci 021_nastaveni_aplikace.sql.");
             const v = M.normalizeAppSettings(Object.assign({}, this.appSettings, values));
             this.lastOwnWrite = Date.now();
-            const rows = await this._q(this.client.from("app_settings").update({
+            const row = {
                 org_name: v.orgName, warn_percent: v.warnPercent, admin_contact: v.adminContact,
                 announcement: v.announcement, idle_minutes: v.idleMinutes, default_theme: v.defaultTheme
-            }).eq("id", true).select());
+            };
+            if (this.notifyBatchReady) row.notify_batch_minutes = v.notifyBatchMinutes;
+            const rows = await this._q(this.client.from("app_settings").update(row).eq("id", true).select());
             if (!rows || !rows.length) throw new Error("Nastavení smí měnit jen administrátor.");
             this.appSettings = M.normalizeAppSettings(rows[0]);
             this.lastOwnWrite = Date.now();

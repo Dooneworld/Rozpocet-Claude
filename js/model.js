@@ -2039,7 +2039,7 @@
     const THEME_VALUES = ["system", "light", "dark"];
     const APP_SETTINGS_DEFAULTS = Object.freeze({
         orgName: "ČSMP", warnPercent: 90, adminContact: "", announcement: "", announcementAt: null,
-        idleMinutes: 0, defaultTheme: "system", updatedAt: null, updatedBy: null
+        idleMinutes: 0, defaultTheme: "system", notifyBatchMinutes: 10, updatedAt: null, updatedBy: null
     });
 
     /** Řádek app_settings (nebo uložená kopie) → úplné a ověřené nastavení; chybějící/neplatné hodnoty = výchozí. */
@@ -2058,6 +2058,7 @@
             announcementAt: pick("announcementAt", "announcement_at") || null,
             idleMinutes: int(pick("idleMinutes", "idle_minutes"), 0, 1440, d.idleMinutes),
             defaultTheme: THEME_VALUES.indexOf(theme) >= 0 ? theme : d.defaultTheme,
+            notifyBatchMinutes: int(pick("notifyBatchMinutes", "notify_batch_minutes"), 1, 1440, d.notifyBatchMinutes),
             updatedAt: pick("updatedAt", "updated_at") || null,
             updatedBy: pick("updatedBy", "updated_by") || null
         };
@@ -2128,6 +2129,59 @@
             expand: r.expand === "main" || r.expand === "all" ? r.expand : d.expand,
             density: r.density === "compact" ? "compact" : d.density,
             collapsed, hidden, historyFilters
+        };
+    }
+
+    // ------------------------------------------------------------ upozornění (Nastavení → Upozornění, migrace 037)
+
+    const NOTIFY_EVENTS = [
+        { key: "changes", label: "Změny ve sledovaných rozpočtech a kapitolách" },
+        { key: "spending", label: "Čerpání položky nebo zdroje přes práh" },
+        { key: "new", label: "Nový rok nebo rozpočet" },
+        { key: "rights", label: "Změna mých rolí a oprávnění" },
+        { key: "backup", label: "Neúspěšná noční záloha", admin: true }
+    ];
+    const NOTIFY_CHANNELS = ["email", "push"];
+    const NOTIFY_DAYS = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"]; // 1 = pondělí (ISO)
+    const NOTIFY_DEFAULT_THRESHOLDS = [80, 100];
+
+    /** Prahy čerpání z textu („80, 100“): celá čísla 1–1000 %, nejvýš 5, vzestupně. */
+    function parseThresholds(text) {
+        const out = [];
+        String(text || "").split(/[^0-9]+/).forEach(x => {
+            const n = parseInt(x, 10);
+            if (n >= 1 && n <= 1000 && out.indexOf(n) < 0) out.push(n);
+        });
+        return out.sort((a, b) => a - b).slice(0, 5);
+    }
+
+    /** Nastavení upozornění v bezpečném tvaru (ukládá se do app_users.notify). */
+    function normalizeNotify(raw) {
+        const r = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+        const ev = r.events && typeof r.events === "object" ? r.events : {};
+        const events = {};
+        NOTIFY_EVENTS.forEach(e => {
+            const list = Array.isArray(ev[e.key]) ? NOTIFY_CHANNELS.filter(c => ev[e.key].indexOf(c) >= 0) : [];
+            if (list.length) events[e.key] = list;
+        });
+        const f = r.follow && typeof r.follow === "object" ? r.follow : {};
+        const strings = (v, re, max) => Array.isArray(v)
+            ? v.filter((x, i) => typeof x === "string" && re.test(x) && v.indexOf(x) === i).slice(0, max) : [];
+        const em = r.email && typeof r.email === "object" ? r.email : {};
+        const days = Array.isArray(em.days) ? [1, 2, 3, 4, 5, 6, 7].filter(d => em.days.indexOf(d) >= 0) : [1, 2, 3, 4, 5];
+        return {
+            events,
+            follow: {
+                all: f.all === true,
+                budgets: strings(f.budgets, /^[A-Z0-9_-]{1,20}$/, 200),
+                chapters: strings(f.chapters, /^[0-9a-f-]{36}$/i, 500)
+            },
+            thresholds: Array.isArray(r.thresholds) ? parseThresholds(r.thresholds.join(",")) : NOTIFY_DEFAULT_THRESHOLDS.slice(),
+            email: {
+                mode: em.mode === "digest" ? "digest" : "instant",
+                time: typeof em.time === "string" && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(em.time) ? em.time : "07:00",
+                days
+            }
         };
     }
 
@@ -2283,6 +2337,7 @@
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets, sameColumns, moveItemLostColumns, moveChapterLostColumns,
         historyColumn, historyVisible, historyFormField, HISTORY_FILTERS, historyCategory, historyMatches,
         THEME_VALUES, APP_SETTINGS_DEFAULTS, normalizeAppSettings, appTitle, ratioLevel,
+        NOTIFY_EVENTS, NOTIFY_CHANNELS, NOTIFY_DAYS, parseThresholds, normalizeNotify,
         PREF_HIDDEN_KEYS, PREFS_DEFAULTS, normalizePrefs, startTarget, defaultCollapsed, setChapterCollapsed,
         yearOverview, overviewAlerts, yearChange, previousYear,
         normalizeState, flattenBudget, budgetToCsv, budgetToSheet, overviewSheet, workbookSheets, csvColumnNames, maskBudget, sampleState

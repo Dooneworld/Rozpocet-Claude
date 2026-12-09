@@ -809,3 +809,24 @@ test("podkapitola může stát mezi položkami (společné pořadí a číslová
     const b2 = again.years[0].budgets[0];
     assert.deepEqual(kind(M.findChapter(b2, c1.id).chapter), ["Nová", "Konec", "#Sub", "Odvody"]);
 });
+
+test("upozornění: prahy a normalizace nastavení", () => {
+    assert.deepEqual(M.parseThresholds("100, 80 %; 80, 0, 5000, 50"), [50, 80, 100]);
+    assert.deepEqual(M.parseThresholds(""), []);
+    const d = M.normalizeNotify(null);
+    assert.deepEqual(d.events, {});
+    assert.deepEqual(d.thresholds, [80, 100]);
+    assert.deepEqual(d.email, { mode: "instant", time: "07:00", days: [1, 2, 3, 4, 5] });
+    assert.deepEqual(d.follow, { all: false, budgets: [], chapters: [] });
+    const n = M.normalizeNotify({
+        events: { changes: ["push", "email", "sms"], spending: [], bad: ["email"], backup: "email" },
+        follow: { all: "ano", budgets: ["REPRE", "repre", "REPRE"], chapters: ["0b0e1f7e-9d8b-4c55-a2a7-0f0a1b2c3d4e", "x"] },
+        thresholds: [100, 90, 90],
+        email: { mode: "digest", time: "25:00", days: [7, 1, 9] }
+    });
+    assert.deepEqual(n.events, { changes: ["email", "push"] });
+    assert.deepEqual(n.follow, { all: false, budgets: ["REPRE"], chapters: ["0b0e1f7e-9d8b-4c55-a2a7-0f0a1b2c3d4e"] });
+    assert.deepEqual(n.thresholds, [90, 100]);
+    assert.deepEqual(n.email, { mode: "digest", time: "07:00", days: [1, 7] });
+    assert.deepEqual(M.normalizeNotify(n), n, "idempotentní");
+});

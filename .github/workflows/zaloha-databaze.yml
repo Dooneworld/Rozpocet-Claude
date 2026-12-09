@@ -64,3 +64,17 @@ jobs:
           path: ${{ env.NAME }}.tar.gz.gpg
           retention-days: 90
           if-no-files-found: error
+
+      # Upozornění administrátorům (migrace 037): událost „neúspěšná záloha“ se zapíše do databáze
+      # a pošle se těm, kdo ji mají v Nastavení → Upozornění zapnutou. Když je nedostupná sama databáze,
+      # nezapíše se nic – pak zůstává jen e-mail od GitHubu o neúspěšném běhu.
+      - name: Upozornění na neúspěšnou zálohu
+        if: failure()
+        continue-on-error: true
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # psql je na běžícím stroji GitHubu předinstalovaný
+          echo "select public.notify_backup_failed(:'run_url');" \
+            | psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -v run_url="$RUN_URL"

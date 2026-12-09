@@ -954,7 +954,110 @@
                     </div>`).join("")}
                 </fieldset>
             </div>
+            ${renderNotifySettings()}
             ${renderPersonalSettings()}`;
+    }
+
+    // ------------------------------------------------------------ nastavení upozornění (migrace 037)
+
+    const NOTIFY_CHANNEL_LABEL = { email: "E-mail", push: "Push" };
+
+    function notifySettings() { return M.normalizeNotify(store.user && store.user.notify); }
+
+    /** Nastavení → Upozornění: co sledovat, jakým kanálem, prahy čerpání, kdy posílat e-maily. */
+    function renderNotifySettings() {
+        if (store.mode !== "remote" || !store.user || !store.user.notifyReady) return "";
+        const n = notifySettings();
+        const events = M.NOTIFY_EVENTS.filter(e => !e.admin || store.isAdmin());
+        const y = currentYear();
+        const budgets = y ? y.budgets : [];
+        const all = n.follow.all;
+        const budgetRows = budgets.map(b => {
+            const whole = n.follow.budgets.indexOf(b.code) >= 0;
+            const roots = b.expense.concat(b.income);
+            return `
+                    <div class="notify-budget">
+                        <label class="chip-check"><input type="checkbox" name="n_budget" value="${esc(b.code)}"${whole ? " checked" : ""}${all ? " disabled" : ""}> <b>${esc(b.name)}</b> <span class="muted">celý rozpočet</span></label>
+                        ${roots.length ? `<div class="pref-chips pref-indent">${roots.map(r => `<label class="chip-check"><input type="checkbox" name="n_chapter" value="${esc(r.id)}"${whole || n.follow.chapters.indexOf(r.id) >= 0 ? " checked" : ""}${all || whole ? " disabled" : ""}> ${esc(r.name) || "(bez názvu)"}</label>`).join("")}</div>` : ""}
+                    </div>`;
+        }).join("");
+        const digest = n.email.mode === "digest";
+        return `
+            <div class="card settings-card">
+                <fieldset class="settings-group notify-settings">
+                    <legend>Upozornění</legend>
+                    <p class="muted small">Vyberte, co vám má aplikace hlásit a jak. Vlastní změny se nehlásí. Novinky v aplikaci (ikona historie) fungují vždy.
+                    E-mail a push se zapínají postupně – dokud je správce nespustí, nastavení se jen uloží.</p>
+                    <table class="notify-table">
+                        <thead><tr><th scope="col">Co hlásit</th>${M.NOTIFY_CHANNELS.map(c => `<th scope="col">${NOTIFY_CHANNEL_LABEL[c]}</th>`).join("")}</tr></thead>
+                        <tbody>${events.map(e => `
+                            <tr><th scope="row">${esc(e.label)}</th>${M.NOTIFY_CHANNELS.map(c => `<td><input type="checkbox" name="n_event" value="${e.key}:${c}"${(n.events[e.key] || []).indexOf(c) >= 0 ? " checked" : ""} aria-label="${esc(e.label)} – ${NOTIFY_CHANNEL_LABEL[c]}"></td>`).join("")}</tr>`).join("")}
+                        </tbody>
+                    </table>
+                    <label class="pref-line"><span>Prahy čerpání</span>
+                        <input type="text" class="acc notify-thresholds" name="n_thresholds" inputmode="numeric" value="${esc(n.thresholds.join(", "))}" aria-label="Prahy čerpání v procentech, oddělené čárkou"> %
+                        <small class="muted">upozorní, když čerpání položky nebo zdroje překročí některý práh (např. 80, 100)</small>
+                    </label>
+                </fieldset>
+                <fieldset class="settings-group">
+                    <legend>Sledované rozpočty a kapitoly</legend>
+                    <p class="muted small">Týká se změn a čerpání. Celý rozpočet se sleduje ve všech letech, jednotlivé kapitoly jen v roce${ui.year !== null ? ` ${esc(String(ui.year))}` : ""} (jiný rok vyberete nahoře v aplikaci).</p>
+                    <label class="chip-check notify-all"><input type="checkbox" name="n_all"${all ? " checked" : ""}> <b>Všechny rozpočty, ke kterým mám přístup</b></label>
+                    ${budgetRows || `<p class="muted small">V tomto roce nemáte žádný rozpočet.</p>`}
+                </fieldset>
+                <fieldset class="settings-group">
+                    <legend>Kdy posílat e-maily</legend>
+                    <div class="radio-row">
+                        <label class="radio"><input type="radio" name="n_mode" value="instant"${digest ? "" : " checked"}>
+                            <span><b>Ihned po změně</b><small>Změny během ${esc(String(appSettings().notifyBatchMinutes))} minut přijdou v jednom e-mailu.</small></span></label>
+                        <label class="radio"><input type="radio" name="n_mode" value="digest"${digest ? " checked" : ""}>
+                            <span><b>Souhrn</b><small>Jeden e-mail se vším od minulého souhrnu.</small></span></label>
+                    </div>
+                    <div class="pref-line pref-indent">
+                        <span>v</span> <input type="time" class="acc" name="n_time" value="${esc(n.email.time)}" step="300" aria-label="Čas souhrnu"${digest ? "" : " disabled"}>
+                        <span class="pref-chips notify-days">${M.NOTIFY_DAYS.map((d, i) => `<label class="chip-check"><input type="checkbox" name="n_day" value="${i + 1}"${n.email.days.indexOf(i + 1) >= 0 ? " checked" : ""}${digest ? "" : " disabled"}> ${d}</label>`).join("")}</span>
+                    </div>
+                </fieldset>
+            </div>`;
+    }
+
+    let notifySaveTimer = null;
+
+    /** Změna v nastavení upozornění: uloží se k účtu (s krátkým zpožděním, ať se nevolá při každém kliknutí). */
+    function onNotifyChange(t) {
+        const n = notifySettings();
+        const name = t.name;
+        const toggle = (list, v, on) => { const i = list.indexOf(v); if (on && i < 0) list.push(v); if (!on && i >= 0) list.splice(i, 1); };
+        let rerender = false;
+        if (name === "n_event") {
+            const [key, ch] = t.value.split(":");
+            const list = n.events[key] || (n.events[key] = []);
+            toggle(list, ch, t.checked);
+        } else if (name === "n_thresholds") {
+            n.thresholds = M.parseThresholds(t.value);
+            t.value = n.thresholds.join(", ");
+        } else if (name === "n_all") { n.follow.all = t.checked; rerender = true; }
+        else if (name === "n_budget") {
+            toggle(n.follow.budgets, t.value, t.checked);
+            const b = currentYear() && currentYear().budgets.find(x => x.code === t.value);
+            // celý rozpočet zahrnuje jeho kapitoly v tomto roce
+            if (b && t.checked) b.expense.concat(b.income).forEach(r => toggle(n.follow.chapters, r.id, false));
+            rerender = true;
+        } else if (name === "n_chapter") toggle(n.follow.chapters, t.value, t.checked);
+        else if (name === "n_mode") { n.email.mode = t.value === "digest" ? "digest" : "instant"; rerender = true; }
+        else if (name === "n_time") n.email.time = t.value;
+        else if (name === "n_day") toggle(n.email.days, Number(t.value), t.checked);
+        else return;
+        store.user.notify = M.normalizeNotify(n);
+        if (rerender) {
+            renderSettings();
+            const el = $("settingsView").querySelector(`input[name="${name}"]${name === "n_all" ? "" : `[value="${t.value}"]`}`);
+            if (el) el.focus();
+        }
+        clearTimeout(notifySaveTimer);
+        const value = JSON.parse(JSON.stringify(store.user.notify));
+        notifySaveTimer = setTimeout(() => store.saveNotify(value)
+            .catch(e => toast("Nastavení upozornění se nepodařilo uložit: " + e.message)), 400);
     }
 
     const HIDDEN_LABEL = { allocated: "Alokováno", spent: "Vyčerpáno", remaining: "Zbývá", note: "Poznámka" };
@@ -1723,6 +1826,10 @@
                         <select id="as_theme" name="defaultTheme">${THEMES.map(t => `<option value="${t.value}"${t.value === s.defaultTheme ? " selected" : ""}>${esc(t.label)}</option>`).join("")}</select></label>
                 </div>
                 <p class="muted small field-hint">Výchozí motiv platí pro uživatele, kteří si v Nastavení vzhled sami nezvolili.</p>
+                ${store.notifyBatchReady ? `
+                <label class="field field-inline" for="as_batch"><span>E-maily „ihned“ nejvýš jednou za</span>
+                    <span class="input-suffix"><input type="number" id="as_batch" name="notifyBatchMinutes" min="1" max="1440" step="1" required value="${esc(s.notifyBatchMinutes)}"> minut</span></label>
+                <p class="muted small field-hint">Změny za tuto dobu přijdou jednomu člověku v jednom e-mailu. Delší interval šetří denní limit e-mailové služby (Brevo zdarma 300 e-mailů denně).</p>` : ""}
 
                 <div class="settings-actions">
                     <button type="submit" class="btn btn-primary">Uložit nastavení</button>
@@ -1739,7 +1846,8 @@
         try {
             await store.saveAppSettings({
                 orgName: v.orgName || "", warnPercent: warn, adminContact: v.adminContact || "",
-                announcement: v.announcement || "", idleMinutes: Number(v.idleMinutes) || 0, defaultTheme: v.defaultTheme
+                announcement: v.announcement || "", idleMinutes: Number(v.idleMinutes) || 0, defaultTheme: v.defaultTheme,
+                notifyBatchMinutes: v.notifyBatchMinutes !== undefined ? Number(v.notifyBatchMinutes) : undefined
             });
             noteActivity(); // nově zapnuté odhlášení nepočítá s dobou před uložením
             render();
@@ -4355,6 +4463,7 @@
             if (e.target.name === "theme") {
                 setTheme(e.target.value);
             } else if (e.target.name && e.target.name.indexOf("p_") === 0) onPersonalChange(e.target);
+            else if (e.target.name && e.target.name.indexOf("n_") === 0) onNotifyChange(e.target);
         });
         $("adminView").addEventListener("change", onAdminChange);
         $("main").addEventListener("change", e => {

@@ -477,6 +477,19 @@ body.no-root-edit .kind-head .btn { display: none; }
 .pref-chips { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 4px 0 8px; }
 .pref-chips .chip-check { font-size: 15px; min-height: 32px; cursor: pointer; white-space: normal; }
 
+/* Nastavení → Upozornění */
+.notify-table { border-collapse: collapse; margin: 0 0 12px; width: 100%; max-width: 640px; }
+.notify-table th, .notify-table td { padding: 6px 8px; border-top: 1px solid var(--border); text-align: center; font-weight: normal; }
+.notify-table thead th { border-top: 0; font-size: 13px; color: var(--muted); font-weight: 600; }
+.notify-table th[scope="row"], .notify-table thead th:first-child { text-align: left; padding-left: 0; }
+.notify-table input { width: 20px; height: 20px; accent-color: var(--primary); cursor: pointer; }
+.notify-thresholds { width: 9em; }
+.notify-all { font-size: 15px; min-height: 36px; cursor: pointer; }
+.notify-budget { border-top: 1px solid var(--border); padding-top: 6px; }
+.notify-budget > .chip-check { font-size: 15px; min-height: 32px; cursor: pointer; }
+.notify-days { padding: 0; }
+.notify-settings small.muted { flex-basis: 100%; }
+
 /* Osobní nastavení → Zobrazení položek: kompaktní */
 [data-density="compact"] .row { padding-top: 2px; padding-bottom: 2px; min-height: 34px; }
 [data-density="compact"] .add-row { min-height: 40px; }
