@@ -174,7 +174,7 @@ Kdo používá Supabase CLI: `supabase functions deploy admin-users --no-verify-
 
 ## 5b. Upozornění e-mailem (Brevo, zdarma)
 
-Upozornění si každý nastaví v **☰ → Nastavení → Upozornění**. Zprávy připravuje databáze (migrace 037)
+Upozornění si každý nastaví v **☰ → Nastavení → Notifikace**. Zprávy připravuje databáze (migrace 037)
 a každou minutu je předá serverové funkci `notify-send`, která je odešle (migrace 038 to naplánuje
 sama přes pg_cron). Odesílá služba **Brevo**: bezplatný plán, **300 e-mailů denně**, bez vlastní domény
 stačí ověřit jednu odesílací adresu.
@@ -203,7 +203,7 @@ stačí ověřit jednu odesílací adresu.
    - nepovinně `EMAIL_FROM_NAME` (výchozí *Rozpočet* + název organizace), `EMAIL_DAILY_LIMIT`
      (výchozí 280, rezerva pro e-maily s obnovou hesla) a `APP_URL` (výchozí `https://rozpocet-csmp.pages.dev`).
 7. Přihlaste se do aplikace jako **administrátor** – aplikace databázi sama sdělí adresu funkce.
-8. **☰ → Nastavení → Upozornění → Poslat zkušební e-mail**. Do minuty by měl přijít; když ne,
+8. **☰ → Nastavení → Notifikace → Poslat zkušební e-mail**. Do minuty by měl přijít; když ne,
    podívejte se do Supabase → Edge Functions → `notify-send` → *Logs*.
 
 **Jak šetří denní limit:** „ihned“ posílá jednomu člověku nejvýš jeden e-mail za interval
@@ -217,7 +217,7 @@ doplnit do funkce `sendEmail()` v `notify-send/index.ts`.
 **Push oznámení** (migrace 039) nepotřebují žádný účet ani klíč: funkce `notify-send` si klíče
 pro podepisování (VAPID) vytvoří sama při prvním běhu a uloží je do databáze. Po sloučení migrace 039
 jen **znovu nasaďte funkci** (Edge Functions → `notify-send` → vložit nový obsah souboru → *Deploy updates*).
-Každý uživatel si pak push zapne na svém zařízení v **☰ → Nastavení → Upozornění → Zapnout na tomto
+Každý uživatel si pak push zapne na svém zařízení v **☰ → Nastavení → Notifikace → Zapnout na tomto
 zařízení** (prohlížeč se zeptá na povolení). Na **iPhonu a iPadu** fungují jen v aplikaci přidané na
 plochu (Safari → Sdílet → Přidat na plochu, iOS 16.4 a novější).
 

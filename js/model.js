@@ -2133,7 +2133,7 @@
         };
     }
 
-    // ------------------------------------------------------------ upozornění (Nastavení → Upozornění, migrace 037)
+    // ------------------------------------------------------------ upozornění (Nastavení → Notifikace, migrace 037)
 
     const NOTIFY_EVENTS = [
         { key: "changes", label: "Změny ve sledovaných rozpočtech a kapitolách" },

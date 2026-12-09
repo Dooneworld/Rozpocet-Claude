@@ -37,12 +37,12 @@
     const config = window.APP_CONFIG || {};
     const remote = !!(config.supabaseUrl && config.supabaseAnonKey);
     let store;
-    let ui = { year: null, budget: null, view: "budget", adminTab: "users", search: "" };
+    let ui = { year: null, budget: null, view: "budget", adminTab: "users", settingsTab: "account", search: "" };
     // null = výchozí motiv podle administrátora (Administrace → Nastavení). Volba se ukládá k účtu
     // (migrace 022); localStorage drží jen kopii pro rychlé vykreslení a userId, komu patří.
     let settings = { theme: null, userId: null };
     let cachedAppSettings = M.normalizeAppSettings(readJsonSafe(APPSET_KEY));
-    // osobní nastavení: start, sbalené kapitoly, výchozí rozbalení, vlastní skryté sloupce, hustota (Nastavení → Osobní nastavení)
+    // osobní nastavení: start, sbalené kapitoly, výchozí rozbalení, vlastní skryté sloupce, hustota (Nastavení → Zobrazení)
     let prefs = M.normalizePrefs(readJsonSafe(PREFS_KEY));
     let prefsOwner = (readJsonSafe(PREFS_KEY) || {}).userId || null;
     let prefsTimer = null;
@@ -940,9 +940,7 @@
                     se objeví po připojení k Supabase: vyplňte <code>js/config.js</code> (kroky 1–3 v <code>docs/NASAZENI.md</code>) a přihlaste se jako administrátor.</p>
                 </div>
             </div>`;
-        $("settingsView").innerHTML = `
-            <h2>Nastavení</h2>
-            ${account}
+        const display = `
             <div class="card settings-card">
                 <fieldset class="settings-group">
                     <legend>Režim zobrazení</legend>
@@ -955,9 +953,26 @@
                     </div>`).join("")}
                 </fieldset>
             </div>
-            ${renderNotifySettings()}
             ${renderPersonalSettings()}`;
+        const notify = renderNotifySettings();
+        const tabs = SETTINGS_TABS.filter(t => t.id !== "notify" || notify);
+        if (!tabs.some(t => t.id === ui.settingsTab)) ui.settingsTab = tabs[0].id;
+        const body = ui.settingsTab === "display" ? display : ui.settingsTab === "notify" ? notify : account;
+        $("settingsView").innerHTML = `
+            <h2>Nastavení</h2>
+            <div class="settings-layout">
+                <nav class="settings-nav" role="tablist" aria-label="Části nastavení" aria-orientation="vertical">${tabs.map(t =>
+                    `<button type="button" role="tab" class="settings-tab${t.id === ui.settingsTab ? " active" : ""}" aria-selected="${t.id === ui.settingsTab}" data-action="settings-tab" data-id="${t.id}">${lineIcon(t.icon)}<span>${esc(t.label)}</span></button>`).join("")}</nav>
+                <div class="settings-panel" role="tabpanel">${body}</div>
+            </div>`;
     }
+
+    /** Části Nastavení v levém bočním panelu (Notifikace jen v databázovém režimu po migraci 037). */
+    const SETTINGS_TABS = [
+        { id: "account", label: "Účet", icon: "user" },
+        { id: "display", label: "Zobrazení", icon: "eye" },
+        { id: "notify", label: "Notifikace", icon: "bell" }
+    ];
 
     // ------------------------------------------------------------ nastavení upozornění (migrace 037)
 
@@ -965,7 +980,7 @@
 
     function notifySettings() { return M.normalizeNotify(store.user && store.user.notify); }
 
-    /** Nastavení → Upozornění: co sledovat, jakým kanálem, prahy čerpání, kdy posílat e-maily. */
+    /** Nastavení → Notifikace: co sledovat, jakým kanálem, prahy čerpání, kdy posílat e-maily. */
     function renderNotifySettings() {
         if (store.mode !== "remote" || !store.user || !store.user.notifyReady) return "";
         const n = notifySettings();
@@ -1222,7 +1237,7 @@
 
     const HIDDEN_LABEL = { allocated: "Alokováno", spent: "Vyčerpáno", remaining: "Zbývá", note: "Poznámka" };
 
-    /** Nastavení → Osobní nastavení: start, rozbalení, hustota, vlastní skryté sloupce. */
+    /** Nastavení → Zobrazení: start, rozbalení, hustota, vlastní skryté sloupce. */
     function renderPersonalSettings() {
         const p = prefs;
         const y = currentYear();
@@ -2127,7 +2142,7 @@
         sessionCollapsed = {};
         syncUserTheme();
         syncUserPrefs();
-        // co otevřít: poslední, nebo pevně zvolený rok a rozpočet (Nastavení → Osobní nastavení)
+        // co otevřít: poslední, nebo pevně zvolený rok a rozpočet (Nastavení → Zobrazení)
         const start = M.startTarget(prefs, new Date().getFullYear());
         if (start.year !== null && M.getYear(state(), start.year)) ui.year = start.year;
         const wantBudget = start.budget || ui.budget;
@@ -2350,6 +2365,9 @@
         settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
         logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
         history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
+        user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 21c.7-4.2 3.7-6.5 7.5-6.5s6.8 2.3 7.5 6.5"/>',
+        eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+        bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
         lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
         more: '<path d="m14 7-5 5 5 5"/>',
         unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/>'
@@ -2931,6 +2949,9 @@
         shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/>',
         tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
         sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+        user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 21c.7-4.2 3.7-6.5 7.5-6.5s6.8 2.3 7.5 6.5"/>',
+        eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+        bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
         lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
     };
     const lineIcon = (name, cls) => `<svg class="${cls || "line-icon"}" viewBox="0 0 24 24" aria-hidden="true">${LINE_ICONS[name]}</svg>`;
@@ -4568,6 +4589,7 @@
             case "ov-open": ui.budget = el.getAttribute("data-code"); ui.view = "budget"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "delete-role": deleteRole(id); break;
             case "admin-tab": ui.adminTab = id; saveUi(); drawAdmin(); break;
+            case "settings-tab": ui.settingsTab = id; saveUi(); renderSettings(); break;
             case "user-menu": userMenu(id); break;
             case "gen-password": { const inp = el.closest("form").querySelector("input[name=password]"); if (inp) inp.value = tempPassword(); break; }
             case "rights-reset": {
