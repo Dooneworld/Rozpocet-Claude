@@ -60,3 +60,61 @@ test("odeslání přes Brevo a Resend, chyby", async () => {
     await assert.rejects(sendEmail({ provider: "brevo", apiKey: "k", from: "a", fromName: "" }, { email: "x", name: "" }, mail, fail(429)),
         e => e instanceof SendError && e.retry);
 });
+
+// ------------------------------------------------------------------ push
+
+import crypto from "node:crypto";
+import { buildPush, encryptPush, generateVapid, vapidHeader, sendPush } from "../supabase/functions/notify-send/index.ts";
+
+/** Nezávislé dešifrování podle RFC 8291 (node:crypto), ať se ověří šifrování ve funkci. */
+function decryptPush(buf, ua, auth) {
+    const salt = buf.subarray(0, 16), idlen = buf[20], asPublic = buf.subarray(21, 21 + idlen), cipher = buf.subarray(21 + idlen);
+    const shared = ua.computeSecret(asPublic);
+    const ikm = Buffer.from(crypto.hkdfSync("sha256", shared, auth, Buffer.concat([Buffer.from("WebPush: info\0"), ua.getPublicKey(), asPublic]), 32));
+    const cek = Buffer.from(crypto.hkdfSync("sha256", ikm, salt, Buffer.from("Content-Encoding: aes128gcm\0"), 16));
+    const nonce = Buffer.from(crypto.hkdfSync("sha256", ikm, salt, Buffer.from("Content-Encoding: nonce\0"), 12));
+    const d = crypto.createDecipheriv("aes-128-gcm", cek, nonce);
+    d.setAuthTag(cipher.subarray(cipher.length - 16));
+    const plain = Buffer.concat([d.update(cipher.subarray(0, cipher.length - 16)), d.final()]);
+    assert.equal(plain[plain.length - 1], 2, "oddělovač posledního záznamu");
+    return plain.subarray(0, plain.length - 1).toString();
+}
+
+test("push: šifrování obsahu a podpis VAPID", async () => {
+    const ua = crypto.createECDH("prime256v1"); ua.generateKeys();
+    const auth = crypto.randomBytes(16);
+    const enc = await encryptPush(new TextEncoder().encode("Žluťoučký kůň"), ua.getPublicKey("base64url"), auth.toString("base64url"));
+    assert.equal(decryptPush(Buffer.from(enc), ua, auth), "Žluťoučký kůň");
+    const v = await generateVapid();
+    assert.equal(Buffer.from(v.publicKey, "base64url").length, 65);
+    const h = await vapidHeader("https://web.push.apple.com/abc", v, "mailto:a@b.cz", Date.UTC(2026, 0, 1));
+    const [, jwt, k] = /^vapid t=([^,]+), k=(.+)$/.exec(h);
+    assert.equal(k, v.publicKey);
+    const [hd, pl, sg] = jwt.split(".");
+    assert.deepEqual(JSON.parse(Buffer.from(pl, "base64url")), { aud: "https://web.push.apple.com", exp: Date.UTC(2026, 0, 1) / 1000 + 43200, sub: "mailto:a@b.cz" });
+    const jwk = JSON.parse(v.privateJwk);
+    const pub = crypto.createPublicKey({ key: { kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y }, format: "jwk" });
+    assert.ok(crypto.verify("sha256", Buffer.from(hd + "." + pl), { key: pub, dsaEncoding: "ieee-p1363" }, Buffer.from(sg, "base64url")));
+});
+
+test("push: text oznámení a odeslání", async () => {
+    const one = buildPush({ id: 5, org_name: "ČSMP", payload: { entries: [ch({ action: "insert" })] } }, "https://a");
+    assert.deepEqual(one, { title: "Rozpočet ČSMP", body: "Přidána položka „1.2 Cestovné“ (Reprezentace)", url: "https://a", tag: "rozpocet-5" });
+    const many = buildPush({ id: 6, org_name: "ČSMP", payload: { more: 2, entries: [ch({ action: "insert" }), ch({ action: "delete" }), { t: "new_year", at, year: 2027 }] } }, "https://a");
+    assert.equal(many.title, "Rozpočet ČSMP: 5 změn");
+    assert.equal(many.body.split("\n").length, 4, "3 řádky + …");
+
+    const ua = crypto.createECDH("prime256v1"); ua.generateKeys();
+    const auth = crypto.randomBytes(16);
+    const sub = { endpoint: "https://fcm.googleapis.com/fcm/send/x", p256dh: ua.getPublicKey("base64url"), auth: auth.toString("base64url") };
+    const v = await generateVapid();
+    let seen;
+    const ok = async (url, init) => { seen = { url, init }; return new Response("", { status: 201 }); };
+    assert.equal(await sendPush(sub, one, v, "mailto:a@b.cz", ok), "ok");
+    assert.equal(seen.init.headers["Content-Encoding"], "aes128gcm");
+    assert.match(seen.init.headers.Authorization, /^vapid t=/);
+    assert.deepEqual(JSON.parse(decryptPush(Buffer.from(seen.init.body), ua, auth)), one);
+    assert.equal(await sendPush(sub, one, v, "s", async () => new Response("", { status: 410 })), "gone");
+    await assert.rejects(sendPush(sub, one, v, "s", async () => new Response("", { status: 403 })), e => e instanceof SendError && !e.retry);
+    await assert.rejects(sendPush(sub, one, v, "s", async () => new Response("", { status: 503 })), e => e instanceof SendError && e.retry);
+});

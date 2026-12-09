@@ -1,8 +1,8 @@
 // Service worker: aplikace funguje i bez připojení. Strategie „nejdřív síť, při výpadku cache“,
 // takže nová verze se projeví hned po načtení a stará zůstane jako záloha offline. Požadavek obchází
 // mezipaměť prohlížeče (cache: "no-cache" = vždy ověřit u serveru), aby se nepoužil starý CSS/JS.
-const CACHE = "rozpocet-csmp-v49";
-const FILES = ["./", "index.html", "css/app.css", "js/config.js", "js/theme-init.js", "js/vendor/supabase-2.119.0.js", "js/model.js", "js/xlsx.js", "js/drafts.js", "js/version.js", "js/store-local.js", "js/store-supabase.js", "js/app.js", "manifest.webmanifest", "icon.svg"];
+const CACHE = "rozpocet-csmp-v50";
+const FILES = ["./", "index.html", "css/app.css", "js/config.js", "js/theme-init.js", "js/vendor/supabase-2.119.0.js", "js/model.js", "js/xlsx.js", "js/drafts.js", "js/version.js", "js/store-local.js", "js/store-supabase.js", "js/app.js", "manifest.webmanifest", "icon.svg", "icon-192.png"];
 
 self.addEventListener("install", e => {
     e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
@@ -26,4 +26,29 @@ self.addEventListener("fetch", e => {
             })
             .catch(() => caches.match(e.request).then(r => r || caches.match("index.html")))
     );
+});
+
+// Push oznámení (migrace 039): obsah zašifrovaný serverovou funkcí notify-send → { title, body, url, tag }.
+self.addEventListener("push", e => {
+    let d = {};
+    try { d = e.data ? e.data.json() : {}; } catch (_) { d = { body: e.data ? e.data.text() : "" }; }
+    e.waitUntil(self.registration.showNotification(d.title || "Rozpočet", {
+        body: d.body || "",
+        tag: d.tag || undefined,
+        icon: "icon-192.png",
+        badge: "icon-192.png",
+        lang: "cs",
+        data: { url: d.url || self.registration.scope }
+    }));
+});
+
+// Klepnutí na oznámení: přepne na otevřenou aplikaci, jinak ji otevře.
+self.addEventListener("notificationclick", e => {
+    e.notification.close();
+    const url = (e.notification.data && e.notification.data.url) || self.registration.scope;
+    e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
+        const own = list.find(c => c.url.indexOf(self.registration.scope) === 0);
+        if (own) return own.focus();
+        return self.clients.openWindow(url);
+    }));
 });

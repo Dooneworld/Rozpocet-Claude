@@ -40,6 +40,14 @@ do $$ begin
     assert (select count(*) from notify_cursor where user_id in (select user_id from t_ids union select admin_id from t_ids)) = 4,
         'ukazatele e-mail + push pro oba';
 end $$;
+-- push jen pro uživatele s přihlášeným zařízením (migrace 039)
+do $$ begin
+    if to_regclass('public.push_subscriptions') is not null then
+        insert into push_subscriptions (endpoint, user_id, p256dh, auth)
+        select 'https://push.example/' || x, x, repeat('A', 87), repeat('B', 22) from (
+            select user_id x from t_ids union select admin_id from t_ids) u;
+    end if;
+end $$;
 -- dosavadní události (příprava) se neposílají
 update notify_cursor set change_id = (select max(id) from change_log), event_id = (select max(id) from notify_events) where true;
 create temporary table t_mark as select (select max(id) from notify_events) as m;
@@ -66,7 +74,7 @@ do $$ begin
     assert (select count(*) from notify_events where type = 'spending' and id > (select m from t_mark)) = 3, 'tři zvýšení čerpání (2× NOTIF, 1× JINY)';
     assert (select count(*) from notify_events where type = 'new_year' and id > (select m from t_mark)) = 1, 'nový rok';
     assert (select count(*) from notify_events where type = 'new_budget' and id > (select m from t_mark)) = 1, 'nový rozpočet';
-    assert (select count(*) from notify_events where type = 'rights' and id > (select m from t_mark)) = 2, 'změna přístupu role';
+    assert (select count(*) from notify_events where type = 'rights' and id > (select m from t_mark)) = 0, 'role a oprávnění se nehlásí (migrace 039)';
     assert (select actor_label from notify_events where type = 'new_year' and id > (select m from t_mark)) <> '', 'kdo založil rok';
 end $$;
 
@@ -93,7 +101,7 @@ begin
     assert not exists (select 1 from jsonb_array_elements(v_e) x where x ->> 'budget' = 'Jiný'), 'nevidí JINY';
     assert (select count(*) from jsonb_array_elements(v_e) x where x ->> 't' = 'new_year') = 1, 'nový rok';
     assert not exists (select 1 from jsonb_array_elements(v_e) x where x ->> 't' in ('new_budget', 'backup', 'spending')), 'jen přihlášené typy';
-    assert (select count(*) from jsonb_array_elements(v_e) x where x ->> 't' = 'rights') = 2, 'práva';
+    assert not exists (select 1 from jsonb_array_elements(v_e) x where x ->> 't' = 'rights'), 'práva se nehlásí';
     assert (select x ->> 'actor' from jsonb_array_elements(v_e) x where x ->> 't' = 'change' limit 1) <> '', 'kdo změnil';
     -- push: čerpání přes 80 a 100 %
     assert jsonb_array_length(v_p) = 2, 'push: ' || v_p;
@@ -114,7 +122,7 @@ begin
     assert notify_build(v_day + interval '7 hours 45 minutes') = 0, 'další souhrn až zítra';
 end $$;
 
--- skrytý sloupec (podrobná práva role): změna poznámky se uživateli nehlásí, změna práv ano
+-- skrytý sloupec (podrobná práva role): změna poznámky se uživateli nehlásí
 select set_config('request.jwt.claim.sub', (select admin_id::text from t_ids), false);
 insert into role_chapter_rights (role_id, chapter_id, budget_id, hidden)
     select r.id, c.id, c.budget_id, '{note}' from roles r, chapters c join budgets b on b.id = c.budget_id
@@ -130,7 +138,7 @@ begin
     delete from notify_outbox where true;
     perform notify_build(v_day + interval '8 hours');
     v_e := (select payload -> 'entries' from notify_outbox where user_id = u and channel = 'email');
-    assert jsonb_array_length(v_e) = 1 and v_e -> 0 ->> 't' = 'rights' and v_e -> 0 ->> 'what' = 'chapter', 'skrytá poznámka: ' || v_e;
+    assert v_e is null, 'skrytá poznámka se nehlásí: ' || v_e;
     -- zablokovaný uživatel
     update notify_cursor set change_id = 0, event_id = 0 where user_id = u;
     update app_users set blocked_at = now() where user_id = u;

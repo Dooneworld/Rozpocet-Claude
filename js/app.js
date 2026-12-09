@@ -988,7 +988,7 @@
                 <fieldset class="settings-group notify-settings">
                     <legend>Upozornění</legend>
                     <p class="muted small">Vyberte, co vám má aplikace hlásit a jak. Vlastní změny se nehlásí. Novinky v aplikaci (ikona historie) fungují vždy.
-                    E-mail a push se zapínají postupně – dokud je správce nespustí, nastavení se jen uloží.</p>
+                    Push oznámení je potřeba zapnout na každém zařízení zvlášť (níže).</p>
                     <table class="notify-table">
                         <thead><tr><th scope="col">Co hlásit</th>${M.NOTIFY_CHANNELS.map(c => `<th scope="col">${NOTIFY_CHANNEL_LABEL[c]}</th>`).join("")}</tr></thead>
                         <tbody>${events.map(e => `
@@ -999,6 +999,10 @@
                         <input type="text" class="acc notify-thresholds" name="n_thresholds" inputmode="numeric" value="${esc(n.thresholds.join(", "))}" aria-label="Prahy čerpání v procentech, oddělené čárkou"> %
                         <small class="muted">upozorní, když čerpání položky nebo zdroje překročí některý práh (např. 80, 100)</small>
                     </label>
+                </fieldset>
+                <fieldset class="settings-group">
+                    <legend>Push oznámení na tomto zařízení</legend>
+                    <div id="pushArea">${pushAreaHtml()}</div>
                 </fieldset>
                 <fieldset class="settings-group">
                     <legend>Sledované rozpočty a kapitoly</legend>
@@ -1024,6 +1028,157 @@
                     </div>
                 </fieldset>
             </div>`;
+    }
+
+    // ------------------------------------------------------------ push oznámení na tomto zařízení (migrace 039)
+
+    let pushState = null;   // { status, devices, at }
+    let pushLoading = false;
+    const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isStandalone = () => (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || navigator.standalone === true;
+
+    /** Popis zařízení pro seznam odběrů (prohlížeč a systém). */
+    function deviceLabel() {
+        const ua = navigator.userAgent;
+        const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) || isIos() ? "iPad" : /Android/.test(ua) ? "Android"
+            : /Windows/.test(ua) ? "Windows" : /Mac OS X/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
+        const br = /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "prohlížeč";
+        return br + (os ? " – " + os : "");
+    }
+
+    function urlB64ToBytes(text) {
+        const s = atob(text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4));
+        return Uint8Array.from(s, c => c.charCodeAt(0));
+    }
+
+    /** Registrace service workeru (bez ní push nejde); null, když není do 5 s k dispozici. */
+    function swReady() {
+        return Promise.race([navigator.serviceWorker.ready, new Promise(r => setTimeout(() => r(null), 5000))]);
+    }
+
+    async function loadPushState() {
+        if (pushLoading) return;
+        pushLoading = true;
+        let st;
+        try {
+            if (!pushSupported()) st = { status: isIos() && !isStandalone() ? "ios" : "unsupported" };
+            else {
+                const key = await store.pushPublicKey();
+                if (key === undefined) st = { status: "nomigration" };
+                else if (Notification.permission === "denied") st = { status: "denied" };
+                else {
+                    const reg = await swReady();
+                    const sub = reg ? await reg.pushManager.getSubscription() : null;
+                    const s = await store.pushStatus(sub ? sub.endpoint : null);
+                    st = { status: !reg ? "nosw" : !key ? "nokey" : sub && s.thisDevice ? "on" : "off", devices: s.devices };
+                }
+            }
+        } catch (e) {
+            st = { status: "error", error: e.message };
+        } finally {
+            pushLoading = false;
+        }
+        pushState = Object.assign(st, { at: Date.now() });
+        const el = $("pushArea");
+        if (el) el.innerHTML = pushAreaHtml();
+    }
+
+    function pushAreaHtml() {
+        if (!pushState || Date.now() - pushState.at > 30000) {
+            setTimeout(loadPushState, 0);
+            if (!pushState) return `<p class="muted small">Zjišťuji stav…</p>`;
+        }
+        const st = pushState;
+        const others = st.devices ? st.devices - (st.status === "on" ? 1 : 0) : 0;
+        const more = others > 0 ? ` <span class="muted small">Push máte zapnutý i na ${others === 1 ? "dalším 1 zařízení" : `dalších ${others} zařízeních`}.</span>` : "";
+        switch (st.status) {
+            case "ios": return `<p class="muted small">Na iPhonu a iPadu fungují push oznámení jen v aplikaci přidané na plochu: v Safari klepněte na <b>Sdílet → Přidat na plochu</b>, otevřete aplikaci z plochy a tady push zapněte (iOS 16.4 a novější).</p>`;
+            case "unsupported": return `<p class="muted small">Tento prohlížeč push oznámení nepodporuje.</p>`;
+            case "nomigration": return `<p class="muted small">Push oznámení zatím nejsou v databázi připravená.</p>`;
+            case "denied": return `<p class="muted small">Oznámení jsou pro tuto stránku v prohlížeči zakázaná. Povolte je v nastavení prohlížeče (ikona zámku vedle adresy → Oznámení) a stránku obnovte.</p>`;
+            case "nosw": return `<p class="muted small">Push oznámení fungují jen v nasazené aplikaci (https).</p>`;
+            case "nokey": return `<p class="muted small">Push oznámení se připravují – zkuste to znovu za pár minut.</p>`;
+            case "error": return `<p class="form-error">Stav push oznámení se nepodařilo zjistit: ${esc(st.error || "")}</p>`;
+            case "on": return `<p class="settings-line"><b>Zapnuto</b> na tomto zařízení.${more}</p>
+                    <div class="settings-actions">
+                        <button type="button" class="btn btn-ghost" data-action="notify-test" data-channel="push">Poslat zkušební push</button>
+                        <button type="button" class="btn btn-ghost" data-action="push-off">Vypnout na tomto zařízení</button>
+                    </div>`;
+            default: return `<p class="muted small">Oznámení se ukážou v telefonu nebo počítači, i když aplikaci nemáte otevřenou. Co se hlásí, vyberete výše ve sloupci Push.${more}</p>
+                    <div class="settings-actions"><button type="button" class="btn btn-primary" data-action="push-on">Zapnout na tomto zařízení</button></div>`;
+        }
+    }
+
+    // Zapnutý push si zařízení pamatuje pro uživatele: po odhlášení nechodí (zařízení může použít někdo jiný),
+    // po dalším přihlášení stejného uživatele se zase zapne.
+    const pushWantedKey = () => "rozpocet-csmp:push:" + (store.user ? store.user.id : "");
+
+    async function currentPushSub() {
+        if (!pushSupported() || location.protocol !== "https:") return null;
+        const reg = await swReady();
+        return reg ? reg.pushManager.getSubscription() : null;
+    }
+
+    /** Při odhlášení: toto zařízení přestane dostávat push oznámení odhlášeného uživatele. */
+    async function pushOnSignOut() {
+        try {
+            if (store.mode !== "remote" || !store.user || !localStorage.getItem(pushWantedKey())) return;
+            const sub = await currentPushSub();
+            if (sub) await store.pushUnsubscribe(sub.endpoint);
+        } catch (e) { /* odhlášení nesmí selhat kvůli push */ }
+    }
+
+    /** Po přihlášení: uživatel měl push na tomto zařízení zapnutý → přihlásit odběr znovu. */
+    async function pushOnSignIn() {
+        try {
+            pushState = null;
+            if (store.mode !== "remote" || !store.user || !localStorage.getItem(pushWantedKey())) return;
+            if (!pushSupported() || Notification.permission !== "granted") return;
+            const sub = await currentPushSub();
+            if (sub) await store.pushSubscribe(sub, deviceLabel());
+        } catch (e) { /* nevadí, jde zapnout ručně v Nastavení */ }
+    }
+
+    async function enablePush() {
+        try {
+            const perm = await Notification.requestPermission();
+            if (perm !== "granted") { toast("Bez povolení oznámení v prohlížeči push nepůjde."); await loadPushState(); return; }
+            const reg = await swReady();
+            if (!reg) throw new Error("Service worker není k dispozici.");
+            const key = await store.pushPublicKey();
+            if (!key) throw new Error("Push oznámení se teprve připravují, zkuste to za pár minut.");
+            let sub = await reg.pushManager.getSubscription();
+            const want = urlB64ToBytes(key);
+            const same = sub && sub.options && sub.options.applicationServerKey
+                && new Uint8Array(sub.options.applicationServerKey).join() === want.join();
+            if (sub && !same) { await sub.unsubscribe(); sub = null; } // odběr s jiným klíčem (např. po obnově databáze)
+            if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want });
+            await store.pushSubscribe(sub, deviceLabel());
+            localStorage.setItem(pushWantedKey(), "1");
+            toast("Push oznámení zapnuta na tomto zařízení");
+        } catch (e) {
+            toast("Push oznámení se nepodařilo zapnout: " + e.message);
+        }
+        pushState = null;
+        await loadPushState();
+    }
+
+    async function disablePush() {
+        try {
+            const reg = await swReady();
+            const sub = reg ? await reg.pushManager.getSubscription() : null;
+            if (sub) {
+                await store.pushUnsubscribe(sub.endpoint);
+                await sub.unsubscribe();
+            }
+            localStorage.removeItem(pushWantedKey());
+            toast("Push oznámení na tomto zařízení vypnuta");
+        } catch (e) {
+            toast("Nepodařilo se vypnout: " + e.message);
+        }
+        pushState = null;
+        await loadPushState();
     }
 
     let notifySaveTimer = null;
@@ -1985,6 +2140,7 @@
         render();
         Object.assign(bell, { open: false, tab: "new", budgetCode: null, lists: {}, unread: 0, seen: false });
         if (hasHistory()) loadBellTab("new", true); // počet novinek na zvonečku
+        pushOnSignIn();
         if (recoveryLink) { recoveryLink = false; changePasswordDialog("recovery"); }
         else if (store.user && store.user.mustChangePassword) changePasswordDialog(true);
         noteActivity(true);
@@ -3962,7 +4118,7 @@
         else if (choice === "refresh") runSafe("Načteno ze serveru", () => store.refresh());
         else if (choice === "import") $("importFile").click();
         else if (choice === "settings") { ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); }
-        else if (choice === "signout") store.signOut().then(() => showLogin(""));
+        else if (choice === "signout") pushOnSignOut().then(() => store.signOut()).then(() => showLogin(""));
         else if (choice === "reset") {
             if (await confirmDialog("Obnovit ukázková data?", "Všechna data v tomto prohlížeči se nahradí ukázkovými. Doporučujeme nejdřív exportovat zálohu.", "Nahradit", true)) {
                 runSafe("Obnovena ukázková data", async () => { await store.resetSample(); ui.year = null; });
@@ -4437,6 +4593,8 @@
                 render(); break;
             case "undo": $("toast").hidden = true; undo(); break;
             case "change-password": changePasswordDialog(); break;
+            case "push-on": enablePush(); break;
+            case "push-off": disablePush(); break;
             case "notify-test":
                 store.sendTestNotify(el.getAttribute("data-channel") || "email")
                     .then(() => toast("Zkušební upozornění odesláno, přijde do minuty."), e => toast(e.message));
@@ -4450,7 +4608,7 @@
                 adminData = null;
                 closeBell();
                 stopIdleTimer();
-                store.signOut().then(() => showLogin(""));
+                pushOnSignOut().then(() => store.signOut()).then(() => showLogin(""));
                 break;
         }
     }

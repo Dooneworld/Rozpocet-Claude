@@ -214,6 +214,13 @@ jeden e-mail denně. Když se limit přesto vyčerpá, zbylé e-maily počkají 
 **Jiná služba:** stačí změnit `EMAIL_PROVIDER` (umí `brevo` a `resend`) a klíč. Další službu lze
 doplnit do funkce `sendEmail()` v `notify-send/index.ts`.
 
+**Push oznámení** (migrace 039) nepotřebují žádný účet ani klíč: funkce `notify-send` si klíče
+pro podepisování (VAPID) vytvoří sama při prvním běhu a uloží je do databáze. Po sloučení migrace 039
+jen **znovu nasaďte funkci** (Edge Functions → `notify-send` → vložit nový obsah souboru → *Deploy updates*).
+Každý uživatel si pak push zapne na svém zařízení v **☰ → Nastavení → Upozornění → Zapnout na tomto
+zařízení** (prohlížeč se zeptá na povolení). Na **iPhonu a iPadu** fungují jen v aplikaci přidané na
+plochu (Safari → Sdílet → Přidat na plochu, iOS 16.4 a novější).
+
 ## 5c. Obnova zapomenutého hesla e-mailem
 
 Bezplatný plán Supabase posílá přihlašovací e-maily jen členům týmu projektu, proto se použije SMTP
