@@ -74,7 +74,8 @@ do $$ begin assert (select array_agg(access) from my_budget_access(2026)) = arra
 select expect_error($q$ insert into budgets (year, code, name) values (2027, 'REPRE', 'x') $q$, '42501');
 -- správce nesmí měnit role ani práva
 select expect_error($q$ insert into roles (name) values ('Hacker') $q$, '42501');
-select expect_error($q$ insert into role_permissions (role_id, budget_code, access) select id, '*', 'edit' from roles where name = 'Správce svazu' $q$, '42501');
+select expect_error($q$ insert into role_permissions (role_id, budget_code, access) select id, 'REPRE', 'edit' from roles where name = 'Správce svazu' $q$, '42501');
+select expect_error($q$ insert into user_budget_access (user_id, budget_code, access) values ('00000000-0000-0000-0000-00000000000b', 'REPRE', 'manage') $q$, '42501');
 select expect_error($q$ insert into user_roles (user_id, role_id) select '00000000-0000-0000-0000-00000000000b', id from roles where is_admin $q$, '42501');
 select expect_error($q$ select set_user_roles('00000000-0000-0000-0000-00000000000b', array(select id from roles)) $q$, '42501');
 update role_permissions set access = 'read';
@@ -359,16 +360,20 @@ begin
     perform expect_error(format('select add_chapter(%L, %L, null, %L)', r, 'expense', 'Soustředění'), '42501');
     perform expect_error(format('select add_chapter(%L, %L, null, %L)', s, 'expense', 'x'), '42501');
 end $$;
--- admin přidá Čtenáři svazu úpravy všech rozpočtů ('*') → trenér upravuje i SVAZ a vidí MLADEZ
+-- admin přidá Čtenáři svazu úpravy SVAZ a MLADEZ → trenér upravuje i SVAZ a vidí MLADEZ
+-- ('*' = všechny rozpočty už neexistuje, migrace 040)
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
-insert into role_permissions (role_id, budget_code, access) select id, '*', 'edit' from roles where name = 'Čtenář svazu';
+select expect_error($q$ insert into role_permissions (role_id, budget_code, access) select id, '*', 'edit' from roles where name = 'Čtenář svazu' $q$, '23514');
+insert into role_permissions (role_id, budget_code, access) select id, 'MLADEZ', 'edit' from roles where name = 'Čtenář svazu';
+update role_permissions set access = 'edit' where budget_code = 'SVAZ' and role_id = (select id from roles where name = 'Čtenář svazu');
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
 do $$ begin
     assert (select count(*) from budgets) = 3;
     assert budget_access((select id from budgets where code = 'SVAZ')) = 'edit', 'max(read, edit) = edit';
 end $$;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
-delete from role_permissions where budget_code = '*' and role_id = (select id from roles where name = 'Čtenář svazu');
+delete from role_permissions where budget_code = 'MLADEZ' and role_id = (select id from roles where name = 'Čtenář svazu');
+update role_permissions set access = 'read' where budget_code = 'SVAZ' and role_id = (select id from roles where name = 'Čtenář svazu');
 -- smazání role odebere práva jejím uživatelům
 delete from roles where name = 'Repre trenér';
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000e', false);
@@ -1334,12 +1339,13 @@ begin
     assert c ~ '^R[0-9A-F]{10}$', 'prázdný kód doplněn';
     insert into role_permissions (role_id, budget_code, access)
         select id, (select code from budgets where id = b), 'read' from roles where name = 'Čtenář svazu';
-    -- kopie ve stejném roce: nový kód a stejné přístupy rolí jako zdroj
+    -- kopie ve stejném roce: nový kód = nový rozpočet, přístupy rolí se nekopírují (migrace 040)
     d := duplicate_budget(b, 2026, null, 'Kopie bez kódu');
     assert (select code from budgets where id = d) <> (select code from budgets where id = b), 'stejný rok = nový kód';
-    assert exists (select 1 from role_permissions rp join roles r on r.id = rp.role_id
-                   where r.name = 'Čtenář svazu' and rp.budget_code = (select code from budgets where id = d) and rp.access = 'read'),
-        'kopie převzala přístupy';
+    assert not exists (select 1 from role_permissions where budget_code = (select code from budgets where id = d)),
+        'kopie nepřevzala přístupy rolí';
+    assert not exists (select 1 from user_budget_access where budget_code = (select code from budgets where id = d)),
+        'administrátor osobní přístup nepotřebuje';
     -- kopie do jiného roku, kde rozpočet ještě není: stejný kód (pokračuje stejný rozpočet)
     d := duplicate_budget(b, 2027, '', '');
     assert (select code from budgets where id = d) = (select code from budgets where id = b), 'jiný rok = stejný kód';
@@ -1407,6 +1413,82 @@ do $$ begin
     assert exists (select 1 from budgets where year = 2061 and code = 'REPRE'), 'kopie roku zkopírovala i rozpočty, které správce nevidí';
 end $$;
 delete from years where year in (2061, 2062);
+
+-- ---------------------------------------------------------------- nový rozpočet vidí jen zakladatel (040)
+do $$ begin
+    assert not exists (select 1 from role_permissions where budget_code = '*'), 'práva „všechny rozpočty“ rozepsána';
+    assert not exists (select 1 from role_permissions rp join roles r on r.id = rp.role_id
+                       where r.name = 'Správce svazu' and rp.budget_code = (select code from budgets where name = 'Od správce' limit 1)),
+        'nový rozpočet od správce nedostala jeho role';
+    assert exists (select 1 from user_budget_access ua join budgets b on b.code = ua.budget_code
+                   where b.name = 'Od správce' and ua.user_id = '00000000-0000-0000-0000-00000000000b' and ua.access = 'manage'),
+        'zakladatel dostal osobní právo správce';
+end $$;
+-- druhý uživatel se stejnou rolí jako zakladatel
+insert into auth.users (id, email) values ('00000000-0000-0000-0000-00000000000f', 'spravce2@example.org');
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+select set_user_roles('00000000-0000-0000-0000-00000000000f', array(select id from roles where name = 'Správce svazu'));
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+do $$
+declare n uuid; d uuid; ch uuid;
+begin
+    insert into budgets (year, name) values (2026, 'Jen můj'); -- bez returning, jako aplikace (RLS select)
+    n := (select id from budgets where name = 'Jen můj');
+    assert budget_access(n) = 'manage', 'zakladatel rozpočet spravuje';
+    assert (select array_agg(access) from my_budget_access(2026) where budget_id = n) = array['manage'], 'my_budget_access';
+    ch := (add_chapter(n, 'expense', null, 'Moje kapitola')).id;
+    perform add_item(ch, null, 'Položka', 0, 0, '', '{}');
+    assert (select allocated from my_chapter_rights(2026) where chapter_id = ch), 'osobní správce má plná práva v kapitole';
+    d := duplicate_budget(n, 2026, null, 'Moje kopie');
+    assert budget_access(d) = 'manage', 'kopii spravuje zakladatel';
+    assert (select count(*) from user_budget_access ua join budgets b on b.code = ua.budget_code
+            where b.name in ('Od správce', 'Jen můj', 'Moje kopie') and b.year = 2026) = 3, 'osobní přístupy zakladatele';
+    assert not exists (select 1 from user_budget_access where user_id <> auth.uid()), 'vidí jen své osobní přístupy';
+end $$;
+-- kolega se stejnou rolí, čtenář ani trenér nový rozpočet ani kopii nevidí
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000f', false);
+do $$ begin
+    assert not exists (select 1 from budgets where name in ('Jen můj', 'Moje kopie', 'Od správce')), 'kolega nevidí';
+    assert exists (select 1 from budgets where code = 'SVAZ'), 'kolega vidí rozpočet své role';
+    assert not exists (select 1 from user_budget_access), 'kolega nevidí cizí osobní přístupy';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+do $$ begin assert not exists (select 1 from budgets where name in ('Jen můj', 'Moje kopie')), 'čtenář nevidí'; end $$;
+-- administrátor vidí vše a přidá přístup roli; osobní přístup může upravit i odebrat
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+do $$ begin assert (select count(*) from budgets where name in ('Jen můj', 'Moje kopie')) = 2, 'admin vidí'; end $$;
+insert into role_permissions (role_id, budget_code, access)
+    select r.id, b.code, 'read' from roles r, budgets b where r.name = 'Čtenář svazu' and b.name = 'Jen můj';
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false);
+do $$ begin
+    assert (select budget_access(id) from budgets where name = 'Jen můj') = 'read', 'po přidání přístupu čtenář vidí';
+    assert not exists (select 1 from budgets where name = 'Moje kopie'), 'kopii pořád ne';
+end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+update user_budget_access set access = 'read'
+    where user_id = '00000000-0000-0000-0000-00000000000b' and budget_code = (select code from budgets where name = 'Moje kopie');
+delete from user_budget_access
+    where user_id = '00000000-0000-0000-0000-00000000000b' and budget_code = (select code from budgets where name = 'Jen můj');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+do $$ begin
+    assert not exists (select 1 from budgets where name = 'Jen můj'), 'po odebrání osobního přístupu nevidí';
+    assert (select budget_access(id) from budgets where name = 'Moje kopie') = 'read', 'osobní přístup změněn';
+end $$;
+-- správce nesmí kód rozpočtu, ke kterému má jen osobní čtení, použít pro nový rozpočet
+select expect_error(format('insert into budgets (year, code, name) values (2027, %L, %L)',
+    (select code from budgets where name = 'Moje kopie'), 'x'), '42501');
+-- administrátor zakládá: osobní přístup nevzniká, nikdo jiný rozpočet nevidí
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000a', false);
+insert into budgets (year, name) values (2026, 'Od admina');
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false);
+do $$ begin assert not exists (select 1 from budgets where name = 'Od admina'), 'rozpočet od admina správce nevidí'; end $$;
+reset role;
+do $$ begin
+    assert not exists (select 1 from user_budget_access ua join budgets b on b.code = ua.budget_code where b.name = 'Od admina');
+end $$;
+delete from budgets where name in ('Jen můj', 'Moje kopie', 'Od admina');
+delete from auth.users where id = '00000000-0000-0000-0000-00000000000f';
 
 -- ---------------------------------------------------------------- typy sloupců: měna, datum, termín (031)
 set role authenticated;

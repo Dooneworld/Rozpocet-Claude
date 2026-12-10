@@ -1341,10 +1341,9 @@
         return access === "manage" ? { allocated: true, extra: true, note: true, structure: true, columns: true, finalize: true, spending: "edit" }
             : Object.assign({ spending: "none" }, RIGHT_DEFAULTS);
     }
-    /** Nejvyšší právo vybrané role k rozpočtu (vlastní kód nebo „všechny“). */
+    /** Právo vybrané role k rozpočtu („všechny rozpočty“ od migrace 040 neexistují). */
     function roleAccessTo(roleId, code) {
-        return [permOf(roleId, code), permOf(roleId, "*")]
-            .reduce((best, a) => a && (!best || ACCESS_RANK[a] > ACCESS_RANK[best]) ? a : best, "");
+        return permOf(roleId, code);
     }
     const SPENDING_OPTIONS = [["none", "nevidí"], ["view", "vidí"], ["edit", "mění"]];
     let adminSeq = 0;
@@ -1370,6 +1369,12 @@
         return p ? p.access : "";
     }
 
+    /** Osobní přístup uživatele k rozpočtu (zakladatel, migrace 040). */
+    function userAccessOf(userId, code) {
+        const p = (adminData.userAccess || []).find(x => x.user_id === userId && x.budget_code === code);
+        return p ? p.access : "";
+    }
+
     function rolesOfUser(userId) {
         const ids = adminData.userRoles.filter(x => x.user_id === userId).map(x => x.role_id);
         return adminData.roles.filter(r => ids.includes(r.id));
@@ -1382,9 +1387,9 @@
         const out = {};
         adminData.budgetCodes.forEach(b => {
             let best = "";
-            roles.forEach(r => [permOf(r.id, b.code), permOf(r.id, "*")].forEach(a => {
+            roles.map(r => permOf(r.id, b.code)).concat(userAccessOf(userId, b.code)).forEach(a => {
                 if (a && (!best || ACCESS_RANK[a] > ACCESS_RANK[best])) best = a;
-            }));
+            });
             if (best) out[b.code] = best;
         });
         return out;
@@ -1393,6 +1398,21 @@
     function accessSelect(roleId, code, label) {
         const v = permOf(roleId, code);
         return `<select class="acc acc-${v || "none"}" data-perm-role="${esc(roleId)}" data-perm-code="${esc(code)}" aria-label="${esc(label)}">
+            ${ACCESS_OPTIONS.map(([val, l]) => `<option value="${val}"${v === val ? " selected" : ""}>${l}</option>`).join("")}</select>`;
+    }
+
+    /** Hromadné nastavení role pro všechny dnešní rozpočty; ukazuje společnou hodnotu, jinak „různé“. */
+    function accessAllSelect(roleId, codes, label) {
+        const vals = [...new Set(codes.map(c => permOf(roleId, c)))];
+        const v = vals.length === 1 ? vals[0] : null;
+        return `<select class="acc acc-${v === null ? "mixed" : v || "none"}" data-perm-all="${esc(roleId)}" aria-label="${esc(label)}" title="Nastaví právo role ke všem dnešním rozpočtům najednou; nové rozpočty se tím nepřidávají">
+            ${v === null ? `<option value="" selected disabled hidden>různé</option>` : ""}
+            ${ACCESS_OPTIONS.map(([val, l]) => `<option value="${val}"${v === val ? " selected" : ""}>${l}</option>`).join("")}</select>`;
+    }
+
+    function userAccessSelect(userId, code, label) {
+        const v = userAccessOf(userId, code);
+        return `<select class="acc acc-${v || "none"}" data-uacc-user="${esc(userId)}" data-uacc-code="${esc(code)}" aria-label="${esc(label)}">
             ${ACCESS_OPTIONS.map(([val, l]) => `<option value="${val}"${v === val ? " selected" : ""}>${l}</option>`).join("")}</select>`;
     }
 
@@ -1485,23 +1505,30 @@
     function drawAdminPermissions() {
         const d = adminData;
         const codes = d.budgetCodes;
+        const liveCodes = codes.filter(b => b.name).map(b => b.code); // jen existující rozpočty
+        const personalIds = new Set((d.userAccess || []).map(x => x.user_id));
+        const personal = d.users.filter(u => personalIds.has(u.user_id));
         return `
             <div class="card admin-card">
                 <h3>Práva rolí k rozpočtům</h3>
                 <p class="muted small"><b>nic</b> = rozpočet nevidí · <b>čtení</b> = vidí, nic nemění · <b>úpravy</b> = mění výdajové kapitoly podle podrobných práv níže (bez nastavení: položky, podkapitoly, naplánováno, poznámky a hodnoty sloupců) · <b>správce rozpočtu</b> = smí v rozpočtu vše, i rozpočet přejmenovat, přesunout, duplikovat a smazat (i založit nový rozpočet nebo rok).
                 Kapitoly zdrojů, čerpáno, hlavní kapitoly a pořadí částek mění jen správce rozpočtu a administrátor (čerpání po zdrojích i role s tímto podrobným právem).
-                Práva platí pro rozpočet ve všech letech (i po založení dalšího roku kopií); sloupec <b>Všechny</b> i pro rozpočty založené později.</p>
+                Práva platí pro rozpočet ve všech letech (i po založení dalšího roku kopií).
+                <b>Nový rozpočet</b> (i kopie pod novým názvem) vidí jen ten, kdo ho založil, a administrátor; ostatním rolím přístup přidejte tady. Sloupec <b>Všechny</b> nastaví roli všechny dnešní rozpočty najednou, rozpočty založené později se tím nepřidávají.</p>
                 <div class="table-scroll">
                 <table class="matrix">
                     <thead><tr><th scope="col">Role</th><th scope="col" title="Všechny rozpočty">Všechny</th>${codes.map(b => `<th scope="col" class="budget-head">${b.name ? esc(b.name) : `<span class="muted" title="Rozpočet už v žádném roce neexistuje, zůstala jen práva">smazaný</span>`}</th>`).join("")}</tr></thead>
                     <tbody>
                     ${d.roles.map(r => `<tr><th scope="row">${esc(r.name)}</th>${r.is_admin
                         ? `<td colspan="${codes.length + 1}" class="muted">plný přístup ke všemu</td>`
-                        : accessCell(r, "*", "všechny rozpočty") + codes.map(b => accessCell(r, b.code, b.name || "smazaný rozpočet")).join("")}</tr>`).join("")}
+                        : `<td>${accessAllSelect(r.id, liveCodes, r.name + ": všechny dnešní rozpočty")}</td>` + codes.map(b => accessCell(r, b.code, b.name || "smazaný rozpočet")).join("")}</tr>`).join("")}
+                    ${personal.length ? `<tr class="matrix-group"><th scope="rowgroup" colspan="${codes.length + 2}">Osobní přístupy <span class="muted small">(kdo rozpočet založil; nastavením „nic“ přístup odeberete)</span></th></tr>`
+                        + personal.map(u => `<tr><th scope="row" class="user-cell" title="${esc(u.email)}">${esc(userLabel(u))}</th><td></td>${codes.map(b =>
+                            `<td>${userAccessSelect(u.user_id, b.code, userLabel(u) + ": " + (b.name || "smazaný rozpočet"))}</td>`).join("")}</tr>`).join("") : ""}
                     </tbody>
                 </table>
                 </div>
-                ${codes.length ? "" : `<p class="muted small">Zatím nejsou založené žádné rozpočty; nastavit lze sloupec Všechny.</p>`}
+                ${codes.length ? "" : `<p class="muted small">Zatím nejsou založené žádné rozpočty.</p>`}
             </div>
 
             ${drawChapterRights()}`;
@@ -1749,6 +1776,13 @@
             drawAdmin();
         } else if (t.hasAttribute("data-cr-chapter")) {
             saveChapterRights(t.getAttribute("data-cr-chapter"));
+        } else if (t.hasAttribute("data-perm-all")) {
+            const codes = adminData.budgetCodes.filter(b => b.name).map(b => b.code);
+            adminChange("Práva uložena pro všechny rozpočty", () => store.setRolePermission(t.getAttribute("data-perm-all"), codes, t.value));
+        } else if (t.hasAttribute("data-uacc-user")) {
+            t.className = "acc acc-" + (t.value || "none");
+            adminChange(t.value ? "Osobní přístup uložen" : "Osobní přístup odebrán",
+                () => store.setUserBudgetAccess(t.getAttribute("data-uacc-user"), t.getAttribute("data-uacc-code"), t.value));
         } else if (t.hasAttribute("data-perm-role")) {
             t.className = "acc acc-" + (t.value || "none");
             adminChange("Práva uložena", () => store.setRolePermission(t.getAttribute("data-perm-role"), t.getAttribute("data-perm-code"), t.value));
@@ -4078,7 +4112,8 @@
         openDialog({
             title: "Nový rozpočet v roce " + ui.year,
             body: field("name", "Název", "", { required: true, maxlength: 100 })
-                + `<label class="check"><input type="checkbox" name="starter" checked> Založit první výdajovou kapitolu a kapitolu zdrojů</label>`,
+                + `<label class="check"><input type="checkbox" name="starter" checked> Založit první výdajovou kapitolu a kapitolu zdrojů</label>`
+                + (store.mode === "remote" ? `<p class="muted small">Nový rozpočet uvidíte jen vy${store.isAdmin() ? " (a další administrátoři)" : " a administrátor"}. Ostatním přístup přidá administrátor v Administraci → Oprávnění.</p>` : ""),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Založit", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
@@ -4206,7 +4241,7 @@
                      <option value="all">Zachovat naplánováno i čerpáno</option>
                      <option value="none">Vynulovat všechny částky</option></select></label>`
                 + `<p class="muted small">Zkopírují se kapitoly, podkapitoly, položky, poznámky i vlastní sloupce.`
-                + (store.mode === "remote" ? ` Kopie dostane stejné přístupy rolí jako původní rozpočet (upravit je lze v Administraci).` : "")
+                + (store.mode === "remote" ? ` Kopie ve stejném roce je nový rozpočet: uvidíte ji jen vy${store.isAdmin() ? " (a další administrátoři)" : " a administrátor"}, ostatním přístup přidá administrátor v Administraci. Kopie do jiného roku, kde rozpočet ještě není, pokračuje se stejnými přístupy.` : "")
                 + `</p>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Duplikovat", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {

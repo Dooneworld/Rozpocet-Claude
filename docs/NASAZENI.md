@@ -117,9 +117,11 @@ Supabase).
      Příjmové kapitoly (včetně položek), čerpáno (kromě čerpání po zdrojích, viz níže), zakládání, mazání a přesun hlavních
      kapitol a pořadí sloupců částek mění **jen správce rozpočtu a administrátor**.
 
-     Sloupec **Všechny** platí pro všechny rozpočty, i ty založené později. Práva se vážou na kód
-     rozpočtu (např. REPRE), takže platí ve všech letech a po založení nového roku se nic nenastavuje.
-     Výchozí nastavení: Manažer = úpravy všeho, Člen VV = čtení všeho, Repre trenér = úpravy REPRE.
+     **Nový rozpočet** (i kopie pod novým názvem) vidí jen ten, kdo ho založil (dostane osobní právo
+     správce rozpočtu), a administrátor; ostatním rolím přidá přístup administrátor. Osobní přístupy
+     jsou v tabulce pod rolemi (nastavením *nic* se odeberou). Sloupec **Všechny** nastaví roli všechny
+     dnešní rozpočty najednou, rozpočty založené později se tím nepřidávají (migrace 040). Práva se vážou
+     na kód rozpočtu (např. REPRE), takže platí ve všech letech a po založení nového roku se nic nenastavuje.
    - **Podrobná práva v kapitolách**: zvolte roli a rozpočet aktuálního roku a u každé hlavní kapitoly
      zaškrtněte, co role s právem *úpravy* smí: *Naplánováno*, *Hodnoty sloupců*, *Poznámka*,
      *Položky a podkapitoly* (přidat, smazat, přejmenovat, přesunout), *Spravovat sloupce* (přidat,
