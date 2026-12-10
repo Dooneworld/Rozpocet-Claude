@@ -897,7 +897,7 @@
         // ---------------------------------------------------------------- administrace: role a práva
         /** Vše pro záložku Administrace jedním voláním. */
         async loadAdmin() {
-            const [users, roles, permissions, userRoles, budgets, chapterRights] = await Promise.all([
+            const [users, roles, permissions, userRoles, budgets, chapterRights, userAccess] = await Promise.all([
                 // user_activity přidá poslední přihlášení a stav účtu (migrace 017); starší schéma jen základ
                 this.client.rpc("user_activity").then(r => r.error || !r.data || !r.data.length || !("blocked_at" in r.data[0])
                     ? this._q(this.client.from("app_users").select("user_id, email, display_name").order("email"))
@@ -906,16 +906,18 @@
                 this._q(this.client.from("role_permissions").select("role_id, budget_code, access")),
                 this._q(this.client.from("user_roles").select("user_id, role_id")),
                 this._q(this.client.from("budgets").select("code, name, year").order("year")),
-                this._q(this.client.from("role_chapter_rights").select("*"))
+                this._q(this.client.from("role_chapter_rights").select("*")),
+                // osobní přístupy zakladatelů rozpočtů (migrace 040); před migrací prázdné
+                this.client.from("user_budget_access").select("user_id, budget_code, access").then(r => r.error ? [] : r.data || [])
             ]);
             // kódy rozpočtů ze všech let (název z posledního roku) + kódy, které už mají práva
             const codes = new Map();
             budgets.forEach(b => codes.set(b.code, b.name));
-            permissions.forEach(p => { if (p.budget_code !== "*" && !codes.has(p.budget_code)) codes.set(p.budget_code, ""); });
+            permissions.concat(userAccess).forEach(p => { if (p.budget_code !== "*" && !codes.has(p.budget_code)) codes.set(p.budget_code, ""); });
             // kód je skrytý: řadí se podle názvu (rozpočty bez názvu = jen práva po smazaném rozpočtu, na konec)
             const budgetCodes = [...codes.entries()].map(([code, name]) => ({ code, name }))
                 .sort((a, b) => (!a.name - !b.name) || a.name.localeCompare(b.name, "cs") || a.code.localeCompare(b.code));
-            return { users, roles, permissions, userRoles, budgetCodes, chapterRights };
+            return { users, roles, permissions, userRoles, budgetCodes, chapterRights, userAccess };
         },
         async _adminWrite(promise) {
             this.lastOwnWrite = Date.now();
@@ -940,12 +942,25 @@
         async deleteRole(id) {
             await this._adminWrite(this.client.from("roles").delete().eq("id", id));
         },
-        /** access: "read" | "edit" | "manage" | "" (bez přístupu); budgetCode "*" = všechny rozpočty. */
+        /**
+         * access: "read" | "edit" | "manage" | "" (bez přístupu); budgetCode = kód rozpočtu nebo pole kódů
+         * (hromadné nastavení). „Všechny rozpočty“ ('*') od migrace 040 neexistuje – nový rozpočet vidí jen zakladatel.
+         */
         async setRolePermission(roleId, budgetCode, access) {
+            const codes = [].concat(budgetCode);
+            if (!codes.length) return;
             if (!access) {
-                await this._adminWrite(this.client.from("role_permissions").delete().eq("role_id", roleId).eq("budget_code", budgetCode));
+                await this._adminWrite(this.client.from("role_permissions").delete().eq("role_id", roleId).in("budget_code", codes));
             } else {
-                await this._adminWrite(this.client.from("role_permissions").upsert({ role_id: roleId, budget_code: budgetCode, access }));
+                await this._adminWrite(this.client.from("role_permissions").upsert(codes.map(c => ({ role_id: roleId, budget_code: c, access }))));
+            }
+        },
+        /** Osobní přístup uživatele k rozpočtu (zakladatel rozpočtu, migrace 040); "" = odebrat. */
+        async setUserBudgetAccess(userId, budgetCode, access) {
+            if (!access) {
+                await this._adminWrite(this.client.from("user_budget_access").delete().eq("user_id", userId).eq("budget_code", budgetCode));
+            } else {
+                await this._adminWrite(this.client.from("user_budget_access").upsert({ user_id: userId, budget_code: budgetCode, access }));
             }
         },
         /** Podrobná práva role k hlavní kapitole; rights = null vrátí výchozí stav. */

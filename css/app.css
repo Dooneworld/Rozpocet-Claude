@@ -1029,3 +1029,7 @@ body.bell-open { overflow: hidden; }
     .ov-grid { grid-template-columns: 1fr; }
 }
 @media print { .tab-overview { display: none !important; } }
+
+/* Administrace → Oprávnění: osobní přístupy zakladatelů a hromadný sloupec Všechny (migrace 040) */
+.matrix tr.matrix-group th { position: static; padding-top: 14px; font-size: 13px; font-weight: 600; color: var(--muted); background: transparent; }
+select.acc-mixed { color: var(--muted); font-style: italic; }
