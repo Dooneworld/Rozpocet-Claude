@@ -15,7 +15,7 @@ test("názvy listů jsou platné a jedinečné", () => {
 const val = c => c && typeof c === "object" ? c.v : c;
 // list ve vzhledu aplikace: sloupec A je okraj, B Číslo, C Název, pak vlastní sloupce a částky
 const findRow = (sheet, name) => sheet.rows.find(r => r && r[2] && val(r[2]) === name);
-const headRows = sheet => sheet.rows.filter(r => r && r[1] && val(r[1]) === "ČÍSLO");
+const headRows = sheet => sheet.rows.filter(r => r && r[1] && val(r[1]) === "Číslo");
 const colOf = (sheet, title) => headRows(sheet)[0].findIndex(c => c && c.v === title);
 
 test("sešit roku: Přehled + list na rozpočet, platný ZIP bez maker", () => {
@@ -45,7 +45,7 @@ test("jeden rozpočet: karty kapitol, součty a zůstatky jsou vzorce s vypočte
     const [sheet] = M.workbookSheets([{ budget: b, hiddenOf: () => new Set() }], 2026, X.sheetNames, {});
     assert.equal(sheet.name, "Reprezentace");
     assert.equal(headRows(sheet).length, b.expense.length + b.income.length, "každá hlavní kapitola má vlastní záhlaví");
-    const A = colOf(sheet, "ALOKOVÁNO"), S = colOf(sheet, "VYČERPÁNO"), R = colOf(sheet, "ZBÝVÁ"), PC = colOf(sheet, "%");
+    const A = colOf(sheet, "Alokováno"), S = colOf(sheet, "Vyčerpáno"), R = colOf(sheet, "Zbývá"), PC = colOf(sheet, "%");
     const L = X.colName;
     const ch = findRow(sheet, "Sportovní akce");
     assert.match(ch[A].f, new RegExp(`^SUBTOTAL\\(9,${L(A)}\\d+:${L(A)}\\d+\\)$`));
@@ -60,8 +60,8 @@ test("jeden rozpočet: karty kapitol, součty a zůstatky jsou vzorce s vypočte
     assert.match(item[PC].f, /^IF\([A-Z]+\d+=0,"",[A-Z]+\d+\/[A-Z]+\d+\)$/);
     assert.equal(item[A].s.numFmt, M.XL.MONEY);
     // vlastní sloupce jen v kartě své kapitoly
-    const sport = headRows(sheet).find(r => r.some(c => c && c.v === "TERMÍN"));
-    assert.ok(sport && headRows(sheet).filter(r => r.some(c => c && c.v === "TERMÍN")).length === 1);
+    const sport = headRows(sheet).find(r => r.some(c => c && c.v === "Termín"));
+    assert.ok(sport && headRows(sheet).filter(r => r.some(c => c && c.v === "Termín")).length === 1);
     assert.equal(findRow(sheet, "Soustředění")[3].v, "červen");
     const total = findRow(sheet, "Výdaje celkem");
     assert.equal(total[A].v, 950000);
@@ -112,8 +112,8 @@ test("export respektuje skryté sloupce a částky", () => {
     const hidden = new Set([col.id, "spent", "note"]);
     const hiddenOf = id => id === root.id ? hidden : new Set();
     const sheet = M.budgetToSheet(M.maskBudget(b, hiddenOf), 2026, hiddenOf);
-    assert.ok(!headRows(sheet).some(r => r.some(c => c && c.v === col.name.toUpperCase())), "skrytý sloupec chybí v záhlaví");
-    const A = colOf(sheet, "ALOKOVÁNO"), S = colOf(sheet, "VYČERPÁNO"), PC = colOf(sheet, "%");
+    assert.ok(!headRows(sheet).some(r => r.some(c => c && c.v === col.name)), "skrytý sloupec chybí v záhlaví");
+    const A = colOf(sheet, "Alokováno"), S = colOf(sheet, "Vyčerpáno"), PC = colOf(sheet, "%");
     const row = findRow(sheet, root.name);
     assert.equal(row[S].v, null, "čerpáno skryto");
     assert.equal(row[PC].v, null, "ani procento čerpání");

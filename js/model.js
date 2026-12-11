@@ -1528,16 +1528,21 @@
     // ------------------------------------------------------------ export do Excelu (vzhled jako aplikace)
 
     /**
-     * Vzhled exportu převzatý z aplikace (světlý motiv): šedý podklad stránky, hlavní kapitoly jako bílé karty
-     * s rámečkem a vlastním záhlavím sloupců, řádek hlavní kapitoly tmavě modrý, podkapitoly světlý pruh,
-     * částky s haléři na jemném podkladu, přečerpaná položka celá červeně, sekce Zdroje zašedlá (kdo není správce).
+     * Vzhled exportu převzatý z aplikace (světlý motiv „Sklo“): jemně modrošedý podklad stránky, světlé záhlaví
+     * listu místo tmavého pruhu, souhrnné karty s tenkým pruhem na šedé dráze, hlavní kapitoly jako bílé karty
+     * s jemným rámečkem a vlastním záhlavím sloupců (popisky bez verzálek), řádek hlavní kapitoly světle modrý
+     * s tmavě modrým písmem, podkapitoly jemný pruh, částky s haléři, přečerpaná položka celá červeně, součet sekce
+     * modrý jako tlačítka aplikace, sekce Zdroje zašedlá (kdo není správce). Excel neumí zaoblení ani průhlednost,
+     * barvy jsou proto plné odstíny, které na bílém podkladu odpovídají aplikaci.
      */
     const XL = (() => {
         const P = {
-            bg: "F4F6F9", surface: "FFFFFF", surface2: "EEF2F7", text: "1B2430", muted: "5D6B7C", border: "D9E0E8",
-            primary: "1F4E79", onPrimary: "C9DCEF", accent: "2B7BD1", head1: "D6E0EC", head2: "F6F8FB", head3: "F8FAFC", head4: "FAFBFD",
-            chapText: "153E6B", subText: "2F6CAD", chapBorder: "C3CDD9", rowLine: "E6EBF1", amtTint: "F9FAFC",
-            danger: "C0392B", dangerBg: "FDECEA", warn: "C26A0E", ok: "1D6B34", barLight: "B9D3F0"
+            bg: "EEF2F8", surface: "FFFFFF", surface2: "F2F5FA", text: "0F1A2A", muted: "5F6B7D", border: "E2E8F0",
+            primary: "1F5FAE", onPrimary: "DCE8F8", accent: "4A8BE6", head1: "E8F0FB", head2: "F6F9FD", head3: "F8FAFD", head4: "FAFBFE",
+            chapText: "133E70", subText: "2F6CAD", chapBorder: "DCE3EE", rowLine: "EEF2F7", amtTint: "F9FAFD",
+            danger: "C0392B", dangerBg: "FDECEA", warn: "C26A0E", ok: "1D6B34", barLight: "C6DAF6",
+            // záhlaví listu jako skleněná horní lišta aplikace, dráha pruhů v souhrnných kartách, zašedlý součet Zdrojů
+            band: "E3ECFA", bandEdge: "CFDDF4", track: "E6ECF4", mutedTotal: "8E9AB0"
         };
         const MONEY = '#,##0.00" Kč";[Red]-#,##0.00" Kč";0.00" Kč"';
         const PCT = '0 %;-0 %;0 %';
@@ -1596,7 +1601,7 @@
 
     /**
      * Pomocník pro list ve vzhledu aplikace: řádky s okrajovým sloupcem A, karty s rámečkem, souhrnné karty
-     * (KPI) a tmavý pruh s nadpisem. Sloupec 0 je okraj, obsah je ve sloupcích first..last.
+     * (KPI) a světlé záhlaví s nadpisem. Sloupec 0 je okraj, obsah je ve sloupcích first..last.
      */
     function sheetCanvas(first, last) {
         const P = XL.P;
@@ -1608,13 +1613,14 @@
             rows, heights, merges, conditional, push,
             /** Prázdný řádek (mezera mezi kartami, barva podkladu). */
             gap(h) { return push([], h || 12); },
-            /** Tmavý pruh přes celou šířku: vlevo nadpis, vpravo podtitul. */
+            /** Světlé záhlaví přes celou šířku (jako skleněná lišta aplikace): vlevo nadpis, vpravo podtitul. */
             band(title, subtitle) {
+                const under = { bottom: { style: "thin", color: P.bandEdge } };
                 const cells = [];
-                for (let c = 0; c <= last + 1; c++) cells.push({ v: null, s: { fill: P.primary } });
-                cells[first] = { v: title, s: XL.st({ sz: 18, b: true, color: "FFFFFF", fill: P.primary }) };
-                cells[last] = { v: subtitle, s: XL.st({ sz: 10, color: P.onPrimary, fill: P.primary, h: "right" }) };
-                return push(cells, 44);
+                for (let c = 0; c <= last + 1; c++) cells.push({ v: null, s: { fill: P.band, border: under } });
+                cells[first] = { v: title, s: Object.assign(XL.st({ sz: 20, b: true, color: P.text, fill: P.band }), { border: under }) };
+                cells[last] = { v: subtitle, s: Object.assign(XL.st({ sz: 10, color: P.muted, fill: P.band, h: "right" }), { border: under }) };
+                return push(cells, 48);
             },
             /** Ohraničí řádky from..to jako kartu (rámeček, linky mezi řádky). */
             card(from, to) {
@@ -1638,27 +1644,28 @@
              */
             kpi(segments, cards) {
                 const mk = () => { const r = []; for (let c = first; c <= last; c++) r[c] = { v: null, s: XL.st({ fill: P.surface }) }; return r; };
-                const lab = mk(), val = mk(), sub = mk(), bar = mk();
-                const top = push(lab, 22), mid = push(val, 30), low = push(sub, 20), bot = push(bar, 12);
+                const lab = mk(), val = mk(), sub = mk(), bar = mk(), pad = mk();
+                const top = push(lab, 24), mid = push(val, 30), low = push(sub, 18), line = push(bar, 7), bot = push(pad, 10);
                 const edge2 = { style: "thin", color: P.chapBorder };
                 segments.forEach(([c0, c1], i) => {
                     const k = cards[i];
-                    lab[c0] = { v: k.label.toUpperCase(), s: XL.st({ sz: 9, color: P.muted, fill: P.surface, indent: 1 }) };
-                    val[c0] = Object.assign({}, k.value, { s: XL.st({ sz: 16, b: true, color: P.text, fill: P.surface, numFmt: XL.MONEY, h: "left", indent: 1 }) });
+                    lab[c0] = { v: k.label, s: XL.st({ sz: 10, color: P.muted, fill: P.surface, indent: 1 }) };
+                    val[c0] = Object.assign({}, k.value, { s: XL.st({ sz: 18, b: true, color: P.text, fill: P.surface, numFmt: XL.MONEY, h: "left", indent: 1 }) });
                     sub[c0] = Object.assign({}, k.sub, { s: XL.st({ sz: 9, color: P.muted, fill: P.surface, numFmt: k.sub.numFmt, h: "left", indent: 1 }) });
-                    // pruh jako v aplikaci: datový pruh v nízkém řádku, hodnota skrytá formátem ;;;
-                    if (k.bar) bar[c0] = Object.assign({}, k.bar, { s: XL.st({ sz: 6, fill: P.surface, numFmt: ";;;" }) });
-                    [top, mid, low, bot].forEach(r => {
+                    // pruh jako v aplikaci: tenký datový pruh na šedé dráze, hodnota skrytá formátem ;;;
+                    if (k.bar) bar[c0] = Object.assign({}, k.bar, { s: XL.st({ sz: 5, fill: P.track, numFmt: ";;;" }) });
+                    if (k.bar) for (let c = c0 + 1; c <= c1; c++) bar[c] = { v: null, s: XL.st({ fill: P.track }) };
+                    [top, mid, low, line, bot].forEach(r => {
                         if (c1 > c0) merges.push(XlsxCol(c0) + r + ":" + XlsxCol(c1) + r);
                         for (let c = c0; c <= c1; c++) {
                             const cell = rows[r - 1][c];
                             cell.s.border = { left: c === c0 ? edge2 : undefined, right: c === c1 ? edge2 : undefined, top: r === top ? edge2 : undefined, bottom: r === bot ? edge2 : undefined };
                         }
                     });
-                    if (k.bar) conditional.push({ ref: XlsxCol(c0) + bot, rules: [{ type: "dataBar", min: 0, max: 1, color: P.accent }] });
+                    if (k.bar) conditional.push({ ref: XlsxCol(c0) + line, rules: [{ type: "dataBar", min: 0, max: 1, color: P.accent }] });
                     if (k.negative) conditional.push({ ref: XlsxCol(c0) + mid, rules: [XL.negative(XlsxCol(c0) + mid)] });
                 });
-                return { value: mid, sub: bot };
+                return { value: mid, sub: line };
             }
         };
     }
@@ -1688,8 +1695,8 @@
         cv.band(budget.name || budget.code, [opts.title, year ? "rozpočet " + year : "", "exportováno " + czDate(opts.date)].filter(Boolean).join("  ·  "));
         cv.gap(16);
         const kpiSegs = [[C.num, C.name], [C.name + 1, C.alloc], [C.spent, C.pct], [C.rem, C.note]];
-        const kpiAt = rows.length + 1; // řádky souhrnu (4) doplníme, až budou známé řádky součtů
-        push([]); push([]); push([]); push([]);
+        const kpiAt = rows.length + 1; // řádky souhrnu (5) doplníme, až budou známé řádky součtů
+        push([]); push([]); push([]); push([]); push([]);
         cv.gap(20);
 
         const all = flattenBudget(budget);
@@ -1700,7 +1707,7 @@
             const muted = income && !!opts.mutedIncome;
             const list = all.filter(r => r.kind === kind);
             const title = [];
-            title[C.num] = { v: income ? "Zdroje" : "Výdaje", s: XL.st({ sz: 15, b: true, color: muted ? P.muted : P.text, fill: P.bg }) };
+            title[C.num] = { v: income ? "Zdroje" : "Výdaje", s: XL.st({ sz: 16, b: true, color: muted ? P.muted : P.text, fill: P.bg }) };
             if (muted) title[C.note] = { v: "jen ke čtení", s: XL.st({ sz: 9, i: true, color: P.muted, fill: P.bg, h: "right" }) };
             push(title, 30);
             const sectionFirst = rows.length + 1;
@@ -1716,17 +1723,17 @@
                 if (hidden.has("allocated")) hiddenAny.allocated = true;
                 if (hidden.has("spent")) hiddenAny.spent = true;
                 const surface = muted ? P.bg : P.surface;
-                const hs = h => XL.st({ sz: 9, color: P.muted, fill: surface, h });
+                const hs = h => XL.st({ sz: 9.5, b: true, color: P.muted, fill: surface, h });
                 const head = [];
                 for (let c = C.num; c <= C.note; c++) head[c] = { v: null, s: hs() };
-                head[C.num] = { v: "ČÍSLO", s: hs("left") };
-                head[C.name] = { v: "NÁZEV", s: hs("left") };
-                rootCols.forEach((c, i) => { head[C.name + 1 + i] = { v: String(c.name).toUpperCase(), s: hs("center") }; });
-                head[C.alloc] = { v: "ALOKOVÁNO", s: hs("center") };
-                head[C.spent] = { v: "VYČERPÁNO", s: hs("center") };
+                head[C.num] = { v: "Číslo", s: hs("left") };
+                head[C.name] = { v: "Název", s: hs("left") };
+                rootCols.forEach((c, i) => { head[C.name + 1 + i] = { v: String(c.name), s: hs("center") }; });
+                head[C.alloc] = { v: "Alokováno", s: hs("center") };
+                head[C.spent] = { v: "Vyčerpáno", s: hs("center") };
                 head[C.pct] = { v: "%", s: hs("center") };
-                head[C.rem] = { v: "ZBÝVÁ", s: hs("center") };
-                head[C.note] = { v: "POZNÁMKA", s: hs("left") };
+                head[C.rem] = { v: "Zbývá", s: hs("center") };
+                head[C.note] = { v: "Poznámka", s: hs("left") };
                 const hr = push(head, 22);
                 const start = hr + 1;
                 const showA = !hidden.has("allocated"), showS = !hidden.has("spent");
@@ -1793,7 +1800,7 @@
             // součet sekce: tmavá karta
             const k = kindTotals(budget, kind);
             const tr = rows.length + 1;
-            const tfill = muted ? P.muted : P.primary;
+            const tfill = muted ? P.mutedTotal : P.primary;
             const ts = o => XL.st(Object.assign({ b: true, color: "FFFFFF", fill: tfill, sz: 11 }, o));
             const tot = (col, value, hid) => !hid && list.length
                 ? { f: `SUBTOTAL(9,${col}${sectionFirst}:${col}${sectionLast})`, v: value, s: ts({ numFmt: XL.MONEY, h: "right" }) }
@@ -1812,7 +1819,7 @@
 
         // souhrn nahoře (vzorce navázané na součty sekcí)
         const iA = L(C.alloc) + totals[KIND.INCOME].row, eA = L(C.alloc) + totals[KIND.EXPENSE].row, eS = L(C.spent) + totals[KIND.EXPENSE].row;
-        const tail = rows.splice(kpiAt - 1).slice(4); // předem vložené prázdné řádky nahradí souhrn
+        const tail = rows.splice(kpiAt - 1).slice(5); // předem vložené prázdné řádky nahradí souhrn
         cv.kpi(kpiSegs, [
             { label: "Zdroje (rozpočet)", value: { f: iA, v: summary.income }, sub: { f: eA, v: summary.allocated, numFmt: '"z toho alokováno "#,##0.00" Kč"' }, bar: { f: `IF(${iA}=0,0,${eA}/${iA})`, v: ratio(summary.allocated, summary.income) || 0 } },
             { label: "K rozdělení", value: { f: `${iA}-${eA}`, v: summary.unassigned }, negative: true, sub: { f: iA, v: summary.income, numFmt: '"zbývá alokovat ze "#,##0.00" Kč"' } },
@@ -1857,13 +1864,13 @@
         cv.band((opts.title || "Rozpočet") + (year ? " " + year : "") + " – přehled", "exportováno " + czDate(opts.date) + "  ·  rozpočtů: " + count);
         cv.gap(16);
         const kpiAt = rows.length + 1;
-        push([]); push([]); push([]); push([]);
+        push([]); push([]); push([]); push([]); push([]);
         cv.gap(20);
         const title = [];
-        title[1] = { v: "Rozpočty", s: XL.st({ sz: 15, b: true, fill: P.bg }) };
+        title[1] = { v: "Rozpočty", s: XL.st({ sz: 16, b: true, fill: P.bg }) };
         push(title, 30);
-        const hs = h => XL.st({ sz: 9, color: P.muted, fill: P.surface, h });
-        const head = [null].concat(["ROZPOČET", "ZDROJE", "ALOKOVÁNO", "VYČERPÁNO", "%", "ZBÝVÁ", "K ROZDĚLENÍ"].map((h, i) => ({ v: h, s: hs(i ? "center" : "left") })));
+        const hs = h => XL.st({ sz: 9.5, b: true, color: P.muted, fill: P.surface, h });
+        const head = [null].concat(["Rozpočet", "Zdroje", "Alokováno", "Vyčerpáno", "%", "Zbývá", "K rozdělení"].map((h, i) => ({ v: h, s: hs(i ? "center" : "left") })));
         const hr = push(head, 22);
         const money = () => XL.st({ fill: P.amtTint, numFmt: XL.MONEY, h: "right" });
         const sum = { income: 0, allocated: 0, spent: 0 };
@@ -1873,7 +1880,7 @@
             sum.income += t.income.value; sum.allocated += t.allocated.value; sum.spent += t.spent.value;
             const link = `HYPERLINK("#${q.replace(/"/g, '""')}A1","${String(en.title).replace(/"/g, '""')}")`;
             push([null,
-                { f: link, v: en.title, s: XL.st({ b: true, u: true, color: P.chapText, fill: P.surface }) },
+                { f: link, v: en.title, s: XL.st({ b: true, u: true, color: P.primary, fill: P.surface }) },
                 { f: q + t.income.ref, v: t.income.value, s: money() },
                 { f: q + t.allocated.ref, v: t.allocated.value, s: money() },
                 { f: q + t.spent.ref, v: t.spent.value, s: money() },
@@ -1906,7 +1913,7 @@
         push([null, { v: "Rozpočty jsou na dalších listech, názvy výše jsou odkazy. Čísla jsou vzorce navázané na listy rozpočtů.", s: XL.st({ sz: 9, i: true, color: P.muted, fill: P.bg }) }]);
 
         // souhrn nahoře
-        const tail = rows.splice(kpiAt - 1).slice(4);
+        const tail = rows.splice(kpiAt - 1).slice(5);
         cv.kpi([[1, 1], [2, 3], [4, 5], [6, 7]], [
             { label: "Zdroje celkem", value: { f: `C${tr}`, v: sum.income }, sub: { f: `D${tr}`, v: sum.allocated, numFmt: '"z toho alokováno "#,##0.00" Kč"' }, bar: { f: `IF(C${tr}=0,0,D${tr}/C${tr})`, v: ratio(sum.allocated, sum.income) || 0 } },
             { label: "K rozdělení", value: { f: `H${tr}`, v: round2(sum.income - sum.allocated) }, negative: true, sub: { f: `C${tr}`, v: sum.income, numFmt: '"zbývá alokovat ze "#,##0.00" Kč"' } },
