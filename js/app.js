@@ -408,7 +408,7 @@
         $("budgetTabs").innerHTML = overviewTab + tabs
             + (y && canCreate() && !yearLocked() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
             + (showAdmin ? `<button type="button" role="tab" class="tab tab-admin${inAdmin ? " active" : ""}" aria-selected="${inAdmin}" data-action="open-admin" aria-label="Administrace" title="Administrace">
-                <span class="tab-code">🛡<span class="tab-settings-label"> Administrace</span></span><span class="tab-name">role a práva</span></button>` : "")
+                ${lineIcon("shield")}<span class="tab-text"><span class="tab-code">Administrace</span><span class="tab-name">Role a práva</span></span></button>` : "")
             + bellButton();
     }
 
@@ -936,7 +936,7 @@
                 </div>
                 <div class="settings-group">
                     <div class="legend">Role a oprávnění</div>
-                    <p class="settings-line">V tomto režimu nejsou žádní uživatelé, takže ani role. Záložka <b>🛡 Administrace</b> (role, práva k rozpočtům, uživatelé)
+                    <p class="settings-line">V tomto režimu nejsou žádní uživatelé, takže ani role. Záložka <b>Administrace</b> (role, práva k rozpočtům, uživatelé)
                     se objeví po připojení k Supabase: vyplňte <code>js/config.js</code> (kroky 1–3 v <code>docs/NASAZENI.md</code>) a přihlaste se jako administrátor.</p>
                 </div>
             </div>`;
