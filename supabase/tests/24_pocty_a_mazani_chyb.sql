@@ -39,6 +39,7 @@ begin
     perform notify_clear_errors();
     s := notify_status();
     assert jsonb_array_length(s -> 'errors') = 0, 'chyby vymazány: ' || s;
+    assert (s ->> 'sent_today')::int = 2, 'zahozené se nepočítají: ' || s;
 end $$;
 reset role;
 select set_config('request.jwt.claim.sub', '', false);

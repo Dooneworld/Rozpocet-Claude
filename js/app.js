@@ -1117,7 +1117,8 @@
                 return `<li><span class="muted small">${esc(fmtTime(e.at))} · ${e.channel === "push" ? "push" : "e-mail"}${e.final ? " · vzdáno" : " · zkusí se znovu"}</span><br><code class="small">${esc(e.error)}</code>${hint ? `<br><b>${hint}</b>` : ""}</li>`;
             }).join("")}</ul>`;
         }
-        const clear = d.errors && d.errors.length && d.sent_month !== undefined ? `<button type="button" class="btn btn-ghost" data-action="notify-clear-errors">Vymazat chyby</button>` : "";
+        const clear = ((d.errors && d.errors.length) || d.failed) && d.sent_month !== undefined
+            ? `<button type="button" class="btn btn-ghost" data-action="notify-clear-errors" title="Skryje chyby a zahodí zprávy, které se nepodařilo odeslat">Vymazat chyby a neodeslané</button>` : "";
         const retry = d.failed ? `<button type="button" class="btn btn-ghost" data-action="notify-retry">Znovu poslat neodeslané (${d.failed})</button>` : "";
         return `<ul class="notify-status">${lines.join("")}</ul>${errors}
             <div class="settings-actions">${retry}${clear}<button type="button" class="btn btn-ghost" data-action="notify-status-refresh">Obnovit stav</button></div>`;
@@ -4740,7 +4741,7 @@
                 break;
             case "notify-clear-errors":
                 store.notifyClearErrors()
-                    .then(() => { notifyStatusState = null; loadNotifyStatus(); }, e => toast(e.message));
+                    .then(n => { if (n) toast(`Zahozeno neodeslaných zpráv: ${n}.`); notifyStatusState = null; loadNotifyStatus(); }, e => toast(e.message));
                 break;
             case "notify-retry":
                 store.notifyRetry()
