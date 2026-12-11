@@ -1590,6 +1590,23 @@
         return d.getDate() + ". " + (d.getMonth() + 1) + ". " + d.getFullYear();
     }
 
+    /** „11. 12. 2026 9:05“ */
+    function czDateTime(d) {
+        d = d || new Date();
+        return czDate(d) + " " + d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0");
+    }
+
+    /** Razítko exportu a tisku: „11. 12. 2026 9:05 · Jan Novák“ (bez jména jen datum a čas). */
+    function exportStamp(date, author) {
+        const who = String(author || "").trim();
+        return czDateTime(date || new Date()) + (who ? " · " + who : "");
+    }
+
+    /** Záhlaví tisku listu Excelu (vpravo): „Vytvořeno 11. 12. 2026 9:05 · Jan Novák“; & se v záhlaví zdvojuje. */
+    function sheetHeader(opts) {
+        return "Vytvořeno " + exportStamp(opts.date, opts.author).replace(/&/g, "&&");
+    }
+
     const ratio = (a, b) => b ? a / b : "";
 
     /** Písmena sloupce pro index od 0 (A, …, Z, AA, …). */
@@ -1676,7 +1693,7 @@
      * vlastní záhlaví a své vlastní sloupce jako v aplikaci). Součty kapitol a podkapitol jsou vzorce SUBTOTAL
      * (vnořené součty se nezapočtou dvakrát), Zbývá a % vyčerpání jsou vzorce, souhrn nahoře odkazuje na součty sekcí.
      * Skryté částky (hiddenOf) zůstanou prázdné; součty, ve kterých by chyběly, jsou pevná čísla.
-     *   opts: { date, warnPercent, title, mutedIncome: sekce Zdroje zašedlá (uživatel není správce rozpočtu) }
+     *   opts: { date, author (jméno toho, kdo export vytvořil), warnPercent, title, mutedIncome: sekce Zdroje zašedlá (uživatel není správce rozpočtu) }
      */
     function budgetToSheet(budget, year, hiddenOf, opts) {
         opts = opts || {};
@@ -1692,7 +1709,7 @@
         const cv = sheetCanvas(C.num, C.note);
         const { rows, push, conditional } = cv;
 
-        cv.band(budget.name || budget.code, [opts.title, year ? "rozpočet " + year : "", "exportováno " + czDate(opts.date)].filter(Boolean).join("  ·  "));
+        cv.band(budget.name || budget.code, [opts.title, year ? "rozpočet " + year : "", "exportováno " + exportStamp(opts.date, opts.author)].filter(Boolean).join("  ·  "));
         cv.gap(16);
         const kpiSegs = [[C.num, C.name], [C.name + 1, C.alloc], [C.spent, C.pct], [C.rem, C.note]];
         const kpiAt = rows.length + 1; // řádky souhrnu (5) doplníme, až budou známé řádky součtů
@@ -1840,7 +1857,7 @@
             background: P.bg,
             gridLines: false,
             conditional,
-            print: { landscape: true, fitWidth: true, footer: footerName + (year ? " – rozpočet " + year : "") + "   ·   strana &P z &N" },
+            print: { landscape: true, fitWidth: true, header: sheetHeader(opts), footer: footerName + (year ? " – rozpočet " + year : "") + "   ·   strana &P z &N" },
             totals: {
                 income: { ref: iA, value: summary.income },
                 allocated: { ref: eA, value: summary.allocated },
@@ -1861,7 +1878,7 @@
         const cv = sheetCanvas(1, 7);
         const { rows, push, conditional } = cv;
         const count = entries.length;
-        cv.band((opts.title || "Rozpočet") + (year ? " " + year : "") + " – přehled", "exportováno " + czDate(opts.date) + "  ·  rozpočtů: " + count);
+        cv.band((opts.title || "Rozpočet") + (year ? " " + year : "") + " – přehled", "exportováno " + exportStamp(opts.date, opts.author) + "  ·  rozpočtů: " + count);
         cv.gap(16);
         const kpiAt = rows.length + 1;
         push([]); push([]); push([]); push([]); push([]);
@@ -1931,7 +1948,7 @@
             background: P.bg,
             gridLines: false,
             conditional,
-            print: { landscape: true, fitWidth: true, footer: "strana &P z &N" }
+            print: { landscape: true, fitWidth: true, header: sheetHeader(opts), footer: "strana &P z &N" }
         };
     }
 
@@ -2017,6 +2034,7 @@
     function historyCategory(entry) {
         const e = entry || {};
         const f = e.field || "";
+        if (e.action === "export") return "other"; // tisk / PDF a export do Excelu
         if (e.entity === "item" && (f === "allocated" || f === "spent" || f.startsWith("source:"))) return "amounts";
         if (e.entity === "item" || e.entity === "chapter") {
             if (e.action === "insert" || e.action === "delete" || e.action === "move") return "structure";
@@ -2024,6 +2042,25 @@
             if (f === "name") return "structure";
         }
         return "other";
+    }
+
+    /**
+     * Export celého roku zapíše do historie záznam ke každému rozpočtu (stejný čas, autor a druh). Pro výpis je sloučí
+     * do jednoho záznamu s polem budgetNames (názvy rozpočtů) a count; ostatní záznamy nechá beze změny.
+     */
+    function groupHistoryExports(entries) {
+        const out = [];
+        (entries || []).forEach(e => {
+            const prev = out[out.length - 1];
+            const year = x => x && x.action === "export" && x.detail === "year";
+            if (year(e) && year(prev) && prev.at === e.at && prev.field === e.field && prev.user_id === e.user_id) {
+                prev.budgetNames.push(e.entity_name || "");
+                prev.count++;
+                return;
+            }
+            out.push(year(e) ? Object.assign({}, e, { budgetNames: [e.entity_name || ""], count: 1 }) : e);
+        });
+        return out;
     }
 
     /** Projde záznam zaškrtnutými filtry (pole kategorií)? */
@@ -2342,7 +2379,7 @@
         addYear, deleteYear, renameYear, copyBudgetStructure, addBudget, newBudgetCode, moveBudget, renameBudget, duplicateBudget, deleteBudget,
         addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets, sameColumns, moveItemLostColumns, moveChapterLostColumns,
-        historyColumn, historyVisible, historyFormField, HISTORY_FILTERS, historyCategory, historyMatches,
+        czDateTime, exportStamp, historyColumn, historyVisible, historyFormField, HISTORY_FILTERS, historyCategory, historyMatches, groupHistoryExports,
         THEME_VALUES, APP_SETTINGS_DEFAULTS, normalizeAppSettings, appTitle, ratioLevel,
         NOTIFY_EVENTS, NOTIFY_CHANNELS, NOTIFY_DAYS, parseThresholds, normalizeNotify,
         PREF_HIDDEN_KEYS, PREFS_DEFAULTS, normalizePrefs, startTarget, defaultCollapsed, setChapterCollapsed,

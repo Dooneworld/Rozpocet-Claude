@@ -184,7 +184,7 @@
      * List: { name, rows, widths, heights: { řádek(1..): výška }, freeze: řádků | { rows, cols }, gridLines: false,
      *   background: "RRGGBB" (podklad celého listu), merges: ["B2:C2", …],
      *   conditional: [{ ref: "F5:F20", rules: [{ formula, style: { font, fill } } | { type: "dataBar", min, max, color }] }],
-     *   print: { landscape, fitWidth, titleRows: "5:5", footer } }.
+     *   print: { landscape, fitWidth, titleRows: "5:5", header (vpravo), footer (uprostřed) } }.
      * Buňka: hodnota, null, nebo { v, s, f } – f je vzorec bez „=“, v jeho poslední vypočtená hodnota.
      */
     function sheetXml(sheet, reg) {
@@ -241,7 +241,7 @@
         const fit = p && p.fitWidth ? "<sheetPr><pageSetUpPr fitToPage=\"1\"/></sheetPr>" : "";
         const printXml = p ? `<printOptions horizontalCentered="1"/><pageMargins left="0.4" right="0.4" top="0.6" bottom="0.6" header="0.3" footer="0.3"/>`
             + `<pageSetup paperSize="9" orientation="${p.landscape ? "landscape" : "portrait"}"${p.fitWidth ? ' fitToWidth="1" fitToHeight="0"' : ""}/>`
-            + (p.footer ? `<headerFooter><oddFooter>${xmlEsc("&C" + p.footer)}</oddFooter></headerFooter>` : "") : "";
+            + (p.header || p.footer ? `<headerFooter>${p.header ? `<oddHeader>${xmlEsc("&R" + p.header)}</oddHeader>` : ""}${p.footer ? `<oddFooter>${xmlEsc("&C" + p.footer)}</oddFooter>` : ""}</headerFooter>` : "") : "";
         return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${fit}${views}<sheetFormatPr defaultRowHeight="15"/>${cols ? `<cols>${cols}</cols>` : ""}<sheetData>${rows}</sheetData>${merges}${cf}${printXml}${ext}</worksheet>`;
     }

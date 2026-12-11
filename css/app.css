@@ -896,6 +896,8 @@ dialog { max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-are
 
 #printYear { display: none; }
 
+.print-head { display: none; }
+
 @media print {
     .topbar, .toolbar, .more, .toggle, .add-row, .grip, .foot, .kind-head .btn, .toast, .banner { display: none !important; }
     .final-check { display: none !important; }
@@ -910,6 +912,11 @@ dialog { max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-are
     .summary .stat-sub, .summary .stat > .bar { opacity: 1 !important; }
     .ctx-menu { display: none !important; }
     body.print-year #app { display: none !important; }
+    /* hlavička tisku: název vlevo, vpravo kdy a kdo tisk / PDF vytvořil */
+    .print-head { display: flex !important; justify-content: space-between; align-items: baseline; gap: 16px;
+        border-bottom: 1px solid #999; padding: 0 0 4px; margin: 0 0 10px; color: #000; }
+    .print-head .ph-title { font-size: 16px; font-weight: 700; }
+    .print-head .ph-stamp { font-size: 10px; color: #444; white-space: nowrap; }
     body.print-year #printYear { display: block; color: #000; }
     #printYear h1 { font-size: 18px; margin: 0 0 8px; }
     .p-budget { break-before: page; }

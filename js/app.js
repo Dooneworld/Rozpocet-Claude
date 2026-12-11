@@ -3130,6 +3130,16 @@
             }
             return esc("Přejmenován sloupec v kapitole ") + ch + ": " + changeOf();
         }
+        if (e.action === "export") {
+            const how = e.field === "export:xlsx" ? "Export do Excelu" : "Tisk / PDF";
+            if (e.detail === "year") {
+                const yr = e.budgets && e.budgets.year ? " " + e.budgets.year : "";
+                const n = e.count || 1;
+                return esc(how + " – celý rok" + yr + " (" + n + " " + (n === 1 ? "rozpočet" : n < 5 ? "rozpočty" : "rozpočtů") + ")")
+                    + (e.budgetNames && e.budgetNames.length > 1 ? ` <span class="muted">${esc(e.budgetNames.join(", "))}</span>` : "");
+            }
+            return esc(how + " – rozpočet ") + strong(e.entity_name || (b && b.name) || "");
+        }
         const isItem = e.entity === "item";
         const f = b && e.action !== "delete" ? (isItem ? M.findItem(b, e.entity_id) : M.findChapter(b, e.entity_id)) : null;
         const num = f ? (isItem ? M.itemNumber(f.chapterInfo, f.chapter, f.index) : f.number) : e.entity_number;
@@ -3146,7 +3156,7 @@
 
     function historyMeta(e, withBudget) {
         const who = (store.userName && store.userName(e.user_id)) || e.user_label || (e.user_id ? "neznámý uživatel" : "správa databáze");
-        const where = withBudget && e.budgets ? " · " + (e.budgets.name || "rozpočet") + " " + e.budgets.year : "";
+        const where = withBudget && e.budgets && !e.budgetNames ? " · " + (e.budgets.name || "rozpočet") + " " + e.budgets.year : "";
         return `<span class="history-meta">${esc(fmtTime(e.at))} · ${esc(who)}${esc(where)}</span>`;
     }
 
@@ -3164,7 +3174,7 @@
     const HISTORY_FILTER_TITLES = {
         amounts: "Změny částek Alokováno a Vyčerpáno (i čerpání ze zdrojů)",
         structure: "Kapitoly, podkapitoly a položky: přidání, smazání, přesun, přejmenování",
-        other: "Ostatní změny: poznámky, hodnoty a správa sloupců, uzamčení položek…"
+        other: "Ostatní: poznámky, hodnoty a správa sloupců, uzamčení položek, tisk / PDF a export do Excelu…"
     };
     const historyFilters = tab => prefs.historyFilters[tab] || M.HISTORY_FILTERS.slice();
     const historyFiltered = tab => historyFilters(tab).length < M.HISTORY_FILTERS.length;
@@ -3192,7 +3202,7 @@
     function updateUnread() {
         const list = bell.lists.new;
         if (!list || !list.loaded || list.first) return;
-        bell.unread = shownHistory("new", list.entries).length + (list.more ? 1 : 0);
+        bell.unread = M.groupHistoryExports(shownHistory("new", list.entries)).length + (list.more ? 1 : 0);
     }
 
     /** Při zúženém filtru dočte starší záznamy, dokud jich není aspoň pár vidět (nejvýš několik stránek). */
@@ -3261,7 +3271,7 @@
             return `<p class="hint">Vidí jen administrátor.</p><ol class="history-items">${rows.join("")}</ol>`;
         }
         if (list.first) return `<p class="hint">Toto je vaše první spuštění se záznamem historie. Příště tu uvidíte změny ostatních od vaší poslední návštěvy.</p>`;
-        const vis = shownHistory(tab, list.entries);
+        const vis = M.groupHistoryExports(shownHistory(tab, list.entries));
         list.visible = vis;
         if (!historyFilters(tab).length) return `<p class="hint">Zaškrtněte aspoň jeden filtr nahoře.</p>`;
         const rows = vis.map((e, i) => {
@@ -4297,7 +4307,7 @@
         else if (choice === "duplicate") duplicateBudgetDialog(b.code);
         else if (choice === "left" || choice === "right") shiftBudget(b.code, choice === "left" ? -1 : 1);
         else if (choice === "history") openBell("budget", b.code);
-        else if (choice === "xlsx") exportXlsx([b], fileName(b.name) + "_" + ui.year + ".xlsx");
+        else if (choice === "xlsx") exportXlsx([b], fileName(b.name) + "_" + ui.year + ".xlsx", "budget");
         else if (choice === "print") { open(); setTimeout(() => window.print(), 50); }
         else if (choice === "delete") deleteBudgetDialog(b.code);
     }
@@ -4455,21 +4465,65 @@
     }
 
     /** Sešit Excel: u více rozpočtů úvodní list Přehled, pak list za každý rozpočet (vzorce, formátování, bez maker). */
-    function exportXlsx(budgets, filename) {
+    function exportXlsx(budgets, filename, scope) {
         const s = appSettings();
         // sekce Zdroje zašedlá jako v aplikaci, pokud uživatel rozpočet nespravuje
         const views = budgets.map(b => Object.assign(exportView(b), { mutedIncome: !store.managesBudget(b) }));
         const sheets = M.workbookSheets(views, ui.year, window.XlsxWriter.sheetNames,
-            { title: M.appTitle(s), warnPercent: s && s.warnPercent, date: new Date() });
+            { title: M.appTitle(s), warnPercent: s && s.warnPercent, date: new Date(), author: exportAuthor() });
         const bytes = window.XlsxWriter.build(sheets);
         download(filename, bytes, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        logExport(budgets, "xlsx", scope || "budget");
     }
+
+    // ------------------------------------------------------------ razítko tisku a exportu, záznam do historie
+
+    /** Jméno přihlášeného pro hlavičku tisku a exportu (v režimu bez přihlášení prázdné – jen datum). */
+    function exportAuthor() {
+        return store.mode === "remote" && store.user ? (store.user.displayName || store.user.email || "") : "";
+    }
+
+    let lastExportLog = { key: "", at: 0 };
+    /** Zapíše tisk / export do historie změn (databázový režim). Chyba zápisu export nezastaví. */
+    function logExport(budgets, format, scope) {
+        if (store.mode !== "remote" || !store.logExport || !budgets || !budgets.length) return;
+        // některé prohlížeče ohlásí jeden tisk dvakrát
+        const key = format + "|" + scope + "|" + budgets.map(b => b.id).join(",");
+        const now = Date.now();
+        if (format === "print" && lastExportLog.key === key && now - lastExportLog.at < 5000) return;
+        lastExportLog = { key, at: now };
+        store.logExport(budgets.map(b => b.id), format, scope).catch(() => {});
+    }
+
+    /** Hlavička tisku: název (rozpočet a rok) a vpravo „Vytvořeno <datum a čas> · <jméno>“. */
+    function printHeadHtml(title) {
+        return `<span class="ph-title">${esc(title)}</span><span class="ph-stamp">Vytvořeno ${esc(M.exportStamp(new Date(), exportAuthor()))}</span>`;
+    }
+
+    // tisk z nabídky i z prohlížeče (Ctrl+P): doplní hlavičku s časem a autorem a zapíše tisk do historie
+    window.addEventListener("beforeprint", () => {
+        const y = currentYear();
+        const title = M.appTitle(appSettings());
+        if (document.body.classList.contains("print-year")) {
+            const head = $("printYearHead");
+            if (head) head.innerHTML = printHeadHtml(title + (y ? " " + y.year : ""));
+            if (y) logExport(y.budgets, "print", "year");
+            return;
+        }
+        const b = ui.view === "budget" ? currentBudget() : null;
+        const el = $("printHead");
+        if (el) {
+            el.innerHTML = printHeadHtml(b ? b.name + " – " + title.replace(/^Rozpočet\b/, "rozpočet") + " " + ui.year
+                : title + (y ? " " + y.year : ""));
+        }
+        if (b) logExport([b], "print", "budget");
+    });
 
     /** Sešit Excel za aktuální rok: každý rozpočet (ke kterému má uživatel přístup) na vlastním listu. */
     function exportYearXlsx() {
         const y = currentYear();
         if (!y || !y.budgets.length) return;
-        exportXlsx(y.budgets, "rozpocet_" + y.year + ".xlsx");
+        exportXlsx(y.budgets, "rozpocet_" + y.year + ".xlsx", "year");
         toast("Exportován rok " + y.year + " do Excelu");
     }
 
@@ -4499,7 +4553,7 @@
         }).join("");
         let el = $("printYear");
         if (!el) { el = document.createElement("div"); el.id = "printYear"; document.body.appendChild(el); }
-        el.innerHTML = `<h1>Rozpočet ČSMP ${esc(y.year)}</h1>` + html;
+        el.innerHTML = `<div class="print-head" id="printYearHead">${printHeadHtml(M.appTitle(appSettings()) + " " + y.year)}</div>` + html;
         document.body.classList.add("print-year");
         const cleanup = () => { document.body.classList.remove("print-year"); el.innerHTML = ""; window.removeEventListener("afterprint", cleanup); };
         window.addEventListener("afterprint", cleanup);

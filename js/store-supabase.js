@@ -814,6 +814,15 @@
             this.histYears.add(year);
         },
 
+        /**
+         * Zápis tisku / PDF ("print") nebo exportu do Excelu ("xlsx") do historie změn (migrace 044).
+         * scope "budget" = jeden rozpočet, "year" = celý rok (záznam ke každému rozpočtu).
+         */
+        async logExport(budgetIds, format, scope) {
+            const { error } = await this.client.rpc("log_export", { p_budgets: budgetIds, p_format: format, p_scope: scope || "budget" });
+            if (error) throw friendlyError(error);
+        },
+
         /** Aktivita uživatelů: poslední přihlášení a spuštění aplikace (jen administrátor). */
         async userActivity() {
             return this._q(this.client.rpc("user_activity"));

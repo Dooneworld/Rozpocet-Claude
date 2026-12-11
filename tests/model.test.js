@@ -830,3 +830,29 @@ test("upozornění: prahy a normalizace nastavení", () => {
     assert.deepEqual(n.email, { mode: "digest", time: "07:00", days: [1, 7] });
     assert.deepEqual(M.normalizeNotify(n), n, "idempotentní");
 });
+
+test("tisk a export: razítko, filtr Ostatní a sloučení exportu celého roku", () => {
+    const d = new Date(2026, 11, 11, 9, 5);
+    assert.equal(M.exportStamp(d, "Jan Novák"), "11. 12. 2026 9:05 · Jan Novák");
+    assert.equal(M.exportStamp(d, ""), "11. 12. 2026 9:05");
+    assert.equal(M.historyCategory({ entity: "budget", action: "export", field: "export:print" }), "other");
+    const ex = (id, name, at, detail, user) => ({ id, entity: "budget", action: "export", field: "export:xlsx", detail, at, user_id: user || "u1", entity_name: name });
+    const list = M.groupHistoryExports([
+        ex(5, "A", "t1", "year"), ex(4, "B", "t1", "year"), ex(3, "C", "t1", "year", "u2"),
+        ex(2, "A", "t0", "budget"), { id: 1, entity: "item", action: "update", field: "note" }
+    ]);
+    assert.equal(list.length, 4);
+    assert.deepEqual(list[0].budgetNames, ["A", "B"]);
+    assert.equal(list[0].count, 2);
+    assert.equal(list[1].count, 1);
+    assert.equal(list[2].budgetNames, undefined);
+});
+
+test("export do Excelu: autor a čas v pruhu listu i v záhlaví tisku", () => {
+    const s = M.sampleState(2026);
+    const b = s.years[0].budgets[0];
+    const sheet = M.budgetToSheet(b, 2026, null, { date: new Date(2026, 11, 11, 14, 30), author: "Eva & Petr" });
+    const texts = JSON.stringify(sheet.rows);
+    assert.ok(texts.includes("exportováno 11. 12. 2026 14:30 · Eva & Petr"));
+    assert.equal(sheet.print.header, "Vytvořeno 11. 12. 2026 14:30 · Eva && Petr");
+});
