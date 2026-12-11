@@ -269,6 +269,21 @@
             const { error } = await this.client.rpc("notify_test", { p_channel: channel });
             if (error) throw friendlyError(error);
         },
+        /** Stav odesílání upozornění pro administrátora (migrace 041); null, když migrace chybí. */
+        async notifyStatus() {
+            const { data, error } = await this.client.rpc("notify_status");
+            if (error) {
+                if (error.code === "PGRST202" || /notify_status/.test(error.message || "")) return null;
+                throw friendlyError(error);
+            }
+            return data;
+        },
+        /** Znovu poslat neodeslané zprávy; vrací jejich počet. */
+        async notifyRetry() {
+            const { data, error } = await this.client.rpc("notify_retry");
+            if (error) throw friendlyError(error);
+            return data || 0;
+        },
         /** Jméno uživatele pro výpisy, nebo "" (pak se použije e-mail). */
         userName(userId) { return (userId && this.userNames && this.userNames.get(userId)) || ""; },
 
