@@ -1095,6 +1095,10 @@
             ? `<li>Serverová funkce <b>notify-send</b> je zaregistrovaná.</li>`
             : `<li class="form-error">Serverová funkce není zaregistrovaná – obnovte stránku (aplikace ji zaregistruje po přihlášení administrátora).</li>`);
         lines.push(`<li>Naposledy odeslaný e-mail: <b>${d.last_email ? esc(fmtTime(d.last_email)) : "zatím žádný"}</b>${d.last_push ? ` · push: ${esc(fmtTime(d.last_push))}` : ""}</li>`);
+        if (d.sent_month !== undefined) {
+            lines.push(`<li>Odesláno e-mailů: dnes <b>${esc(String(d.sent_today))}</b> z 300 · tento měsíc <b>${esc(String(d.sent_month))}</b>`
+                + ` <span class="muted small">(Brevo zdarma má limit 300 e-mailů denně, den začíná v 1:00 našeho času, v létě ve 2:00; e-maily s obnovou hesla se sem nepočítají)</span></li>`);
+        }
         lines.push(`<li>Čeká na odeslání: ${d.pending_email} e-mail${d.pending_email === 1 ? "" : d.pending_email >= 2 && d.pending_email <= 4 ? "y" : "ů"}${d.pending_push ? `, ${d.pending_push} push` : ""}</li>`);
         const h = d.http;
         if (h) {
@@ -1113,9 +1117,10 @@
                 return `<li><span class="muted small">${esc(fmtTime(e.at))} · ${e.channel === "push" ? "push" : "e-mail"}${e.final ? " · vzdáno" : " · zkusí se znovu"}</span><br><code class="small">${esc(e.error)}</code>${hint ? `<br><b>${hint}</b>` : ""}</li>`;
             }).join("")}</ul>`;
         }
+        const clear = d.errors && d.errors.length && d.sent_month !== undefined ? `<button type="button" class="btn btn-ghost" data-action="notify-clear-errors">Vymazat chyby</button>` : "";
         const retry = d.failed ? `<button type="button" class="btn btn-ghost" data-action="notify-retry">Znovu poslat neodeslané (${d.failed})</button>` : "";
         return `<ul class="notify-status">${lines.join("")}</ul>${errors}
-            <div class="settings-actions">${retry}<button type="button" class="btn btn-ghost" data-action="notify-status-refresh">Obnovit stav</button></div>`;
+            <div class="settings-actions">${retry}${clear}<button type="button" class="btn btn-ghost" data-action="notify-status-refresh">Obnovit stav</button></div>`;
     }
 
     // ------------------------------------------------------------ push oznámení na tomto zařízení (migrace 039)
@@ -4732,6 +4737,10 @@
             case "notify-status-refresh":
                 notifyStatusState = null;
                 loadNotifyStatus();
+                break;
+            case "notify-clear-errors":
+                store.notifyClearErrors()
+                    .then(() => { notifyStatusState = null; loadNotifyStatus(); }, e => toast(e.message));
                 break;
             case "notify-retry":
                 store.notifyRetry()
