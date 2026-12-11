@@ -1159,3 +1159,20 @@ dialog { border-radius: 20px; }
 @media (prefers-reduced-transparency: reduce) {
     .topbar, .summary > .stat, .toolbar input[type="search"], .btn-ghost { background-color: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* ------------------------------------------------------------ odkazy na rozpočet, kapitolu a položku (#/rok/…)
+   Řádek z odkazu (e-mail, push, „Kopírovat odkaz“) je zvýrazněný, dokud uživatel neodejde jinam;
+   po otevření krátce zabliká. ⋯ u řádků bez práv úprav nabízí jen odkaz, proto je tlumené. */
+.row.is-linked { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 10px; scroll-margin: 96px; }
+.item-row.is-linked:not(.is-over) { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.row.link-flash { animation: link-flash 1.6s ease-out 2; }
+@keyframes link-flash {
+    0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 55%, transparent); }
+    100% { box-shadow: 0 0 0 12px transparent; }
+}
+.icon-btn.more-link { opacity: .45; }
+.row:hover .icon-btn.more-link, .icon-btn.more-link:focus-visible { opacity: 1; }
+.link-copy { width: 100%; margin-top: 8px; font: inherit; font-size: 13px; padding: 10px 12px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .row.link-flash { animation: none; } }
+@media print { .row.is-linked { outline: none; background: none; } }

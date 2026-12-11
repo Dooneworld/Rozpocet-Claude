@@ -856,3 +856,28 @@ test("export do Excelu: autor a čas v pruhu listu i v záhlaví tisku", () => {
     assert.ok(texts.includes("exportováno 11. 12. 2026 14:30 · Eva & Petr"));
     assert.equal(sheet.print.header, "Vytvořeno 11. 12. 2026 14:30 · Eva && Petr");
 });
+
+test("odkaz v adrese: rok, rozpočet, položka, kapitola a zpět", () => {
+    const B = "11111111-2222-4333-8444-555555555555", I = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+    const cases = [
+        [{ view: "budget", year: 2026, budget: B }, `#/2026/${B}`],
+        [{ view: "budget", year: 2026, budget: B, item: I }, `#/2026/${B}/polozka/${I}`],
+        [{ view: "budget", year: 2026, budget: B, chapter: I }, `#/2026/${B}/kapitola/${I}`],
+        [{ view: "overview", year: 2026 }, "#/2026/prehled"],
+        [{ view: "budget", year: 2026, budget: null }, "#/2026"],
+        [{ view: "settings" }, "#/nastaveni"],
+        [{ view: "admin" }, "#/administrace"],
+        [{ view: "budget", year: 2026, budget: "a b/č" }, "#/2026/a%20b%2F%C4%8D"]
+    ];
+    cases.forEach(([t, h]) => {
+        assert.equal(M.linkHash(t), h);
+        assert.deepEqual(M.parseLink(h), t, h);
+    });
+    assert.equal(M.parseLink("#access_token=x&type=recovery"), null, "obnova hesla není odkaz");
+    assert.equal(M.parseLink(""), null);
+    assert.equal(M.parseLink("#/abc"), null);
+    assert.equal(M.parseLink(`#/2026/${B}/neco/${I}`), null);
+    assert.equal(M.parseLink("#/2026/%E0%A4%A"), null, "poškozené kódování");
+    assert.deepEqual(M.parseLink(`#/2026/${B}/`), { view: "budget", year: 2026, budget: B });
+    assert.equal(M.linkHash({ view: "budget", year: null, budget: B }), "");
+});

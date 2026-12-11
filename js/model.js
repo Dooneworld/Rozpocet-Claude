@@ -2363,6 +2363,53 @@
         return earlier.length ? Math.max.apply(null, earlier) : null;
     }
 
+    // ------------------------------------------------------------ odkazy (adresa stránky)
+
+    /**
+     * Adresa (část za #) pro to, co je otevřené. Rozpočet, kapitola a položka se zadávají stálým id
+     * (v databázi uuid; lokálně kód rozpočtu), aby odkaz přežil přejmenování i přečíslování.
+     * t = { view: "budget"|"overview"|"settings"|"admin", year, budget, item, chapter }.
+     *   #/2026/<rozpočet>, #/2026/<rozpočet>/polozka/<id>, #/2026/<rozpočet>/kapitola/<id>,
+     *   #/2026/prehled, #/2026 (jen rok), #/nastaveni, #/administrace
+     * Stejný tvar skládá funkce notify-send pro odkazy v upozorněních.
+     */
+    function linkHash(t) {
+        if (!t) return "";
+        if (t.view === "settings") return "#/nastaveni";
+        if (t.view === "admin") return "#/administrace";
+        const year = t.year === null || t.year === undefined || t.year === "" ? NaN : Number(t.year);
+        if (!Number.isInteger(year) || year < 1000 || year > 9999) return "";
+        if (t.view === "overview") return "#/" + year + "/prehled";
+        if (!t.budget) return "#/" + year;
+        const at = "#/" + year + "/" + encodeURIComponent(String(t.budget));
+        if (t.item) return at + "/polozka/" + encodeURIComponent(String(t.item));
+        if (t.chapter) return at + "/kapitola/" + encodeURIComponent(String(t.chapter));
+        return at;
+    }
+
+    /** Opak linkHash; null = adresa není odkaz aplikace (např. #access_token=… z obnovy hesla). */
+    function parseLink(hash) {
+        const h = String(hash || "");
+        if (h.indexOf("#/") !== 0) return null;
+        let parts;
+        try {
+            parts = h.slice(2).split(/[?#]/)[0].split("/").filter(x => x !== "").map(decodeURIComponent);
+        } catch (e) {
+            return null;
+        }
+        if (parts[0] === "nastaveni" && parts.length === 1) return { view: "settings" };
+        if (parts[0] === "administrace" && parts.length === 1) return { view: "admin" };
+        if (!/^\d{4}$/.test(parts[0] || "")) return null;
+        const year = Number(parts[0]);
+        if (parts.length === 1) return { view: "budget", year, budget: null };
+        if (parts[1] === "prehled" && parts.length === 2) return { view: "overview", year };
+        const out = { view: "budget", year, budget: parts[1] };
+        if (parts.length === 4 && parts[2] === "polozka") out.item = parts[3];
+        else if (parts.length === 4 && parts[2] === "kapitola") out.chapter = parts[3];
+        else if (parts.length !== 2) return null;
+        return out;
+    }
+
     const api = {
         SCHEMA_VERSION, KIND, COLUMN_TYPES, CURRENCIES, columnType, columnKind, columnCurrency, isSumColumn,
         parseDate, formatDate, parseRange, splitRange, formatRange, formatCurrency, formatColumnValue, normalizeColumnValue,
@@ -2383,7 +2430,7 @@
         THEME_VALUES, APP_SETTINGS_DEFAULTS, normalizeAppSettings, appTitle, ratioLevel,
         NOTIFY_EVENTS, NOTIFY_CHANNELS, NOTIFY_DAYS, parseThresholds, normalizeNotify,
         PREF_HIDDEN_KEYS, PREFS_DEFAULTS, normalizePrefs, startTarget, defaultCollapsed, setChapterCollapsed,
-        yearOverview, overviewAlerts, yearChange, previousYear,
+        yearOverview, overviewAlerts, yearChange, previousYear, linkHash, parseLink,
         normalizeState, flattenBudget, budgetToCsv, budgetToSheet, overviewSheet, workbookSheets, csvColumnNames, maskBudget, sampleState
     };
 

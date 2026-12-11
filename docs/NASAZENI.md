@@ -223,6 +223,7 @@ doplnit do funkce `sendEmail()` v `notify-send/index.ts`.
 **Push oznámení** (migrace 039) nepotřebují žádný účet ani klíč: funkce `notify-send` si klíče
 pro podepisování (VAPID) vytvoří sama při prvním běhu a uloží je do databáze. Po sloučení migrace 039
 jen **znovu nasaďte funkci** (Edge Functions → `notify-send` → vložit nový obsah souboru → *Deploy updates*).
+Totéž po migraci 045: odkazy z e-mailů a push oznámení přímo na změněnou položku fungují až s novou verzí funkce.
 Každý uživatel si pak push zapne na svém zařízení v **☰ → Nastavení → Notifikace → Zapnout na tomto
 zařízení** (prohlížeč se zeptá na povolení). Na **iPhonu a iPadu** fungují jen v aplikaci přidané na
 plochu (Safari → Sdílet → Přidat na plochu, iOS 16.4 a novější).
