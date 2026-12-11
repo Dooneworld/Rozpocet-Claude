@@ -284,6 +284,11 @@
             if (error) throw friendlyError(error);
             return data || 0;
         },
+        /** Skryje dosavadní chyby ve Stavu odesílání (migrace 042). */
+        async notifyClearErrors() {
+            const { error } = await this.client.rpc("notify_clear_errors");
+            if (error) throw friendlyError(error);
+        },
         /** Jméno uživatele pro výpisy, nebo "" (pak se použije e-mail). */
         userName(userId) { return (userId && this.userNames && this.userNames.get(userId)) || ""; },
 
