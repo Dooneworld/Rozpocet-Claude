@@ -284,10 +284,11 @@
             if (error) throw friendlyError(error);
             return data || 0;
         },
-        /** Skryje dosavadní chyby ve Stavu odesílání (migrace 042). */
+        /** Skryje dosavadní chyby a zahodí neodeslané zprávy (migrace 042, 043); vrací počet zahozených. */
         async notifyClearErrors() {
-            const { error } = await this.client.rpc("notify_clear_errors");
+            const { data, error } = await this.client.rpc("notify_clear_errors");
             if (error) throw friendlyError(error);
+            return data || 0;
         },
         /** Jméno uživatele pro výpisy, nebo "" (pak se použije e-mail). */
         userName(userId) { return (userId && this.userNames && this.userNames.get(userId)) || ""; },
