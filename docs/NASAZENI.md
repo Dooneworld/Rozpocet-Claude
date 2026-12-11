@@ -190,23 +190,27 @@ stačí ověřit jednu odesílací adresu.
    Bez vlastní domény hrozí, že část e-mailů skončí ve spamu – po pořízení domény ji ověřte
    v záložce *Domains* (stačí přidat DNS záznamy, které Brevo ukáže).
 3. Jméno účtu → **SMTP & API → API Keys → Generate a new API key** (název např. *rozpocet*).
-   Klíč se ukáže jen jednou – zkopírujte ho.
+   Klíč se ukáže jen jednou – zkopírujte ho. Musí začínat `xkeysib-` (SMTP klíč `xsmtpsib-` sem nepatří).
+4. **Security → Authorised IPs → Deactivate blocking.** Brevo jinak odmítá odesílání z neznámých IP
+   adres (hláška *Unauthorized IP addresses are blocked…*) a serverová funkce Supabase ani SMTP
+   Supabase stálou IP adresu nemají.
 
 **Serverová funkce `notify-send`**
 
-4. Supabase → **Edge Functions → Deploy a new function → Via Editor**, vložte celý obsah souboru
+5. Supabase → **Edge Functions → Deploy a new function → Via Editor**, vložte celý obsah souboru
    [`supabase/functions/notify-send/index.ts`](../supabase/functions/notify-send/index.ts),
    název přesně **`notify-send`**, **Deploy function**.
-5. V detailu funkce **vypněte Verify JWT** (stejně jako u `admin-users`). Funkci smí spustit jen
+6. V detailu funkce **vypněte Verify JWT** (stejně jako u `admin-users`). Funkci smí spustit jen
    databáze – ověřuje si tajný klíč, který si databáze vygenerovala sama.
-6. **Edge Functions → Secrets** (*Manage secrets*) přidejte:
+7. **Edge Functions → Secrets** (*Manage secrets*) přidejte:
    - `EMAIL_API_KEY` = API klíč z kroku 3
    - `EMAIL_FROM` = ověřená odesílací adresa z kroku 2
    - nepovinně `EMAIL_FROM_NAME` (výchozí *Rozpočet* + název organizace), `EMAIL_DAILY_LIMIT`
      (výchozí 280, rezerva pro e-maily s obnovou hesla) a `APP_URL` (výchozí `https://rozpocet-csmp.pages.dev`).
-7. Přihlaste se do aplikace jako **administrátor** – aplikace databázi sama sdělí adresu funkce.
-8. **☰ → Nastavení → Notifikace → Poslat zkušební e-mail**. Do minuty by měl přijít; když ne,
-   podívejte se do Supabase → Edge Functions → `notify-send` → *Logs*.
+8. Přihlaste se do aplikace jako **administrátor** – aplikace databázi sama sdělí adresu funkce.
+9. **☰ → Nastavení → Notifikace → Poslat zkušební e-mail**. Do minuty by měl přijít; když ne,
+   administrátor vidí na stejné kartě **Stav odesílání**: poslední chyby s radou, co opravit, a tlačítko
+   *Znovu poslat neodeslané*. Podrobnosti jsou v Supabase → Edge Functions → `notify-send` → *Logs*.
 
 **Jak šetří denní limit:** „ihned“ posílá jednomu člověku nejvýš jeden e-mail za interval
 z **Administrace → Nastavení** (výchozí 10 minut; změny mezitím přijdou v jednom e-mailu), souhrn je

@@ -1042,7 +1042,80 @@
                         <span class="muted small">přijde do minuty na ${esc(store.user.email)}</span>
                     </div>
                 </fieldset>
+                ${store.isAdmin() && store.notifyStatus ? `<fieldset class="settings-group">
+                    <legend>Stav odesílání (vidí jen administrátor)</legend>
+                    <div id="notifyStatusArea">${notifyStatusHtml()}</div>
+                </fieldset>` : ""}
             </div>`;
+    }
+
+    // ------------------------------------------------------------ stav odesílání pro administrátora (migrace 041)
+
+    let notifyStatusState = null;   // { data, error, at }
+    let notifyStatusLoading = false;
+
+    async function loadNotifyStatus() {
+        if (notifyStatusLoading) return;
+        notifyStatusLoading = true;
+        let st;
+        try {
+            st = { data: await store.notifyStatus() };
+        } catch (e) {
+            st = { error: e.message };
+        } finally {
+            notifyStatusLoading = false;
+        }
+        notifyStatusState = Object.assign(st, { at: Date.now() });
+        const el = $("notifyStatusArea");
+        if (el) el.innerHTML = notifyStatusHtml();
+    }
+
+    /** Srozumitelná rada k chybě e-mailové služby nebo serverové funkce. */
+    function notifyErrorHint(text) {
+        const t = String(text || "");
+        if (/\bIP\b|unrecogni[sz]ed ip|authori[sz]ed ip/i.test(t)) return "Brevo blokuje neznámé IP adresy. V Brevo otevřete Security → Authorised IPs a blokování vypněte (Deactivate blocking) – serverová funkce nemá stálou IP adresu.";
+        if (/sender|odesílatel/i.test(t) && /HTTP 4/.test(t)) return "Odesílací adresa (EMAIL_FROM) není v Brevo ověřená: Senders, Domains &amp; Dedicated IPs → Senders.";
+        if (/^HTTP 401/.test(t) || /key not found|invalid api key|unauthori[sz]ed/i.test(t)) return "E-mailová služba odmítla klíč. EMAIL_API_KEY musí být API klíč Brevo (začíná „xkeysib-“), ne SMTP klíč („xsmtpsib-“). Po změně secrets funkci notify-send znovu nasaďte (Deploy).";
+        if (/^HTTP 403/.test(t)) return "E-mailová služba odesílání nepovolila – zkontrolujte v Brevo, že je účet aktivovaný (údaje o organizaci) a odesílatel ověřený.";
+        if (/^HTTP 429/.test(t)) return "Dosažen limit e-mailové služby, zbytek odejde později.";
+        return "";
+    }
+
+    function notifyStatusHtml() {
+        if (!notifyStatusState || Date.now() - notifyStatusState.at > 30000) {
+            setTimeout(loadNotifyStatus, 0);
+            if (!notifyStatusState) return `<p class="muted small">Zjišťuji stav…</p>`;
+        }
+        const st = notifyStatusState;
+        if (st.error) return `<p class="form-error">Stav se nepodařilo zjistit: ${esc(st.error)}</p>`;
+        const d = st.data;
+        if (!d) return `<p class="muted small">Stav odesílání bude k dispozici po aktualizaci databáze.</p>`;
+        const lines = [];
+        lines.push(d.registered
+            ? `<li>Serverová funkce <b>notify-send</b> je zaregistrovaná.</li>`
+            : `<li class="form-error">Serverová funkce není zaregistrovaná – obnovte stránku (aplikace ji zaregistruje po přihlášení administrátora).</li>`);
+        lines.push(`<li>Naposledy odeslaný e-mail: <b>${d.last_email ? esc(fmtTime(d.last_email)) : "zatím žádný"}</b>${d.last_push ? ` · push: ${esc(fmtTime(d.last_push))}` : ""}</li>`);
+        lines.push(`<li>Čeká na odeslání: ${d.pending_email} e-mail${d.pending_email === 1 ? "" : d.pending_email >= 2 && d.pending_email <= 4 ? "y" : "ů"}${d.pending_push ? `, ${d.pending_push} push` : ""}</li>`);
+        const h = d.http;
+        if (h) {
+            const bad = h.error || (h.status && h.status >= 300);
+            const body = String(h.body || "");
+            const hint = h.status === 404 ? "Funkce notify-send v Supabase neexistuje – nasaďte ji (docs/NASAZENI.md, krok 5b)."
+                : h.status === 401 && /jwt|authorization/i.test(body) ? "U funkce notify-send vypněte Verify JWT (Edge Functions → notify-send → Details)."
+                : /nenastaveno/.test(body) ? "Ve funkci chybí secrets EMAIL_API_KEY a EMAIL_FROM (Edge Functions → Secrets), pak funkci znovu nasaďte."
+                : "";
+            lines.push(`<li${bad || hint ? ` class="form-error"` : ""}>Poslední odpověď funkce (${esc(fmtTime(h.at))}): ${h.error ? esc(h.error) : "HTTP " + esc(String(h.status))} <code class="small">${esc(body.slice(0, 200))}</code>${hint ? `<br><b>${hint}</b>` : ""}</li>`);
+        }
+        let errors = "";
+        if (d.errors && d.errors.length) {
+            errors = `<p class="settings-line"><b>Poslední chyby</b></p><ul class="notify-status">${d.errors.map(e => {
+                const hint = notifyErrorHint(e.error);
+                return `<li><span class="muted small">${esc(fmtTime(e.at))} · ${e.channel === "push" ? "push" : "e-mail"}${e.final ? " · vzdáno" : " · zkusí se znovu"}</span><br><code class="small">${esc(e.error)}</code>${hint ? `<br><b>${hint}</b>` : ""}</li>`;
+            }).join("")}</ul>`;
+        }
+        const retry = d.failed ? `<button type="button" class="btn btn-ghost" data-action="notify-retry">Znovu poslat neodeslané (${d.failed})</button>` : "";
+        return `<ul class="notify-status">${lines.join("")}</ul>${errors}
+            <div class="settings-actions">${retry}<button type="button" class="btn btn-ghost" data-action="notify-status-refresh">Obnovit stav</button></div>`;
     }
 
     // ------------------------------------------------------------ push oznámení na tomto zařízení (migrace 039)
@@ -4655,6 +4728,15 @@
             case "notify-test":
                 store.sendTestNotify(el.getAttribute("data-channel") || "email")
                     .then(() => toast("Zkušební upozornění odesláno, přijde do minuty."), e => toast(e.message));
+                break;
+            case "notify-status-refresh":
+                notifyStatusState = null;
+                loadNotifyStatus();
+                break;
+            case "notify-retry":
+                store.notifyRetry()
+                    .then(n => { toast(n ? `Znovu se pošle ${n} ${n === 1 ? "zpráva" : n <= 4 ? "zprávy" : "zpráv"}.` : "Nic k odeslání."); notifyStatusState = null; loadNotifyStatus(); },
+                        e => toast(e.message));
                 break;
             case "hide-announcement":
                 writeJson(ANNOUNCE_KEY, appSettings().announcementAt || "");
