@@ -1545,6 +1545,8 @@
             band: "E3ECFA", bandEdge: "CFDDF4", track: "E6ECF4", mutedTotal: "8E9AB0"
         };
         const MONEY = '#,##0.00" Kč";[Red]-#,##0.00" Kč";0.00" Kč"';
+        // částka bez měny pro sloupce, které mají měnu v záhlaví („Alokováno (Kč)“)
+        const AMT = '#,##0.00;[Red]-#,##0.00;0.00';
         const PCT = '0 %;-0 %;0 %';
         const NUM = "#,##0.##";
         const st = (o) => {
@@ -1556,7 +1558,7 @@
             return s;
         };
         return {
-            P, MONEY, PCT, NUM, st,
+            P, MONEY, AMT, PCT, NUM, st,
             /** Formát sloupce typu měna: "#,##0.00 €" (desetinná místa podle měny, u Kč haléře). */
             currencyFmt(cur) {
                 if (cur === "CZK") return MONEY;
@@ -1746,10 +1748,10 @@
                 head[C.num] = { v: "Číslo", s: hs("left") };
                 head[C.name] = { v: "Název", s: hs("left") };
                 rootCols.forEach((c, i) => { head[C.name + 1 + i] = { v: String(c.name), s: hs("center") }; });
-                head[C.alloc] = { v: "Alokováno", s: hs("center") };
-                head[C.spent] = { v: "Vyčerpáno", s: hs("center") };
+                head[C.alloc] = { v: "Alokováno (Kč)", s: hs("center") };
+                head[C.spent] = { v: "Vyčerpáno (Kč)", s: hs("center") };
                 head[C.pct] = { v: "%", s: hs("center") };
-                head[C.rem] = { v: "Zbývá", s: hs("center") };
+                head[C.rem] = { v: "Zbývá (Kč)", s: hs("center") };
                 head[C.note] = { v: "Poznámka", s: hs("left") };
                 const hr = push(head, 22);
                 const start = hr + 1;
@@ -1771,7 +1773,7 @@
                     const base = { fill, color, b: ch, sz: 11 };
                     const indent = r.depth - 1;
                     const s = (o) => XL.st(Object.assign({}, base, o));
-                    const money = () => s({ fill: amtFill, numFmt: XL.MONEY, h: "right" });
+                    const money = () => s({ fill: amtFill, numFmt: XL.AMT, h: "right" });
                     const sum = (col, value) => ch && last > n
                         ? { f: `SUBTOTAL(9,${col}${n + 1}:${col}${last})`, v: value, s: money() }
                         : { v: value, s: money() };
@@ -1820,15 +1822,15 @@
             const tfill = muted ? P.mutedTotal : P.primary;
             const ts = o => XL.st(Object.assign({ b: true, color: "FFFFFF", fill: tfill, sz: 11 }, o));
             const tot = (col, value, hid) => !hid && list.length
-                ? { f: `SUBTOTAL(9,${col}${sectionFirst}:${col}${sectionLast})`, v: value, s: ts({ numFmt: XL.MONEY, h: "right" }) }
-                : { v: value, s: ts({ numFmt: XL.MONEY, h: "right" }) };
+                ? { f: `SUBTOTAL(9,${col}${sectionFirst}:${col}${sectionLast})`, v: value, s: ts({ numFmt: XL.AMT, h: "right" }) }
+                : { v: value, s: ts({ numFmt: XL.AMT, h: "right" }) };
             const t = [];
             for (let c = C.num; c <= C.note; c++) t[c] = { v: null, s: ts({}) };
             t[C.name] = { v: income ? "Zdroje celkem" : "Výdaje celkem", s: ts({}) };
             t[C.alloc] = tot(L(C.alloc), k.allocated, hiddenAny.allocated);
             t[C.spent] = tot(L(C.spent), k.spent, hiddenAny.spent);
             t[C.pct] = { f: `IF(${L(C.alloc)}${tr}=0,"",${L(C.spent)}${tr}/${L(C.alloc)}${tr})`, v: ratio(k.spent, k.allocated), s: ts({ numFmt: XL.PCT, h: "right", sz: 9 }) };
-            t[C.rem] = { f: `${L(C.alloc)}${tr}-${L(C.spent)}${tr}`, v: round2(k.allocated - k.spent), s: ts({ numFmt: XL.MONEY, h: "right" }) };
+            t[C.rem] = { f: `${L(C.alloc)}${tr}-${L(C.spent)}${tr}`, v: round2(k.allocated - k.spent), s: ts({ numFmt: XL.AMT, h: "right" }) };
             push(t, 28);
             totals[kind] = { row: tr };
             cv.gap(26);
@@ -1887,9 +1889,9 @@
         title[1] = { v: "Rozpočty", s: XL.st({ sz: 16, b: true, fill: P.bg }) };
         push(title, 30);
         const hs = h => XL.st({ sz: 9.5, b: true, color: P.muted, fill: P.surface, h });
-        const head = [null].concat(["Rozpočet", "Zdroje", "Alokováno", "Vyčerpáno", "%", "Zbývá", "K rozdělení"].map((h, i) => ({ v: h, s: hs(i ? "center" : "left") })));
+        const head = [null].concat(["Rozpočet", "Zdroje (Kč)", "Alokováno (Kč)", "Vyčerpáno (Kč)", "%", "Zbývá (Kč)", "K rozdělení (Kč)"].map((h, i) => ({ v: h, s: hs(i ? "center" : "left") })));
         const hr = push(head, 22);
-        const money = () => XL.st({ fill: P.amtTint, numFmt: XL.MONEY, h: "right" });
+        const money = () => XL.st({ fill: P.amtTint, numFmt: XL.AMT, h: "right" });
         const sum = { income: 0, allocated: 0, spent: 0 };
         entries.forEach(en => {
             const n = rows.length + 1;
@@ -1918,12 +1920,12 @@
         const range = c => count ? { f: `SUM(${c}${first}:${c}${last})` } : {};
         push([null,
             { v: "Celkem", s: ts({}) },
-            Object.assign(range("C"), { v: sum.income, s: ts({ numFmt: XL.MONEY, h: "right" }) }),
-            Object.assign(range("D"), { v: sum.allocated, s: ts({ numFmt: XL.MONEY, h: "right" }) }),
-            Object.assign(range("E"), { v: sum.spent, s: ts({ numFmt: XL.MONEY, h: "right" }) }),
+            Object.assign(range("C"), { v: sum.income, s: ts({ numFmt: XL.AMT, h: "right" }) }),
+            Object.assign(range("D"), { v: sum.allocated, s: ts({ numFmt: XL.AMT, h: "right" }) }),
+            Object.assign(range("E"), { v: sum.spent, s: ts({ numFmt: XL.AMT, h: "right" }) }),
             { f: `IF(D${tr}=0,"",E${tr}/D${tr})`, v: ratio(sum.spent, sum.allocated), s: ts({ numFmt: XL.PCT, h: "right", sz: 9 }) },
-            { f: `D${tr}-E${tr}`, v: round2(sum.allocated - sum.spent), s: ts({ numFmt: XL.MONEY, h: "right" }) },
-            { f: `C${tr}-D${tr}`, v: round2(sum.income - sum.allocated), s: ts({ numFmt: XL.MONEY, h: "right" }) }
+            { f: `D${tr}-E${tr}`, v: round2(sum.allocated - sum.spent), s: ts({ numFmt: XL.AMT, h: "right" }) },
+            { f: `C${tr}-D${tr}`, v: round2(sum.income - sum.allocated), s: ts({ numFmt: XL.AMT, h: "right" }) }
         ], 28);
         conditional.push({ ref: `H${tr}`, rules: [XL.negative(`H${tr}`)] });
         cv.gap(16);

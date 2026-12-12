@@ -31,6 +31,9 @@
     // částky vždy s haléři (dvě desetinná místa)
     const fmtMoney = new Intl.NumberFormat("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const money = n => fmtMoney.format(Number(n) || 0) + " Kč";
+    // částka bez měny – do sloupců Alokováno / Vyčerpáno / Zbývá, kde je měna v záhlaví
+    const amtCol = n => fmtMoney.format(Number(n) || 0);
+    const CUR = " (Kč)";
     const esc = s => String(s === null || s === undefined ? "" : s)
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
@@ -971,7 +974,7 @@
             <span class="h-sep">${manage ? `<button type="button" class="col-add" data-action="column-add" data-id="${rid}" aria-label="Přidat další pole do kapitoly ${esc(root.name)}" data-tip="Přidat další pole">+</button>` : ""}</span>
             ${amountOrderOf(root).map((k, i) => hid.has(k)
                 ? `<span class="h-col h-amt num" aria-hidden="true"></span>`
-                : `<span class="h-col h-amt num"${drag("amt", k, i, AMOUNT_LABEL[kind][k])}>${AMOUNT_LABEL[kind][k]}</span>`).join("")}
+                : `<span class="h-col h-amt num"${drag("amt", k, i, AMOUNT_LABEL[kind][k] + CUR)}>${AMOUNT_LABEL[kind][k]}${CUR}</span>`).join("")}
             <span></span>
         </div>`;
     }
@@ -984,12 +987,12 @@
         const alloc = settle
             ? `<button type="button" class="settle-btn" data-action="settle-item" data-id="${esc(settle.id)}" title="${esc(settle.diff > 0
                 ? "Vyrovnat: nevyčerpaných " + money(settle.diff) + " převést do jiné položky kapitoly"
-                : "Vyrovnat: navýšit alokaci o " + money(-settle.diff) + " z jiné položky kapitoly")}">${money(allocated)}</button>`
-            : money(allocated);
+                : "Vyrovnat: navýšit alokaci o " + money(-settle.diff) + " z jiné položky kapitoly")}">${amtCol(allocated)}</button>`
+            : amtCol(allocated);
         const cell = {
-            allocated: `<span class="c-amt num${done}${settle ? " c-settle" : ""}" data-label="${AMOUNT_LABEL[kind].allocated}">${alloc}</span>`,
-            spent: `<span class="c-amt num${done}" data-label="${AMOUNT_LABEL[kind].spent}">${money(spent)}${hidden && hidden.has("allocated") ? "" : ratioBar(spent, allocated, true)}</span>`,
-            remaining: `<span class="c-amt num${done}${rem < 0 && !done ? " neg" : ""}" data-label="Zbývá">${money(rem)}</span>`
+            allocated: `<span class="c-amt num${done}${settle ? " c-settle" : ""}" data-label="${AMOUNT_LABEL[kind].allocated}${CUR}">${alloc}</span>`,
+            spent: `<span class="c-amt num${done}" data-label="${AMOUNT_LABEL[kind].spent}${CUR}">${amtCol(spent)}${hidden && hidden.has("allocated") ? "" : ratioBar(spent, allocated, true)}</span>`,
+            remaining: `<span class="c-amt num${done}${rem < 0 && !done ? " neg" : ""}" data-label="Zbývá${CUR}">${amtCol(rem)}</span>`
         };
         // skrytý sloupec zůstane jako prázdná buňka, aby částky byly pod sebou
         return `<span class="c-sep" aria-hidden="true"></span>` + amountOrderOf(root)
@@ -4749,14 +4752,14 @@
                 if (r.kind !== kind) { kind = r.kind; pre = `<tr class="p-kind"><td colspan="${6 + names.length}">${kind === "income" ? "Zdroje" : "Výdaje"}</td></tr>`; }
                 const ch = r.type === "chapter";
                 const hid = hiddenOf(r.root);
-                const amt = k => `<td class="num">${hid.has(k) ? "" : amount(r[k])}</td>`;
+                const cellAmt = k => `<td class="num">${hid.has(k) ? "" : esc(amtCol(r[k]))}</td>`;
                 return pre + `<tr class="${ch ? "p-chapter" : "p-item"}"><td>${esc(r.number)}</td><td style="padding-left:${6 + (r.depth - 1) * 14}px">${esc(r.name)}</td>`
-                    + amt("allocated") + amt("spent") + amt("remaining") + `<td>${esc(r.note)}</td>`
+                    + cellAmt("allocated") + cellAmt("spent") + cellAmt("remaining") + `<td>${esc(r.note)}</td>`
                     + r.extra.map((v, i) => `<td${typeof v === "number" ? ` class="num"` : ""}>${esc(typeof v === "number" ? (r.extraCur[i] ? M.formatCurrency(v, r.extraCur[i]) : fmtNum.format(v)) : v)}</td>`).join("") + `</tr>`;
             }).join("");
             return `<section class="p-budget"><h2>${esc(b.name)} <small>${esc(y.year)}</small></h2>
                 <p class="p-sum">Zdroje ${amount(s.income)} (přijato ${amount(s.received)}) · Naplánováno na výdaje ${amount(s.allocated)} · Vyčerpáno ${amount(s.spent)} · K rozdělení ${amount(s.unassigned)} · Zbývá dočerpat ${amount(s.remaining)}</p>
-                <table><thead><tr><th>Číslo</th><th>Název</th><th class="num">Alokováno</th><th class="num">Vyčerpáno</th><th class="num">Zbývá</th><th>Poznámka</th>${names.map(n => `<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></section>`;
+                <table><thead><tr><th>Číslo</th><th>Název</th><th class="num">Alokováno${CUR}</th><th class="num">Vyčerpáno${CUR}</th><th class="num">Zbývá${CUR}</th><th>Poznámka</th>${names.map(n => `<th>${esc(n)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></section>`;
         }).join("");
         let el = $("printYear");
         if (!el) { el = document.createElement("div"); el.id = "printYear"; document.body.appendChild(el); }
