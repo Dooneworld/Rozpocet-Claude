@@ -312,8 +312,9 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
    Odsazení postupně podle úrovně: číslo podkapitoly stojí přesně pod čísly položek nadřazené kapitoly (3.1 a 3.2),
    její položky (3.2.1) o krok dál; hlavní kapitola o krok vlevo od svých položek. Šipka sbalení (a úchyt
    podkapitoly) leží v levém okraji před číslem. --lvl = hloubka kapitoly − 1, --ind = krok odsazení,
-   --base = odsazení čísel položek hlavní kapitoly, --tgw/--cgw = šířka šipky / úchytu kapitoly. */
-#main { --ind: 22px; --amt: 142px; --sep: 28px; --numw: 64px; --base: 56px; --tgw: 28px; --cgw: 26px; }
+   --base = odsazení čísel položek hlavní kapitoly, --tgw/--cgw = šířka šipky / úchytu kapitoly.
+   --amt = šířka sloupce částky (110 px: vejde se „12 345 678,90“, všechny tři stejně široké). */
+#main { --ind: 22px; --amt: 110px; --sep: 28px; --numw: 64px; --base: 56px; --tgw: 28px; --cgw: 26px; }
 /* poslední sloupec: akce ⋯; se zaškrtávátkem „konečná“ o 32 px širší (FINAL_W v js/app.js) */
 #main { --act: var(--tap); }
 #main.has-final { --act: calc(var(--tap) + 32px); }
@@ -698,7 +699,7 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 @media (max-width: 900px) {
     #main { --numw: 52px; }
     .summary { grid-template-columns: repeat(2, 1fr); }
-    #main { --amt: 128px; --ind: 16px; }
+    #main { --amt: 106px; --ind: 16px; }
     .col-head, .row { grid-template-columns: var(--numw) minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--act); }
 }
 
