@@ -320,7 +320,7 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 #main.has-final { --act: calc(var(--tap) + 32px - var(--act-l)); }
 .col-head, .row {
     display: grid;
-    grid-template-columns: var(--numw) minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--act);
+    grid-template-columns: var(--numw) minmax(0, 1fr) var(--xview,) var(--sep) var(--amt) var(--amt) var(--amt) var(--act);
     gap: 8px 24px; align-items: center; /* 24 px mezi sloupci = GAP v js/app.js */
 }
 .col-head { padding: 0 12px 4px calc(var(--base) - var(--ind)); font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
@@ -370,6 +370,20 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 .chapter-row .c-num, .chapter-row .c-x, .chapter-row .toggle { color: inherit; }
 .item-row { border-top: 1px solid var(--border); padding-left: calc(var(--base) + var(--lvl, 0) * var(--ind)); }
 .c-x { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
+/* Oblast vlastních sloupců mezi Názvem a oddělovačem (šířka --xview, stejná ve všech řádcích rozpočtu).
+   Když se sloupce nevejdou, posouvá se vodorovně jen ona, ve všech řádcích najednou (viz applyXScroll v js/app.js);
+   posuvník je vidět jen v záhlaví kapitoly, okraj s dalšími sloupci se ztrácí do ztracena. */
+.xs { min-width: 0; align-self: stretch; display: flex; align-items: center; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; scrollbar-width: none; }
+.xs::-webkit-scrollbar { display: none; }
+.xs-in { flex: none; display: grid; grid-template-columns: var(--xcols); column-gap: 24px; align-items: center; width: max-content; min-width: 100%; }
+.col-head > .xs { overflow-x: auto; padding: 3px 0; margin: -3px 0; }
+.col-head .xs-in > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+#main.x-scroll .col-head > .xs { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+#main.x-scroll .col-head > .xs::-webkit-scrollbar { display: block; height: 6px; }
+#main.x-scroll .col-head > .xs::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+#main.x-scroll.x-more-r .xs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+#main.x-scroll.x-more-l .xs { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px); mask-image: linear-gradient(to right, transparent, #000 32px); }
+#main.x-scroll.x-more-l.x-more-r .xs { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
 .field-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 0 12px; }
 body.read-only .edit-only { display: none; }
 /* přečerpaná položka (skutečnost > plán): celý řádek červeně, dokud se čerpání a plán nevyrovnají */
@@ -700,7 +714,7 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     #main { --numw: 52px; }
     .summary { grid-template-columns: repeat(2, 1fr); }
     #main { --amt: 106px; --ind: 16px; }
-    .col-head, .row { grid-template-columns: var(--numw) minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--act); }
+    .col-head, .row { grid-template-columns: var(--numw) minmax(0, 1fr) var(--xview,) var(--sep) var(--amt) var(--amt) var(--amt) var(--act); }
 }
 
 /* ---------------------------------------------------------------- telefon: karty místo tabulky */
@@ -727,10 +741,11 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     /* šipka a úchyt kapitoly u prvního řádku karty (u čísla), ne uprostřed karty */
     .chapter-row > .toggle { top: 8px; transform: none; height: 32px; }
     .chapter-row > .grip { top: 8px; bottom: auto; height: 32px; opacity: .6; }
-    .row > .c-x { grid-row: 2; grid-column: span 3; font-size: 13px; }
-    .row > .c-x.x-empty { display: none; }
-    .x-pad, .c-sep { display: none; }
-    .row > .c-x::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .3px; }
+    .row .c-x { grid-row: 2; grid-column: span 3; font-size: 13px; }
+    .row .c-x.x-empty { display: none; }
+    .c-sep { display: none; }
+    .xs, .xs-in { display: contents; } /* na výšku jsou vlastní sloupce ve druhém řádku karty, bez posouvání */
+    .row .c-x::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .3px; }
     .row > .c-num { grid-column: 1; grid-row: 1; }
     .row > .c-name { grid-column: 2 / span 4; grid-row: 1; }
     .row > .more { grid-column: 6; grid-row: 1; justify-self: end; }
@@ -756,9 +771,10 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 }
 
 /* ---------------------------------------------------------------- tabulka (počítač, tablet, telefon na šířku)
-   Rámec stránky (--frame-w) se rozšíří tak, aby se tabulka vešla; na užší obrazovce se vlastní sloupce
-   úměrně zúží (nejvýš na polovinu) a Název až na 140 px (--name-min, jinak 240 px), viz layoutColumns().
-   Vodorovné posouvání zůstává jen jako záchrana tam, kde se tabulka nevejde ani tak (telefon na šířku).
+   Rámec stránky (--frame-w) je pro všechny rozpočty roku stejný (vejde se rozpočet s nejvíc sloupci, nejvýš
+   šířka okna). Když se vlastní sloupce vedle Názvu (nejméně 240 px) nevejdou, posouvá se jen jejich oblast
+   (--xview), viz layoutColumns(). Vodorovné posouvání celé tabulky zůstává jen jako záchrana tam, kde se
+   nevejde ani Název 140 px (--name-min) s úzkou oblastí sloupců (telefon na šířku).
    Název se láme jen po slovech, nejvýš na dva řádky (celý je v bublině); vlastní sloupce jsou na jednom řádku. */
 
 @media (min-width: 641px) {
@@ -770,7 +786,7 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
         display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
     }
     .c-name .note { overflow-wrap: break-word; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .row > .c-x > .x-v { display: block; overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .row .c-x > .x-v { display: block; overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     /* Optické vyrovnání částek: čísla jsou zarovnaná doprava a pod Vyčerpáno je přes celou šířku pruh, takže
        mezery mezi sloupci vypadaly nestejně. První sloupec částek o --amt-l doleva (menší mezera vlevo),
        prostřední o --amt-m doprava (stejné mezery mezi sloupci), akce ⋯ o --act-l blíž ke Zbývá (sloupec akcí je o tolik užší,
@@ -780,7 +796,7 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .col-head > .h-sep + .h-amt, .row > .c-sep + .c-amt { position: relative; left: calc(-1 * var(--amt-l)); }
     .col-head > .h-sep + .h-amt + .h-amt, .row > .c-sep + .c-amt + .c-amt { position: relative; left: var(--amt-m); }
     /* obsah všech sloupců kromě Číslo a Název zarovnaný doprava (záhlaví zůstává na středu) */
-    .row > .c-x { text-align: right; }
+    .row .c-x { text-align: right; }
 
     /* Oddělení sloupců: jen širší mezera (24 px) a lehký podklad pod blokem částek. Podklad je pseudoprvek
        přes celou výšku řádku, řádek ho ořízne na svou výšku (clip-path). */
@@ -1135,7 +1151,7 @@ dialog { border-radius: 20px; }
     .stat-value { font-size: 19px; }
     /* tři částky: menší písmo a užší okraje, aby se běžné částky vešly na jeden řádek */
     .row > .c-amt { font-size: 13px; letter-spacing: -.015em; padding: 4px 6px; }
-    .row > .c-amt::before, .row > .c-x::before { text-transform: none; letter-spacing: 0; font-size: 11.5px; }
+    .row > .c-amt::before, .row .c-x::before { text-transform: none; letter-spacing: 0; font-size: 11.5px; }
     .tab-settings, .tab-admin, .tab-bell { padding-left: 10px; padding-right: 10px; }
 }
 @media (orientation: landscape) and (max-height: 540px) {
@@ -1190,8 +1206,8 @@ dialog { border-radius: 20px; }
     [data-density="dense"] .row { padding-top: 4px; padding-bottom: 4px; }
     [data-density="dense"] .row, [data-density="dense"] .chapter-row { row-gap: 2px; }
     [data-density="dense"] .row > .c-amt { padding: 2px 6px; font-size: 12.5px; line-height: 1.25; }
-    [data-density="dense"] .row > .c-amt::before, [data-density="dense"] .row > .c-x::before { font-size: 10.5px; line-height: 1.25; }
-    [data-density="dense"] .row > .c-x { font-size: 12.5px; line-height: 1.25; }
+    [data-density="dense"] .row > .c-amt::before, [data-density="dense"] .row .c-x::before { font-size: 10.5px; line-height: 1.25; }
+    [data-density="dense"] .row .c-x { font-size: 12.5px; line-height: 1.25; }
     [data-density="dense"] .chapter-row > .toggle, [data-density="dense"] .chapter-row > .grip { top: 4px; height: 24px; }
 }
 
