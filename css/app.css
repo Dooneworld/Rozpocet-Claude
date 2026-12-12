@@ -1266,7 +1266,7 @@ dialog { border-radius: 20px; }
    historie a ☰; pod tím Přehled roku a záložky rozpočtů. */
 .topbar { padding-top: 0; }
 .topbar-grid {
-    display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title title" "tabs actions";
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "title year" "tabs actions";
     align-items: center; column-gap: 6px;
     max-width: var(--frame-w, 1200px); margin: 0 auto;
     padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left));
@@ -1274,13 +1274,14 @@ dialog { border-radius: 20px; }
 .topbar-title { grid-area: title; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; }
 .topbar-title .brand { flex: none; font-size: 18px; font-weight: 650; line-height: 1.2; letter-spacing: .2px; }
 .topbar-title .brand span { color: var(--muted); font-weight: 500; opacity: 1; }
-.topbar-title .year-picker {
+.topbar-grid > .year-picker { grid-area: year; justify-self: end; align-self: center; }
+.topbar-grid > .year-picker {
     font-size: 18px; font-weight: 650; line-height: 1.2; min-height: 0; gap: 4px;
     padding: 2px 8px 2px 12px; color: var(--text);
 }
-.topbar-title .year-picker svg { width: 16px; height: 16px; }
-.topbar-title .year-picker .year-lock { width: 14px; height: 14px; }
-:root.summary-docked .topbar-title .year-picker { background: transparent; box-shadow: none; }
+.topbar-grid > .year-picker svg { width: 16px; height: 16px; }
+.topbar-grid > .year-picker .year-lock { width: 14px; height: 14px; }
+:root.summary-docked .topbar-grid > .year-picker { background: transparent; box-shadow: none; }
 .topbar-grid > .tabs {
     grid-area: tabs; min-width: 0; max-width: none; margin: 6px 0 0; padding: 0 16px 0 0; align-items: center;
     /* ztracení záložek u pravého okraje, když se nevejdou */
@@ -1301,25 +1302,24 @@ dialog { border-radius: 20px; }
 /* Počítač a tablet: nadpis s rokem lehce šedý, záhlaví nižší (menší okraje, řádek 38 px) */
 @media (min-width: 641px) {
     .topbar-grid { padding-top: max(12px, env(safe-area-inset-top)); padding-bottom: 6px; }
-    /* nadpis vlevo jako dřív („Rozpočet“ tučně, název organizace šedě), rok o pár bodů menší na společném účaří */
-    .topbar-title { align-items: baseline; justify-content: flex-start; padding-left: 4px; }
+    /* nadpis vlevo jako dřív („Rozpočet“ tučně, název organizace šedě); výběr roku vpravo nad ☰ */
+    .topbar-title { justify-content: flex-start; padding-left: 4px; }
     .topbar-title .brand { color: var(--text); }
-    .topbar-title .year-picker { color: color-mix(in srgb, var(--text) 72%, var(--muted)); }
-    .topbar-title .year-picker { font-size: 15px; align-self: baseline; padding-top: 2px; padding-bottom: 2px; }
-    .topbar-title .year-picker svg { width: 14px; height: 14px; align-self: center; }
+    .topbar-grid > .year-picker { font-size: 15px; color: var(--text); padding-top: 3px; padding-bottom: 3px; }
+    .topbar-grid > .year-picker svg { width: 14px; height: 14px; }
     .top-actions { margin-top: 2px; }
     .topbar-grid > .tabs { margin-top: -8px; height: 60px; }
     .top-actions .icon-btn, .top-actions .tab { min-height: 38px; height: 38px; }
 }
 @media (max-width: 640px) {
     .topbar-grid {
-        grid-template-areas: "title actions" "tabs tabs";
+        grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "title year actions" "tabs tabs tabs";
         padding: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 6px max(8px, env(safe-area-inset-left));
     }
     .topbar-title { justify-content: flex-start; gap: 6px; padding-left: 6px; }
-    .topbar-title .brand, .topbar-title .year-picker { font-size: 14px; font-weight: 600; letter-spacing: 0; }
-    .topbar-title .year-picker { padding: 4px 8px 4px 10px; }
-    .topbar-title .year-picker svg { width: 14px; height: 14px; }
+    .topbar-title .brand, .topbar-grid > .year-picker { font-size: 14px; font-weight: 600; letter-spacing: 0; }
+    .topbar-grid > .year-picker { justify-self: start; margin-left: 6px; padding: 4px 8px 4px 10px; }
+    .topbar-grid > .year-picker svg { width: 14px; height: 14px; }
     .top-actions { margin-top: 0; gap: 0; }
     .top-actions .tab, .top-actions .icon-btn { min-height: 38px; }
     .top-actions .tab-admin, .top-actions .tab-bell { padding-left: 9px; padding-right: 9px; }
