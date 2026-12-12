@@ -571,8 +571,18 @@
         // „Nový rok…“ oddělit čarou od seznamu roků
         const i = entries.findIndex(e => e.value === "new-year");
         if (i > 0) entries.splice(i, 0, { sep: true });
+        // rozbalovací seznam přímo pod tlačítkem: zarovnaný k jeho bližšímu okraji obrazovky
+        // (na počítači je tlačítko vpravo → seznam končí s ním vpravo, na mobilu začíná s ním vlevo)
         const r = btn.getBoundingClientRect();
-        const choice = await popupMenu(entries, { x: r.left, y: r.bottom + 4, label: "Rok", returnFocus: btn, className: "year-menu" });
+        const right = r.left + r.width / 2 > document.documentElement.clientWidth / 2;
+        btn.classList.add("open");
+        btn.setAttribute("aria-expanded", "true");
+        const choice = await popupMenu(entries, {
+            x: right ? r.right : r.left, y: r.bottom + 4, alignRight: right, minWidth: r.width,
+            label: "Rok", returnFocus: btn, className: "year-menu dropdown"
+        });
+        btn.classList.remove("open");
+        btn.setAttribute("aria-expanded", "false");
         yearChoice(choice);
     }
 
@@ -2760,7 +2770,7 @@
     let closeMenu = null; // zavře právě otevřenou plovoucí nabídku
 
     /**
-     * Plovoucí nabídka u kurzoru (styl kontextových menu desktopových aplikací). opts: { x, y, alignRight,
+     * Plovoucí nabídka u kurzoru (styl kontextových menu desktopových aplikací). opts: { x, y, alignRight, minWidth,
      * label, returnFocus }. Vrací Promise s hodnotou vybrané položky, nebo null. Ovládá se i klávesnicí.
      */
     function popupMenu(entries, opts) {
@@ -2788,6 +2798,8 @@
             : en.actions && en.actions.length ? rowHtml(en)
             : itemHtml(en)).join("");
         document.body.appendChild(menu);
+        // rozbalovací seznam aspoň tak široký jako tlačítko, které ho otevřelo
+        if (opts.minWidth && menu.offsetWidth < opts.minWidth) menu.style.minWidth = Math.ceil(opts.minWidth) + "px";
 
         // umístění: u kurzoru, ale vždy celé na obrazovce (případně překlopit nahoru/doleva)
         const vw = document.documentElement.clientWidth, vh = window.innerHeight, m = 8;

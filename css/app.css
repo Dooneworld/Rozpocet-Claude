@@ -1342,3 +1342,13 @@ dialog { border-radius: 20px; }
     .topbar-grid > .tabs { margin-top: -6px; gap: 2px; }
     .topbar-grid .tab { padding-left: 12px; padding-right: 12px; }
 }
+
+/* ---------------------------------------------------------------- výběr roku jako rozbalovací seznam
+   Seznam roků se vysouvá přímo pod tlačítkem (zarovnaný s jeho okrajem), tlačítko zůstává zvýrazněné
+   a šipka se otočí nahoru, dokud je seznam otevřený. */
+.ctx-menu.dropdown { animation: drop-in .16s ease-out; }
+@keyframes drop-in { from { opacity: 0; transform: translateY(-6px) scaleY(.92); } to { opacity: 1; transform: none; } }
+.year-picker > svg:last-child { transition: transform .16s ease-out; }
+.year-picker.open > svg:last-child { transform: rotate(180deg); }
+.topbar-grid > .year-picker.open, :root.summary-docked .topbar-grid > .year-picker.open { background: var(--surface); box-shadow: 0 1px 0 rgba(255, 255, 255, .5) inset; }
+@media (prefers-reduced-motion: reduce) { .ctx-menu.dropdown { animation: none; } .year-picker > svg:last-child { transition: none; } }
