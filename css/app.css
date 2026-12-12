@@ -1285,6 +1285,9 @@ dialog { border-radius: 20px; }
     /* ztracení záložek u pravého okraje, když se nevejdou */
     -webkit-mask-image: linear-gradient(to left, transparent 0, #000 16px); mask-image: linear-gradient(to left, transparent 0, #000 16px);
 }
+/* Řádek záložek se posouvá do strany (overflow), a tím by ořízl stín vybrané záložky:
+   vnitřní okraj nahoře/dole a vlevo dává stínu místo, záporný vnější okraj ho vyrovná (výška se nemění). */
+.topbar-grid > .tabs { padding-top: 10px; padding-bottom: 12px; margin-bottom: -12px; padding-left: 6px; margin-left: -6px; }
 .top-actions { grid-area: actions; display: flex; align-items: center; gap: 4px; margin-top: 6px; }
 .bell-slot { display: contents; }
 .top-actions .tab-admin { margin-left: 0; }
@@ -1302,8 +1305,8 @@ dialog { border-radius: 20px; }
     .topbar-title .brand, .topbar-title .year-picker { color: color-mix(in srgb, var(--text) 72%, var(--muted)); }
     .topbar-title .year-picker { font-size: 15px; align-self: baseline; padding-top: 2px; padding-bottom: 2px; }
     .topbar-title .year-picker svg { width: 14px; height: 14px; align-self: center; }
-    .topbar-grid > .tabs, .top-actions { margin-top: 2px; }
-    .topbar-grid > .tabs { height: 38px; }
+    .top-actions { margin-top: 2px; }
+    .topbar-grid > .tabs { margin-top: -8px; height: 60px; }
     .top-actions .icon-btn, .top-actions .tab { min-height: 38px; height: 38px; }
 }
 @media (max-width: 640px) {
@@ -1318,6 +1321,6 @@ dialog { border-radius: 20px; }
     .top-actions { margin-top: 0; gap: 0; }
     .top-actions .tab, .top-actions .icon-btn { min-height: 38px; }
     .top-actions .tab-admin, .top-actions .tab-bell { padding-left: 9px; padding-right: 9px; }
-    .topbar-grid > .tabs { margin-top: 4px; gap: 2px; padding-bottom: 0; }
+    .topbar-grid > .tabs { margin-top: -6px; gap: 2px; }
     .topbar-grid .tab { padding-left: 12px; padding-right: 12px; }
 }
