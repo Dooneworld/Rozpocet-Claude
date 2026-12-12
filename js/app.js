@@ -1146,14 +1146,12 @@
         const body = ui.settingsTab === "display" ? display : ui.settingsTab === "notify" ? notify : account;
         $("settingsView").innerHTML = `
             <h2>Nastavení</h2>
-            <div class="settings-layout">
-                <nav class="settings-nav" role="tablist" aria-label="Části nastavení" aria-orientation="vertical">${tabs.map(t =>
-                    `<button type="button" role="tab" class="settings-tab${t.id === ui.settingsTab ? " active" : ""}" aria-selected="${t.id === ui.settingsTab}" data-action="settings-tab" data-id="${t.id}">${lineIcon(t.icon)}<span>${esc(t.label)}</span></button>`).join("")}</nav>
-                <div class="settings-panel" role="tabpanel">${body}</div>
-            </div>`;
+            <div class="admin-tabs settings-tabs" role="tablist" aria-label="Části nastavení">${tabs.map(t =>
+                `<button type="button" role="tab" class="admin-tab${t.id === ui.settingsTab ? " active" : ""}" aria-selected="${t.id === ui.settingsTab}" data-action="settings-tab" data-id="${t.id}">${lineIcon(t.icon)}<span>${esc(t.label)}</span></button>`).join("")}</div>
+            <div class="settings-panel" role="tabpanel">${body}</div>`;
     }
 
-    /** Části Nastavení v levém bočním panelu (Notifikace jen v databázovém režimu po migraci 037). */
+    /** Části Nastavení jako záložky nahoře, stejně jako v Administraci (Notifikace jen v databázovém režimu po migraci 037). */
     const SETTINGS_TABS = [
         { id: "account", label: "Účet", icon: "user" },
         { id: "display", label: "Zobrazení", icon: "eye" },

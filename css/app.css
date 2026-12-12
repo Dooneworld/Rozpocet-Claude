@@ -479,7 +479,7 @@ body.no-root-edit .kind-head .btn { display: none; }
 .settings code { background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
 
 .settings { max-width: 1100px; } /* stejná šířka jako Administrace (Role, Oprávnění) */
-.settings h2 { font-size: 18px; margin: 4px 0 12px; }
+.settings h2 { font-size: 18px; margin: 4px 0 4px; } /* jako Administrace, záložky mají vlastní odstup */
 .settings-card { padding: 8px 16px; }
 .settings-group { border: 0; margin: 0; padding: 8px 0; }
 .settings-group legend { font-weight: 650; padding: 0; margin-bottom: 8px; }
@@ -567,25 +567,8 @@ select.acc { min-height: 36px; font: inherit; font-size: 14px; padding: 4px 6px;
 select.acc-none { color: var(--muted); }
 .chip-admin { background: var(--primary); color: var(--primary-text); }
 
-/* nastavení: levý boční panel (Účet / Zobrazení / Notifikace), na mobilu záložky nahoře */
-.settings-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; align-items: start; }
-.settings-nav { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 12px; }
-.settings-tab {
-    display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; width: 100%; text-align: left;
-    background: none; border: 0; border-left: 3px solid transparent; border-radius: 0 8px 8px 0;
-    font: inherit; font-size: 15px; color: var(--muted); cursor: pointer;
-}
-.settings-tab .line-icon { width: 18px; height: 18px; flex: none; }
-.settings-tab:hover { color: var(--text); background: var(--surface-2); }
-.settings-tab.active { color: var(--accent); border-left-color: var(--accent); background: var(--surface-2); font-weight: 700; }
+/* nastavení: záložky nahoře (Účet / Zobrazení / Notifikace) – stejné třídy .admin-tabs/.admin-tab jako Administrace */
 .settings-panel { min-width: 0; }
-@media (max-width: 640px) {
-    .settings-layout { grid-template-columns: 1fr; gap: 0; }
-    .settings-nav { flex-direction: row; position: static; gap: 4px; margin: 0 0 12px; border-bottom: 1px solid var(--border); overflow-x: auto; }
-    .settings-tab { width: auto; flex: 1 0 auto; justify-content: center; border-left: 0; border-bottom: 3px solid transparent; border-radius: 0; margin-bottom: -1px; white-space: nowrap; padding: 6px 10px; }
-    .settings-tab:hover, .settings-tab.active { background: none; }
-    .settings-tab.active { border-bottom-color: var(--accent); }
-}
 
 /* administrace: záložky a správa uživatelů */
 .admin-tabs { display: flex; gap: 4px; margin: 8px 0 12px; border-bottom: 1px solid var(--border); overflow-x: auto; }
