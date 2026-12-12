@@ -132,7 +132,7 @@
 
     function applyDensity() {
         const root = document.documentElement;
-        if (prefs.density === "compact") root.setAttribute("data-density", "compact");
+        if (prefs.density === "compact" || prefs.density === "dense") root.setAttribute("data-density", prefs.density);
         else root.removeAttribute("data-density");
     }
 
@@ -1149,14 +1149,12 @@
         const body = ui.settingsTab === "display" ? display : ui.settingsTab === "notify" ? notify : account;
         $("settingsView").innerHTML = `
             <h2>Nastavení</h2>
-            <div class="settings-layout">
-                <nav class="settings-nav" role="tablist" aria-label="Části nastavení" aria-orientation="vertical">${tabs.map(t =>
-                    `<button type="button" role="tab" class="settings-tab${t.id === ui.settingsTab ? " active" : ""}" aria-selected="${t.id === ui.settingsTab}" data-action="settings-tab" data-id="${t.id}">${lineIcon(t.icon)}<span>${esc(t.label)}</span></button>`).join("")}</nav>
-                <div class="settings-panel" role="tabpanel">${body}</div>
-            </div>`;
+            <div class="admin-tabs settings-tabs" role="tablist" aria-label="Části nastavení">${tabs.map(t =>
+                `<button type="button" role="tab" class="admin-tab${t.id === ui.settingsTab ? " active" : ""}" aria-selected="${t.id === ui.settingsTab}" data-action="settings-tab" data-id="${t.id}">${lineIcon(t.icon)}<span>${esc(t.label)}</span></button>`).join("")}</div>
+            <div class="settings-panel" role="tabpanel">${body}</div>`;
     }
 
-    /** Části Nastavení v levém bočním panelu (Notifikace jen v databázovém režimu po migraci 037). */
+    /** Části Nastavení jako záložky nahoře, stejně jako v Administraci (Notifikace jen v databázovém režimu po migraci 037). */
     const SETTINGS_TABS = [
         { id: "account", label: "Účet", icon: "user" },
         { id: "display", label: "Zobrazení", icon: "eye" },
@@ -1562,8 +1560,9 @@
                 <fieldset class="settings-group">
                     <legend>Zobrazení položek</legend>
                     <div class="radio-row">
-                        ${radio("p_density", "normal", "Běžné")}
-                        ${radio("p_density", "compact", "Kompaktní")}
+                        ${radio("p_density", "normal", "Velké")}
+                        ${radio("p_density", "compact", "Normální")}
+                        ${radio("p_density", "dense", "Kompaktní")}
                     </div>
                 </fieldset>
             </div>
@@ -1586,7 +1585,7 @@
         } else if (name === "p_startYear") prefs.startYear = t.value === "current" ? "current" : Number(t.value);
         else if (name === "p_startBudget") prefs.startBudget = t.value || null;
         else if (name === "p_expand") { prefs.expand = t.value; prefs.collapsed = {}; sessionCollapsed = {}; }
-        else if (name === "p_density") { prefs.density = t.value === "compact" ? "compact" : "normal"; applyDensity(); }
+        else if (name === "p_density") { prefs.density = M.normalizePrefs({ density: t.value }).density; applyDensity(); }
         else if (name === "p_hiddenBudget") { prefsBudget = t.value; renderSettings(); return; }
         else if (name === "p_hidden") {
             const code = prefsBudget || ui.budget;

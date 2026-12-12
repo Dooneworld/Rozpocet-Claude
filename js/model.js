@@ -2135,6 +2135,9 @@
 
     // ------------------------------------------------------------ osobní nastavení uživatele (migrace 023)
 
+    // Hustota řádků: "normal" = Velké, "compact" = Normální, "dense" = Kompaktní (o třetinu nižší řádky).
+    // Uložené hodnoty se po přejmenování voleb (2026-12) nezměnily, aby uživatelům zůstal stejný vzhled.
+    const PREF_DENSITIES = ["normal", "compact", "dense"];
     const PREF_HIDDEN_KEYS = ["allocated", "spent", "remaining", "note"]; // + "col:<název sloupce>"
     const PREFS_DEFAULTS = Object.freeze({
         start: "last", startYear: null, startBudget: null, lastYear: null, lastBudget: null,
@@ -2174,7 +2177,7 @@
             lastYear: year(r.lastYear) === "current" ? null : year(r.lastYear),
             lastBudget: code(r.lastBudget),
             expand: r.expand === "main" || r.expand === "all" ? r.expand : d.expand,
-            density: r.density === "compact" ? "compact" : d.density,
+            density: PREF_DENSITIES.indexOf(r.density) >= 0 ? r.density : d.density,
             collapsed, hidden, historyFilters
         };
     }
