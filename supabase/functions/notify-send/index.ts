@@ -88,8 +88,11 @@ function changeText(e: Entry): string {
         const to = e.new && e.new.name ? quote(e.new.name) : "jiné kapitoly";
         return `${fem ? "Přesunuta" : "Přesunut"} ${what} ${subject} do ${to}`;
     }
+    if (f === "final") {
+        const m = (e.new === true ? "Zamčen" : "Odemčen") + (fem ? "a" : "");
+        return `${m} ${what} ${subject}`;
+    }
     if (!item) return `Přejmenována kapitola ${subject}: ${quote(e.old)} → ${quote(e.new)}`;
-    if (f === "final") return (e.new === true ? "Uzamčena" : "Odemčena") + ` položka ${subject}`;
     const amount = f === "allocated" || f === "spent" || f.startsWith("source:");
     const field = f === "name" ? "Název" : f === "allocated" ? "Alokováno" : f === "spent" ? "Vyčerpáno"
         : f === "note" ? "Poznámka" : f.startsWith("extra:") ? "Sloupec " + quote(e.detail || "sloupec")

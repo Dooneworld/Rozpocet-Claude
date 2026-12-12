@@ -379,9 +379,9 @@ body.read-only .edit-only { display: none; }
 .item-row.is-final:not(.is-over) { background: var(--surface-2); }
 .item-row.is-final .name { color: var(--muted); }
 .c-act { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
-.final-check { display: inline-flex; align-items: center; justify-content: center; width: 32px; min-height: var(--tap); cursor: pointer; }
-.final-check input { width: 18px; height: 18px; margin: 0; cursor: pointer; accent-color: var(--accent); }
+/* zamčená položka / kapitola: obrysový zámek před ⋯ (zamyká se z nabídky ⋯, odemčená nemá nic) */
 .final-lock { display: inline-flex; align-items: center; justify-content: center; width: 32px; color: var(--muted); }
+.chapter-row .final-lock { color: inherit; }
 .final-lock .line-icon { width: 18px; height: 18px; }
 /* alokace k vyrovnání s vyčerpáním: částka jako tlačítko */
 .settle-btn {
@@ -738,6 +738,7 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     #main.has-final .item-row > .c-name { grid-column: 2 / span 3; }
     .row > .c-amt .settle-btn { margin: 0; white-space: normal; }
     .chapter-row > .c-name { grid-column: 2 / span 4; }
+    #main.has-final .chapter-row.is-locked > .c-name { grid-column: 2 / span 3; }
     .row > .c-amt { grid-row: 3; grid-column: span 2; text-align: left; font-size: 14px; }
     .row > .c-amt::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .3px; }
     /* tři částky v lehce podbarveném pouzdru */
@@ -884,7 +885,6 @@ dialog { max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-are
 
 @media print {
     .topbar, .toolbar, .more, .toggle, .add-row, .grip, .foot, .kind-head .btn, .toast, .banner { display: none !important; }
-    .final-check { display: none !important; }
     .settle-btn { border: 0; padding: 0; margin: 0; }
     body { background: #fff; color: #000; font-size: 11px; }
     main { max-width: none; padding: 0; }
@@ -1176,8 +1176,6 @@ dialog { border-radius: 20px; }
 [data-density="dense"] .chapter > .col-head { padding-top: 4px; padding-bottom: 2px; }
 [data-density="dense"] .chapter + .chapter > .col-head { padding-top: 8px; }
 [data-density="dense"] .icon-btn.more { min-height: 22px; }
-[data-density="dense"] .final-check { min-height: 22px; }
-[data-density="dense"] .final-check input { width: 16px; height: 16px; }
 [data-density="dense"] .settle-btn { padding: 0 5px; margin: -1px -6px; }
 @media (max-width: 640px) {
     /* telefon: karty položek – menší mezery, popisky a písmo částek (velká částka se smí zalomit jako dřív) */
