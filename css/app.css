@@ -1259,16 +1259,28 @@ dialog { border-radius: 20px; }
     .summary .m-hide { display: none; }
 }
 
-/* ================================================================ záhlaví v jednom řádku
-   Bez nadpisu (zůstává jen pro čtečky, .sr-only): vlevo ikona Přehledu roku a záložky rozpočtů
-   (posouvají se do strany), vpravo historie a nabídka ☰ s číslem vybraného roku. Výběr a správa
-   roku jsou v nabídce ☰ (část „Rok“). */
-.topbar-row { gap: 6px; padding-top: 8px; padding-bottom: 8px; padding-left: max(var(--pad-x, 16px), env(safe-area-inset-left)); }
+/* ================================================================ záhlaví: nadpis s rokem + jeden řádek záložek
+   Nahoře uprostřed „Rozpočet“ a hned vedle výběr roku ve stejné velikosti písma. Pod tím jeden řádek:
+   vlevo ikona Přehledu roku a záložky rozpočtů (posouvají se do strany), vpravo historie a nabídka ☰. */
+.topbar-title {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 10px 16px 0;
+    padding-top: max(10px, env(safe-area-inset-top));
+}
+.topbar-title .brand { flex: none; font-size: 22px; font-weight: 650; line-height: 1.2; letter-spacing: 0; }
+.topbar-title .year-picker {
+    font-size: 22px; font-weight: 650; line-height: 1.2; min-height: 0; gap: 4px;
+    padding: 2px 8px 2px 12px; color: var(--text);
+}
+.topbar-title .year-picker svg { width: 18px; height: 18px; }
+.topbar-title .year-picker .year-lock { width: 16px; height: 16px; }
+:root.summary-docked .topbar-title .year-picker { background: transparent; box-shadow: none; }
+.topbar { padding-top: 0; }
+.topbar-row { gap: 6px; padding-top: 6px; padding-bottom: 8px; }
 .topbar-row > .tabs {
-    flex: 1 1 auto; min-width: 0; max-width: none; margin: 0; padding: 0; align-items: center;
+    flex: 1 1 auto; min-width: 0; max-width: none; margin: 0; padding: 0 16px 0 0; align-items: center;
     /* ztracení záložek u pravého okraje, když se nevejdou */
     -webkit-mask-image: linear-gradient(to left, transparent 0, #000 16px); mask-image: linear-gradient(to left, transparent 0, #000 16px);
-    padding-right: 16px;
 }
 .top-actions { flex: none; display: flex; align-items: center; gap: 4px; }
 .bell-slot { display: contents; }
@@ -1278,24 +1290,11 @@ dialog { border-radius: 20px; }
 .tab-overview .line-icon { display: block; }
 /* Administrace jen jedním řádkem (bez podtitulku „Role a práva“) */
 .topbar .tab-admin .tab-name { display: none; }
-.menu-btn {
-    display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 4px 12px 4px 14px;
-    border: 1px solid var(--pane-edge); border-radius: 999px; background: var(--pane); color: var(--text);
-    font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 1px 0 rgba(255, 255, 255, .5) inset;
-}
-.menu-btn:hover { background: var(--surface); }
-.menu-btn .menu-year:empty { display: none; }
-.menu-btn .menu-bars { font-size: 18px; line-height: 1; color: var(--muted); font-weight: 400; }
-.menu-btn .year-lock { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; opacity: .6; }
-.menu-btn .year-lock[hidden] { display: none; }
-:root.summary-docked .menu-btn { background: transparent; box-shadow: none; }
-/* nadpis části nabídky (např. „Rok“) */
-.ctx-head { padding: 6px 12px 2px; font-size: 12px; color: var(--muted); font-weight: 600; }
-.ctx-menu.main-menu { min-width: 240px; }
 @media (max-width: 640px) {
-    .topbar-row { gap: 2px; padding-top: 6px; padding-bottom: 6px; padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
+    .topbar-title { padding-top: max(8px, env(safe-area-inset-top)); gap: 8px; }
+    .topbar-title .brand, .topbar-title .year-picker { font-size: 19px; }
+    .topbar-row { gap: 2px; padding-top: 4px; padding-bottom: 6px; padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
     .topbar-row > .tabs { gap: 2px; padding-bottom: 0; }
     .topbar-row .tab { padding-left: 12px; padding-right: 12px; }
-    .menu-btn { padding: 4px 10px 4px 12px; gap: 4px; }
     .top-actions .tab-bell { padding-left: 8px; padding-right: 8px; }
 }
