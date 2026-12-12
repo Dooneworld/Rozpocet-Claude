@@ -200,6 +200,9 @@
         async setItemFinal(b, id, final) {
             this._mutate(final ? "Položka uzamčena" : "Položka odemčena", () => M.setItemFinal(b, id, final));
         },
+        async setChapterFinal(b, id, final) {
+            this._mutate(final ? "Kapitola uzamčena" : "Kapitola odemčena", () => M.setChapterFinal(b, id, final));
+        },
         async settleItem(b, id, otherId) {
             this._mutate("Alokace vyrovnána", () => M.settleItem(b, id, otherId));
         },

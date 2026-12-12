@@ -13,6 +13,9 @@ test("texty změn a událostí", () => {
     assert.equal(entryText(ch({ action: "update", field: "note", old: "", new: "hotovo" })), "Upravena položka „1.2 Cestovné“ · Poznámka: (prázdné) → „hotovo“");
     assert.equal(entryText(ch({ action: "insert", kind: "income", name: "Dotace", number: "1.1" })), "Přidán zdroj „1.1 Dotace“");
     assert.equal(entryText(ch({ action: "move", field: "chapter", new: { id: "x", name: "Závody" } })), "Přesunuta položka „1.2 Cestovné“ do „Závody“");
+    assert.equal(entryText(ch({ action: "update", field: "final", old: false, new: true })), "Zamčena položka „1.2 Cestovné“");
+    assert.equal(entryText(ch({ entity: "chapter", number: "3.1", name: "Kancelář", action: "update", field: "final", old: true, new: false })), "Odemčena kapitola „3.1 Kancelář“");
+    assert.equal(entryText(ch({ kind: "income", action: "update", field: "final", old: false, new: true })), "Zamčen zdroj „1.2 Cestovné“");
     assert.equal(entryText({ t: "spending", kind: "expense", name: "Cestovné", threshold: 80, spent: 850, allocated: 1000, new_pct: 85 }),
         "Čerpání položky „Cestovné“ překročilo 80 %: 850,00 Kč z 1 000,00 Kč (85 %)");
     assert.equal(entryText({ t: "rights", what: "access", role: "Trenér", budget: "Mládež", old: "read", new: "edit" }),
