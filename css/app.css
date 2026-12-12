@@ -487,7 +487,7 @@ body.no-root-edit .kind-head .btn { display: none; }
 .radio:first-of-type { border-top: 0; }
 .radio input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--primary); flex: none; }
 .radio small { display: block; color: var(--muted); font-size: 13px; }
-/* volby vedle sebe (Světlý | Tmavý, Běžné | Kompaktní) se zřetelnou mezerou */
+/* volby vedle sebe (Světlý | Tmavý, Velké | Normální | Kompaktní) se zřetelnou mezerou */
 .radio-row { display: flex; flex-wrap: wrap; column-gap: 48px; border-top: 1px solid var(--border); }
 .radio-row:first-of-type { border-top: 0; }
 .radio-row .radio { border-top: 0; }
@@ -519,7 +519,7 @@ body.no-root-edit .kind-head .btn { display: none; }
 .notify-table thead th { white-space: nowrap; }
 .notify-settings small.muted { flex-basis: 100%; }
 
-/* Osobní nastavení → Zobrazení položek: kompaktní */
+/* Osobní nastavení → Zobrazení položek: normální (dříve „kompaktní“, uloženo "compact") */
 [data-density="compact"] .row { padding-top: 2px; padding-bottom: 2px; min-height: 34px; }
 [data-density="compact"] .add-row { min-height: 40px; }
 [data-density="compact"] .toggle { height: 28px; }
@@ -1176,3 +1176,31 @@ dialog { border-radius: 20px; }
     border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); }
 @media (prefers-reduced-motion: reduce) { .row.link-flash { animation: none; } }
 @media print { .row.is-linked { outline: none; background: none; } }
+
+/* ------------------------------------------------------------ Osobní nastavení → Zobrazení položek: kompaktní
+   Tři hustoty: Velké (bez atributu, uloženo "normal"), Normální (data-density="compact", uloženo "compact")
+   a Kompaktní (data-density="dense", uloženo "dense") – řádky zhruba o třetinu nižší než Normální.
+   Uložené hodnoty zůstaly kvůli dřívějším nastavením uživatelů (viz normalizePrefs v js/model.js). */
+[data-density="dense"] .row { padding-top: 0; padding-bottom: 0; min-height: 24px; font-size: 14px; line-height: 1.25; }
+[data-density="dense"] .row .note { font-size: 12px; }
+[data-density="dense"] .c-x { font-size: 13px; }
+[data-density="dense"] .c-amt .bar { height: 3px; margin-top: 1px; }
+[data-density="dense"] .add-row { min-height: 28px; }
+[data-density="dense"] .add-row .btn { min-height: 24px; padding: 1px 12px; font-size: 13px; }
+[data-density="dense"] .toggle { height: 22px; }
+[data-density="dense"] .tree { gap: 10px; }
+[data-density="dense"] .chapter > .col-head { padding-top: 4px; padding-bottom: 2px; }
+[data-density="dense"] .chapter + .chapter > .col-head { padding-top: 8px; }
+[data-density="dense"] .icon-btn.more { min-height: 22px; }
+[data-density="dense"] .final-check { min-height: 22px; }
+[data-density="dense"] .final-check input { width: 16px; height: 16px; }
+[data-density="dense"] .settle-btn { padding: 0 5px; margin: -1px -6px; }
+@media (max-width: 640px) {
+    /* telefon: karty položek – menší mezery, popisky a písmo částek (velká částka se smí zalomit jako dřív) */
+    [data-density="dense"] .row { padding-top: 4px; padding-bottom: 4px; }
+    [data-density="dense"] .row, [data-density="dense"] .chapter-row { row-gap: 2px; }
+    [data-density="dense"] .row > .c-amt { padding: 2px 6px; font-size: 12.5px; line-height: 1.25; }
+    [data-density="dense"] .row > .c-amt::before, [data-density="dense"] .row > .c-x::before { font-size: 10.5px; line-height: 1.25; }
+    [data-density="dense"] .row > .c-x { font-size: 12.5px; line-height: 1.25; }
+    [data-density="dense"] .chapter-row > .toggle, [data-density="dense"] .chapter-row > .grip { top: 4px; height: 24px; }
+}

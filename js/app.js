@@ -129,7 +129,7 @@
 
     function applyDensity() {
         const root = document.documentElement;
-        if (prefs.density === "compact") root.setAttribute("data-density", "compact");
+        if (prefs.density === "compact" || prefs.density === "dense") root.setAttribute("data-density", prefs.density);
         else root.removeAttribute("data-density");
     }
 
@@ -1559,8 +1559,9 @@
                 <fieldset class="settings-group">
                     <legend>Zobrazení položek</legend>
                     <div class="radio-row">
-                        ${radio("p_density", "normal", "Běžné")}
-                        ${radio("p_density", "compact", "Kompaktní")}
+                        ${radio("p_density", "normal", "Velké")}
+                        ${radio("p_density", "compact", "Normální")}
+                        ${radio("p_density", "dense", "Kompaktní")}
                     </div>
                 </fieldset>
             </div>
@@ -1583,7 +1584,7 @@
         } else if (name === "p_startYear") prefs.startYear = t.value === "current" ? "current" : Number(t.value);
         else if (name === "p_startBudget") prefs.startBudget = t.value || null;
         else if (name === "p_expand") { prefs.expand = t.value; prefs.collapsed = {}; sessionCollapsed = {}; }
-        else if (name === "p_density") { prefs.density = t.value === "compact" ? "compact" : "normal"; applyDensity(); }
+        else if (name === "p_density") { prefs.density = M.normalizePrefs({ density: t.value }).density; applyDensity(); }
         else if (name === "p_hiddenBudget") { prefsBudget = t.value; renderSettings(); return; }
         else if (name === "p_hidden") {
             const code = prefsBudget || ui.budget;
