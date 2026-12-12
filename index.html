@@ -30,13 +30,14 @@
 <div id="app">
 <div class="busy-bar" aria-hidden="true"></div>
 <header class="topbar">
-    <div class="topbar-title">
-        <h1 class="brand" id="brandTitle">Rozpočet</h1>
-        <button class="year-picker" id="yearBtn" type="button" aria-haspopup="menu" aria-label="Rok"><span id="yearLabel"></span><svg class="year-lock" id="yearLock" viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-    </div>
-    <div class="topbar-row">
+    <div class="topbar-grid">
+        <div class="topbar-title">
+            <h1 class="brand" id="brandTitle">Rozpočet</h1>
+            <button class="year-picker" id="yearBtn" type="button" aria-haspopup="menu" aria-label="Rok"><span id="yearLabel"></span><svg class="year-lock" id="yearLock" viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        </div>
         <nav class="tabs" id="budgetTabs" aria-label="Rozpočty"></nav>
         <div class="top-actions">
+            <span id="adminSlot" class="bell-slot"></span>
             <span id="bellSlot" class="bell-slot"></span>
             <button class="icon-btn" id="undoBtn" type="button" title="Zpět (vrátit poslední změnu)" aria-label="Zpět" disabled>↶</button>
             <button class="icon-btn" id="menuBtn" type="button" title="Nabídka" aria-label="Nabídka" aria-haspopup="menu">☰</button>

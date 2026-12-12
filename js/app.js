@@ -606,9 +606,9 @@
                 <span class="tab-code">${lineIcon("chart")}</span></button>` : "";
         $("budgetTabs").innerHTML = overviewTab + tabs
             + (y && canCreate() && !yearLocked() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
-            + (showAdmin ? `<button type="button" role="tab" class="tab tab-admin${inAdmin ? " active" : ""}" aria-selected="${inAdmin}" data-action="open-admin" aria-label="Administrace" title="Administrace">
-                ${lineIcon("shield")}<span class="tab-text"><span class="tab-code">Administrace</span><span class="tab-name">Role a práva</span></span></button>` : "")
             ;
+        $("adminSlot").innerHTML = (showAdmin ? `<button type="button" role="tab" class="tab tab-admin${inAdmin ? " active" : ""}" aria-selected="${inAdmin}" data-action="open-admin" aria-label="Administrace" title="Administrace">
+                ${lineIcon("shield")}<span class="tab-text"><span class="tab-code">Administrace</span><span class="tab-name">Role a práva</span></span></button>` : "");
         $("bellSlot").innerHTML = bellButton();
     }
 
