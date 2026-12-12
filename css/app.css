@@ -1234,3 +1234,27 @@ dialog { border-radius: 20px; }
     .summary.compact .l-more { display: none; }
     .summary.compact .stat-value { font-size: 13.5px; }
 }
+
+/* Zasunutý přehled a horní lišta jsou jedna skleněná plocha: lišta ztratí vlastní podklad, hranu
+   a stín a sklo pod kartami (.summary::before) sahá až k hornímu okraji okna, za lištu. */
+.topbar { transition: background-color .2s ease, border-color .2s ease, box-shadow .2s ease; }
+:root.summary-docked .topbar {
+    background: transparent; border-bottom-color: transparent; box-shadow: none;
+    -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.summary::before {
+    top: calc(-8px - var(--topbar-h, 0px)); height: calc(var(--topbar-h, 0px) + var(--cmp-h) + 16px);
+    background: var(--pane);
+    -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+}
+@media (prefers-reduced-transparency: reduce) {
+    .summary::before { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Měna je vždy na stejném řádku jako částka (nezalomitelná mezera); hlavní částka karty se nezalamuje. */
+.summary .stat-value { overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Telefon: pod částkou Zdrojů jen „Naplánováno“ a pruh, u K rozdělení jen pruh. */
+@media (max-width: 640px) {
+    .summary .m-hide { display: none; }
+}
