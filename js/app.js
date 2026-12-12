@@ -2768,6 +2768,13 @@
         unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/>'
     };
     let closeMenu = null; // zavře právě otevřenou plovoucí nabídku
+    // tlačítko, jehož stisknutí právě zavřelo jeho nabídku – následné kliknutí ji pak znovu neotevře (přepínač)
+    let menuClosedBy = null;
+    function menuToggleClosed(btn) {
+        const hit = menuClosedBy === btn;
+        menuClosedBy = null;
+        return hit;
+    }
 
     /**
      * Plovoucí nabídka u kurzoru (styl kontextových menu desktopových aplikací). opts: { x, y, alignRight, minWidth,
@@ -2843,7 +2850,12 @@
         menu.addEventListener("pointerleave", () => activate(null));
         menu.addEventListener("focusin", e => { if (e.target.classList.contains("ctx-item")) activate(e.target); });
         return new Promise(resolve => {
-            const onDown = e => { if (!menu.contains(e.target)) done(null); };
+            const onDown = e => {
+                if (menu.contains(e.target)) return;
+                menuClosedBy = opts.returnFocus && opts.returnFocus.contains(e.target) ? opts.returnFocus : null;
+                if (menuClosedBy) { const by = menuClosedBy; setTimeout(() => { if (menuClosedBy === by) menuClosedBy = null; }, 1000); }
+                done(null);
+            };
             const onKey = e => {
                 const list = items(), i = list.indexOf(document.activeElement);
                 const row = document.activeElement && document.activeElement.closest(".ctx-slide");
@@ -5235,8 +5247,9 @@
         $("authHelp").addEventListener("click", e => {
             if (e.target.closest && e.target.closest("[data-action=\"forgot-password\"]")) forgotPassword();
         });
-        $("yearBtn").addEventListener("click", () => { if (!closeMenu) yearMenu(); });
-        $("menuBtn").addEventListener("click", () => { if (!closeMenu) manageDialog(); });
+        // druhé stisknutí tlačítka otevřenou nabídku zavře (a znovu ji neotevře)
+        $("yearBtn").addEventListener("click", e => { if (!menuToggleClosed(e.currentTarget) && !closeMenu) yearMenu(); });
+        $("menuBtn").addEventListener("click", e => { if (!menuToggleClosed(e.currentTarget) && !closeMenu) manageDialog(); });
         $("undoBtn").addEventListener("click", undo);
         $("expandAllBtn").addEventListener("click", () => setAllCollapsed(false));
         $("collapseAllBtn").addEventListener("click", () => setAllCollapsed(true));
