@@ -123,6 +123,49 @@ export function dedupe(entries: Entry[]): Entry[] {
     return entries.filter(e => !(e.t === "change" && e.field === "spent" && bySource.has(e.entity + "|" + e.name + "|" + e.at)));
 }
 
+// ------------------------------------------------------------------------------------------- odkazy do aplikace
+// Stejný tvar jako v aplikaci (js/model.js, linkHash): #/<rok>/<id rozpočtu>[/polozka|kapitola/<id>].
+// Nese stálá id (migrace 045), takže odkaz funguje i po přejmenování nebo přečíslování.
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function appBase(appUrl: string): string {
+    return appUrl.replace(/#.*$/, "").replace(/\/?$/, "/");
+}
+
+/** Odkaz na místo v aplikaci, kam se změna vztahuje (položka, kapitola, rozpočet, rok); "" = bez odkazu. */
+export function entryLink(e: Entry, appUrl: string): string {
+    const year = Number(e.year);
+    if (!Number.isInteger(year) || year < 1900 || year > 9999) return "";
+    const base = appBase(appUrl) + "#/" + year;
+    if (e.t === "new_year") return base;
+    const budget = String(e.budget_id ?? "");
+    if (!UUID.test(budget)) return "";
+    const at = base + "/" + budget;
+    const id = (v: unknown) => UUID.test(String(v ?? "")) ? String(v) : "";
+    if (e.t === "spending") return id(e.item_id) ? at + "/polozka/" + id(e.item_id) : at;
+    if (e.t === "new_budget") return at;
+    if (e.t !== "change") return "";
+    if (e.entity === "item") {
+        if (e.action !== "delete" && id(e.entity_id)) return at + "/polozka/" + id(e.entity_id);
+        return id(e.chapter_id) ? at + "/kapitola/" + id(e.chapter_id) : at; // smazaná položka: její kapitola
+    }
+    if (e.entity === "chapter") return e.action !== "delete" && id(e.entity_id) ? at + "/kapitola/" + id(e.entity_id) : at;
+    if (e.entity === "column") return id(e.chapter_id) ? at + "/kapitola/" + id(e.chapter_id) : at;
+    return at;
+}
+
+/** Odkaz na rozpočet, když se všechny položky zprávy týkají jednoho rozpočtu; jinak "". */
+export function commonBudgetLink(entries: Entry[], appUrl: string): string {
+    const ids = new Set(entries.map(e => String(e.budget_id ?? "")));
+    if (ids.size !== 1) return "";
+    const e = entries[0];
+    const year = Number(e.year);
+    const budget = String(e.budget_id ?? "");
+    if (!UUID.test(budget) || !Number.isInteger(year)) return "";
+    return appBase(appUrl) + "#/" + year + "/" + budget;
+}
+
 const TZ = "Europe/Prague";
 
 export function fmtTime(at: string, withDate = true): string {
@@ -168,19 +211,28 @@ export function buildEmail(msg: { digest: boolean; payload: any; org_name?: stri
     if (subject.length > 150) subject = subject.slice(0, 149) + "…";
 
     const multiDay = entries.length > 0 && new Set(entries.map(e => fmtTime(e.at).split(" ").slice(0, 2).join(" "))).size > 1;
-    const line = (e: Entry) => ({ when: fmtTime(e.at, msg.digest || multiDay), who: e.actor || "", what: entryText(e) });
+    const line = (e: Entry) => ({ when: fmtTime(e.at, msg.digest || multiDay), who: e.actor || "", what: entryText(e), link: entryLink(e, appUrl) });
+    // jediná změna → tlačítko vede rovnou na ni; jinak na rozpočet (jsou-li všechny z jednoho), jinak do aplikace
+    const mainLink = (entries.length === 1 && !more ? entryLink(entries[0], appUrl) : "")
+        || (entries.length > 1 ? commonBudgetLink(entries, appUrl) : "") || appUrl;
+    const mainLabel = mainLink === appUrl ? "Otevřít aplikaci" : entries.length === 1 && !more ? "Zobrazit v aplikaci" : "Otevřít rozpočet";
+    const linkStyle = "color:#111827;text-decoration:underline;text-decoration-color:#9ca3af";
     const settingsHint = "Co a jak často dostáváte, nastavíte v aplikaci: ☰ → Nastavení → Upozornění.";
 
     let text = `${msg.digest ? "Souhrn změn" : "Upozornění"} – ${app}\n\n`;
     let rows = "";
     for (const [title, list] of groups) {
-        text += title + "\n";
-        rows += `<tr><td colspan="2" style="padding:16px 0 6px;font-weight:600;font-size:15px;color:#1f3a5f;border-bottom:1px solid #d8dee8">${esc(title)}</td></tr>`;
+        const gLink = commonBudgetLink(list, appUrl);
+        text += title + (gLink ? " – " + gLink : "") + "\n";
+        rows += `<tr><td colspan="2" style="padding:16px 0 6px;font-weight:600;font-size:15px;color:#1f3a5f;border-bottom:1px solid #d8dee8">${gLink
+            ? `<a href="${esc(gLink)}" style="color:#1f3a5f;text-decoration:none">${esc(title)}</a>` : esc(title)}</td></tr>`;
         for (const e of list) {
             const l = line(e);
             text += `  ${l.when}${l.who ? " · " + l.who : ""}: ${l.what}\n`;
+            if (l.link && l.link !== gLink) text += `    ${l.link}\n`;
             rows += `<tr><td style="padding:6px 12px 6px 0;color:#6b7280;font-size:13px;white-space:nowrap;vertical-align:top">${esc(l.when)}${l.who ? "<br>" + esc(l.who) : ""}</td>`
-                + `<td style="padding:6px 0;font-size:14px;color:#111827;vertical-align:top">${esc(l.what)}</td></tr>`;
+                + `<td style="padding:6px 0;font-size:14px;color:#111827;vertical-align:top">${l.link
+                    ? `<a href="${esc(l.link)}" style="${linkStyle}">${esc(l.what)}</a>` : esc(l.what)}</td></tr>`;
         }
         text += "\n";
     }
@@ -188,7 +240,7 @@ export function buildEmail(msg: { digest: boolean; payload: any; org_name?: stri
         text += `… a dalších ${more} změn – podívejte se do historie v aplikaci.\n\n`;
         rows += `<tr><td colspan="2" style="padding:12px 0;color:#6b7280;font-size:14px">… a dalších ${more} změn – podívejte se do historie v aplikaci.</td></tr>`;
     }
-    text += `Otevřít aplikaci: ${appUrl}\n\n${settingsHint}\n`;
+    text += `${mainLabel}: ${mainLink}\n\n${settingsHint}\n`;
     const html = `<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(subject)}</title></head>
 <body style="margin:0;padding:0;background:#f3f5f9;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f5f9;padding:16px 8px"><tr><td align="center">
@@ -196,7 +248,7 @@ export function buildEmail(msg: { digest: boolean; payload: any; org_name?: stri
 <tr><td colspan="2" style="font-size:18px;font-weight:650;color:#111827;padding-bottom:4px">${esc(msg.digest ? "Souhrn změn" : "Upozornění")}</td></tr>
 <tr><td colspan="2" style="font-size:13px;color:#6b7280">${esc(app)}${msg.display_name ? " · pro " + esc(msg.display_name) : ""}</td></tr>
 ${rows}
-<tr><td colspan="2" style="padding:20px 0 4px"><a href="${esc(appUrl)}" style="display:inline-block;background:#1f5fae;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px">Otevřít aplikaci</a></td></tr>
+<tr><td colspan="2" style="padding:20px 0 4px"><a href="${esc(mainLink)}" style="display:inline-block;background:#1f5fae;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px">${esc(mainLabel)}</a></td></tr>
 <tr><td colspan="2" style="padding-top:12px;font-size:12px;color:#6b7280">${esc(settingsHint)}</td></tr>
 </table></td></tr></table></body></html>`;
     return { subject, html, text };
@@ -259,7 +311,9 @@ export function buildPush(msg: { id?: number; payload: any; org_name?: string },
         body = texts.slice(0, 3).join("\n") + (count > 3 ? "\n…" : "");
     }
     if (body.length > 300) body = body.slice(0, 299) + "…";
-    return { title, body, url: appUrl, tag: "rozpocet-" + (msg.id ?? Date.now()) };
+    // klepnutí: jediná změna → rovnou na ni, změny jednoho rozpočtu → rozpočet, jinak aplikace
+    const url = (count === 1 && entries.length === 1 ? entryLink(entries[0], appUrl) : "") || commonBudgetLink(entries, appUrl) || appUrl;
+    return { title, body, url, tag: "rozpocet-" + (msg.id ?? Date.now()) };
 }
 
 const te = new TextEncoder();

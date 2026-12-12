@@ -1,7 +1,7 @@
 // Service worker: aplikace funguje i bez připojení. Strategie „nejdřív síť, při výpadku cache“,
 // takže nová verze se projeví hned po načtení a stará zůstane jako záloha offline. Požadavek obchází
 // mezipaměť prohlížeče (cache: "no-cache" = vždy ověřit u serveru), aby se nepoužil starý CSS/JS.
-const CACHE = "rozpocet-csmp-v54";
+const CACHE = "rozpocet-csmp-v55";
 const FILES = ["./", "index.html", "css/app.css", "js/config.js", "js/theme-init.js", "js/vendor/supabase-2.119.0.js", "js/model.js", "js/xlsx.js", "js/drafts.js", "js/version.js", "js/store-local.js", "js/store-supabase.js", "js/app.js", "manifest.webmanifest", "icon.svg", "icon-192.png"];
 
 self.addEventListener("install", e => {
@@ -42,13 +42,17 @@ self.addEventListener("push", e => {
     }));
 });
 
-// Klepnutí na oznámení: přepne na otevřenou aplikaci, jinak ji otevře.
+// Klepnutí na oznámení: přepne na otevřenou aplikaci a předá jí odkaz (#/rok/rozpočet/polozka/…),
+// aplikace pak otevře změněnou položku; když aplikace otevřená není, otevře ji rovnou na odkazu.
 self.addEventListener("notificationclick", e => {
     e.notification.close();
     const url = (e.notification.data && e.notification.data.url) || self.registration.scope;
     e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
         const own = list.find(c => c.url.indexOf(self.registration.scope) === 0);
-        if (own) return own.focus();
+        if (own) {
+            own.postMessage({ type: "open-url", url });
+            return own.focus();
+        }
         return self.clients.openWindow(url);
     }));
 });

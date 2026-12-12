@@ -358,6 +358,18 @@
             });
         },
 
+        /**
+         * Cíl odkazu podle id rozpočtu (migrace 045): { status: "ok", year, code } | { status: "denied" } | { status: "missing" }.
+         * Bez migrace 045 (funkce chybí) jen podle toho, co databáze uživateli vydá: nenalezený = „missing“.
+         */
+        async linkTarget(budgetId) {
+            if (!/^[0-9a-f-]{36}$/i.test(String(budgetId))) return { status: "missing" };
+            const r = await this.client.rpc("link_target", { p_budget: budgetId });
+            if (!r.error && r.data && r.data.status) return r.data;
+            const rows = await this._q(this.client.from("budgets").select("year, code").eq("id", budgetId));
+            return rows.length ? { status: "ok", year: rows[0].year, code: rows[0].code } : { status: "missing" };
+        },
+
         /** Načte rozpočty, kapitoly a položky jednoho roku (jen ty, ke kterým má uživatel přístup). */
         async loadYear(year) {
             if (year === null || year === undefined) return;

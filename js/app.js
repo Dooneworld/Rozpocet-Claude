@@ -284,9 +284,194 @@
         render();
     }
 
+    // ------------------------------------------------------------ odkazy: adresa stránky nese, co je otevřené
+    // #/2026/<id rozpočtu>[/polozka/<id>|/kapitola/<id>], #/2026/prehled, #/nastaveni (M.linkHash).
+    // Rozpočet, kapitola a položka mají v odkazu stálé id: odkaz přežije přejmenování i přečíslování.
+    // Odkazy vedou sem z e-mailů a push upozornění (notify-send) a z „Kopírovat odkaz“; Zpět v prohlížeči
+    // se vrací mezi rozpočty a pohledy.
+
+    let urlReady = false; // adresa se přepisuje až po přihlášení a otevření odkazu, s nímž byla stránka načtena
+    let urlReplace = false; // příští zápis adresy nahradí současnou položku historie (otevření odkazu, oprava)
+    let linkFocus = null; // { budget, item, chapter } – zvýrazněné místo z odkazu (dokud uživatel neodejde jinam)
+
+    /** Stálé označení rozpočtu v odkazu: id v databázi, lokálně kód. */
+    function budgetRef(b) { return b ? String(b.id || b.code) : null; }
+
+    function budgetFromRef(year, ref) {
+        const y = M.getYear(state(), year);
+        return y ? y.budgets.find(b => budgetRef(b) === ref) || null : null;
+    }
+
+    function currentTarget() {
+        if (ui.view === "settings" || ui.view === "admin") return { view: ui.view };
+        if (ui.view === "overview") return { view: "overview", year: ui.year };
+        const ref = budgetRef(currentBudget());
+        if (linkFocus && linkFocus.budget !== ref) linkFocus = null;
+        return { view: "budget", year: ui.year, budget: ref, item: linkFocus && linkFocus.item, chapter: linkFocus && linkFocus.chapter };
+    }
+
+    /** Plná adresa odkazu (pro kopírování). */
+    function linkUrl(t) { return location.origin + location.pathname + M.linkHash(t); }
+
+    /** Zapíše otevřené místo do adresy: jiný rozpočet nebo pohled = nová položka historie (funguje Zpět). */
+    function syncUrl() {
+        if (!urlReady || !window.history || !history.replaceState) return;
+        if (/access_token=|error_code=|type=recovery/.test(location.hash)) return; // odkaz z e-mailu pro obnovu hesla
+        const h = M.linkHash(currentTarget());
+        const replace = urlReplace;
+        urlReplace = false;
+        if (!h || h === location.hash) return;
+        const prev = M.parseLink(location.hash);
+        const next = M.parseLink(h);
+        const same = prev && next && prev.view === next.view && prev.year === next.year && prev.budget === next.budget;
+        try { history[replace || same || !prev ? "replaceState" : "pushState"](null, "", h); } catch (e) { /* např. file:// */ }
+    }
+
+    /** Odkaz se otevřel v jiném stavu (Zpět, vložená adresa, klepnutí na push oznámení v otevřené aplikaci). */
+    function onUrlChange() {
+        if (!urlReady) return;
+        const t = M.parseLink(location.hash);
+        if (!t || location.hash === M.linkHash(currentTarget())) return;
+        openLink(t);
+    }
+
+    /** Přejde na adresu z oznámení (service worker) v už otevřené aplikaci. */
+    function navigateToUrl(url) {
+        let hash = "";
+        try { hash = new URL(url, location.href).hash; } catch (e) { return; }
+        const t = M.parseLink(hash);
+        if (!t) return;
+        if (!urlReady) { try { history.replaceState(null, "", hash); } catch (e) { /* nevadí */ } return; } // otevře se po přihlášení
+        if (hash !== location.hash) { try { history.pushState(null, "", hash); } catch (e) { /* nevadí */ } }
+        openLink(t);
+    }
+
+    /** Rozbalí nadřazené kapitoly (u kapitoly z odkazu i ji samotnou), aby byl cíl vidět. */
+    function revealInBudget(b, chapterId, self) {
+        const parent = {};
+        M.walkChapters(b, (ch, info) => { parent[ch.id] = info.parent ? info.parent.id : null; });
+        let id = self ? chapterId : parent[chapterId];
+        while (id) { setCollapsed(b, id, false); id = parent[id]; }
+    }
+
+    function linkMessage(title, text) {
+        return openDialog({ title, body: `<p>${text}</p>`, actions: [{ label: "Rozumím", value: "ok", cls: "btn-primary" }] });
+    }
+
+    /**
+     * Otevře místo z odkazu. Rozpočet hledá podle id v roce z odkazu; když tam není (přesunutý rok,
+     * bez práv, smazaný), zeptá se databáze (link_target) a ukáže srozumitelnou hlášku.
+     */
+    async function openLink(t) {
+        if (!t || !store) return;
+        if ($("dialog").open) closeDialog(null); // rozepsaný formulář zůstane jako koncept
+        urlReplace = true;
+        linkFocus = null;
+        if (t.view === "settings") { ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); return; }
+        if (t.view === "admin") {
+            ui.view = store.mode === "remote" && store.isAdmin() ? "admin" : ui.view;
+            saveUi(); render(); window.scrollTo({ top: 0 });
+            return;
+        }
+        let year = t.year;
+        const loadYear = async y => {
+            if (store.loadedYear === y && M.getYear(state(), y)) return;
+            setBusy(true);
+            try { await store.loadYear(y); } finally { setBusy(false); }
+        };
+        try {
+            if (!t.budget) {
+                if (!M.getYear(state(), year)) {
+                    render();
+                    linkMessage("Rok " + year + " v aplikaci není", "Odkaz vede do roku, který v aplikaci není nebo k němu nemáte přístup.");
+                    return;
+                }
+                await loadYear(year);
+                ui.year = year;
+                ui.view = t.view === "overview" ? "overview" : "budget";
+                ensureSelection();
+                saveUi(); render(); window.scrollTo({ top: 0 });
+                return;
+            }
+            let b = null;
+            if (M.getYear(state(), year)) { await loadYear(year); b = budgetFromRef(year, t.budget); }
+            if (!b) {
+                const r = await store.linkTarget(t.budget);
+                if (r.status === "ok") {
+                    year = r.year;
+                    await loadYear(year);
+                    b = budgetFromRef(year, t.budget);
+                }
+                if (!b) {
+                    ensureSelection();
+                    render();
+                    if (r.status === "denied") linkMessage("K tomuto rozpočtu nemáte přístup",
+                        "Odkaz vede do rozpočtu, který váš účet nemůže zobrazit. Pokud ho potřebujete, požádejte o přístup správce rozpočtu nebo administrátora.");
+                    else linkMessage("Rozpočet z odkazu neexistuje",
+                        "Rozpočet byl pravděpodobně smazán, nebo je odkaz neúplný. Zkuste si ho nechat poslat znovu.");
+                    return;
+                }
+            }
+            ui.year = year;
+            ui.budget = b.code;
+            ui.view = "budget";
+            if (ui.search) { ui.search = ""; $("searchInput").value = ""; } // hledání by cíl mohlo skrýt
+            linkFocus = { budget: budgetRef(b), item: null, chapter: null };
+            let missing = "";
+            if (t.item) {
+                const f = M.findItem(b, t.item);
+                if (f) { linkFocus.item = t.item; revealInBudget(b, f.chapter.id, true); }
+                else missing = "Položka z odkazu v rozpočtu už není – byla smazána nebo přesunuta do jiného rozpočtu.";
+            } else if (t.chapter) {
+                const f = M.findChapter(b, t.chapter);
+                if (f) { linkFocus.chapter = t.chapter; revealInBudget(b, t.chapter, true); }
+                else missing = "Kapitola z odkazu v rozpočtu už není – byla smazána nebo přesunuta.";
+            }
+            if (!linkFocus.item && !linkFocus.chapter) linkFocus = null;
+            saveUi();
+            render();
+            if (missing) { window.scrollTo({ top: 0 }); toast(missing); return; }
+            const el = linkFocus && (linkFocus.item
+                ? document.querySelector(`.item-row[data-item="${CSS.escape(linkFocus.item)}"]`)
+                : document.querySelector(`.chapter[data-chapter="${CSS.escape(linkFocus.chapter)}"] > .chapter-row`));
+            if (!el) { window.scrollTo({ top: 0 }); return; }
+            el.scrollIntoView({ block: "center", behavior: "smooth" });
+            el.classList.remove("link-flash");
+            void el.offsetWidth; // znovu spustit animaci
+            el.classList.add("link-flash");
+        } catch (e) {
+            render();
+            toast(e.message);
+        }
+    }
+
+    /** Zkopíruje odkaz do schránky; když to prohlížeč nedovolí, ukáže ho k ručnímu zkopírování. */
+    async function copyLink(t, what) {
+        const url = linkUrl(t);
+        try {
+            if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error("bez schránky");
+            await navigator.clipboard.writeText(url);
+            toast("Odkaz na " + what + " zkopírován – vložte ho do e-mailu nebo zprávy.");
+        } catch (e) {
+            openDialog({
+                title: "Odkaz na " + what,
+                body: `<p class="muted">Zkopírujte odkaz a pošlete ho kolegovi. Otevře se mu jen tehdy, když má k rozpočtu přístup.</p>
+                    <input type="text" readonly value="${esc(url)}" class="link-copy" aria-label="Odkaz">`,
+                actions: [{ label: "Zavřít", value: "cancel" }]
+            });
+            const input = $("dialogBody").querySelector(".link-copy");
+            if (input) { input.focus(); input.select(); }
+        }
+    }
+
     // ------------------------------------------------------------ vykreslení
 
     function render() {
+        renderView();
+        syncUrl();
+    }
+
+    function renderView() {
         if (store.warning !== undefined) showBanner(store.warning);
         syncAppSettings();
         $("authView").hidden = true;
@@ -843,7 +1028,7 @@
         return `
         <article class="chapter depth-${Math.min(info.depth, 4)}" style="--lvl:${info.depth - 1};${info.depth === 1 ? xcolsStyle(ch) : ""}" data-chapter="${esc(ch.id)}">
             ${info.depth === 1 ? renderColumnHead(ch, info.kind) : ""}
-            <div class="row chapter-row${collapsed ? " collapsed" : ""}${move ? " can-move" : ""}">
+            <div class="row chapter-row${collapsed ? " collapsed" : ""}${move ? " can-move" : ""}${linkFocus && linkFocus.chapter === ch.id ? " is-linked" : ""}">
                 ${move ? `<span class="grip" data-grip-chapter="${esc(ch.id)}" title="Přetažením přesunete podkapitolu, i mezi položky; puštěním doprostřed záhlaví jiné podkapitoly ji do ní vnoříte" aria-hidden="true"></span>` : ""}
                 <button type="button" class="toggle" data-action="toggle" data-id="${esc(ch.id)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Rozbalit" : "Sbalit"} kapitolu">${collapsed ? "▸" : "▾"}</button>
                 <span class="c-num">${esc(info.number)}</span>
@@ -852,7 +1037,7 @@
                 </span>
                 ${extraCells(cols, null, ch)}
                 ${amountCells(info.root, info.kind, t.allocated, t.spent, hid)}
-                ${menu ? `<button type="button" class="icon-btn more" data-action="chapter-menu" data-id="${esc(ch.id)}" aria-label="Akce kapitoly ${esc(info.number)}">⋯</button>` : `<span></span>`}
+                <button type="button" class="icon-btn more${menu ? "" : " more-link"}" data-action="chapter-menu" data-id="${esc(ch.id)}" aria-label="${menu ? "Akce" : "Odkaz na"} kapitoly ${esc(info.number)}">⋯</button>
             </div>
             ${collapsed ? "" : `
             <div class="chapter-body">
@@ -880,8 +1065,9 @@
         const fin = canEdit() && rights.finalize
             ? `<label class="final-check" title="${final ? "Konečná položka – jen pro čtení. Odškrtnutím ji znovu povolíte upravovat." : "Označit jako konečnou – položka bude jen pro čtení"}"><input type="checkbox" data-final-item="${esc(it.id)}"${final ? " checked" : ""} aria-label="Položka ${esc(number)} je konečná"></label>`
             : final ? `<span class="final-lock" title="Konečná položka – jen pro čtení">${lineIcon("lock")}</span>` : "";
-        const more = menu ? `<button type="button" class="icon-btn more" data-action="item-menu" data-id="${esc(it.id)}" aria-label="Akce položky ${esc(number)}">⋯</button>` : "";
-        return fin || more ? `<span class="c-act">${fin}${more}</span>` : `<span></span>`;
+        // ⋯ má každý (aspoň „Kopírovat odkaz“); kdo nemůže nic měnit, vidí ho jen při najetí myší / tlumeně
+        const more = `<button type="button" class="icon-btn more${menu ? "" : " more-link"}" data-action="item-menu" data-id="${esc(it.id)}" aria-label="${menu ? "Akce" : "Odkaz na"} položky ${esc(number)}">⋯</button>`;
+        return `<span class="c-act">${fin}${more}</span>`;
     }
 
     function renderItem(b, it, number, info, rights, cols, hid) {
@@ -893,7 +1079,7 @@
         const menu = edit && (!final || rights.structure); // u konečné jen přesuny a vložení pod
         const diff = canEdit() && rights.allocated && !hid.has("allocated") ? M.settleDiff(info.kind, it) : 0;
         return `
-            <div class="row item-row${M.isOverspent(info.kind, it.allocated, it.spent) ? " is-over" : ""}${final ? " is-final" : ""}${move ? " can-move" : ""}" data-item="${esc(it.id)}">
+            <div class="row item-row${M.isOverspent(info.kind, it.allocated, it.spent) ? " is-over" : ""}${final ? " is-final" : ""}${move ? " can-move" : ""}${linkFocus && linkFocus.item === it.id ? " is-linked" : ""}" data-item="${esc(it.id)}">
                 ${move ? `<span class="grip" data-grip="${esc(it.id)}" title="Přetažením přesunete položku (i do jiné kapitoly)" aria-hidden="true"></span>` : ""}
                 <span class="c-num">${esc(number)}</span>
                 <span class="c-name">
@@ -2211,6 +2397,11 @@
 
     function showLogin(message) {
         stopIdleTimer();
+        if (urlReady) { // odhlášení: další přihlášený nemá otevírat místo předchozího uživatele
+            urlReady = false;
+            linkFocus = null;
+            try { history.replaceState(null, "", location.pathname + location.search); } catch (e) { /* nevadí */ }
+        }
         $("app").hidden = true;
         $("authView").hidden = false;
         renderLoginInfo(cachedAppSettings);
@@ -2266,6 +2457,11 @@
         starting = false;
         saveUi();
         render();
+        // stránka otevřená odkazem (e-mail, push oznámení, odkaz od kolegy): přejít na jeho cíl
+        const link = recoveryLink ? null : M.parseLink(location.hash);
+        urlReady = true;
+        if (link) await openLink(link);
+        else { urlReplace = true; syncUrl(); }
         Object.assign(bell, { open: false, tab: "new", budgetCode: null, lists: {}, unread: 0, seen: false });
         if (hasHistory()) loadBellTab("new", true); // počet novinek na zvonečku
         pushOnSignIn();
@@ -2466,6 +2662,7 @@
         open: '<path d="M7 17 17 7M8 7h9v9"/>',
         edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
         copy: '<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/>',
+        link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/>',
         left: '<path d="m15 18-6-6 6-6"/>',
         right: '<path d="m9 18 6-6-6-6"/>',
         sheet: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
@@ -3361,7 +3558,9 @@
         const rights = store.chapterRights(b, f.chapterInfo.root.id);
         const final = M.isFinal(f.item); // konečná položka: jen přesuny a vložení nové pod ni (ne úpravy a smazání)
         const at = M.entryPos(b, itemId); // posun o jedno místo mezi položkami a podkapitolami
-        const choice = await actionSheet(num + " " + (f.item.name || "Položka"), (final ? [] : [{ label: "Upravit", value: "edit" }]).concat(rights.structure ? [
+        const edit = M.canEditAnyField(rights); // stejně jako ⋯ v řádku (renderItem)
+        const structure = edit && rights.structure;
+        const own = (edit && !final ? [{ label: "Upravit", value: "edit" }] : []).concat(structure ? [
             { label: "Posunout nahoru", value: "up", disabled: at.index === 0 },
             { label: "Posunout dolů", value: "down", disabled: at.index === at.count - 1 }
         ].concat(final ? [{ label: "Přesunout do jiné kapitoly…", value: "move" }, { label: "Vložit novou položku pod", value: "insert" }] : [
@@ -3369,8 +3568,11 @@
             { label: "Vložit novou položku pod", value: "insert" },
             { sep: true },
             { label: "Smazat položku", value: "delete", danger: true }
-        ]) : []));
-        if (choice === "edit") editItemDialog(itemId);
+        ]) : []);
+        const choice = await actionSheet(num + " " + (f.item.name || "Položka"),
+            [{ label: "Kopírovat odkaz", value: "link" }].concat(own.length ? [{ sep: true }] : [], own));
+        if (choice === "link") copyLink({ view: "budget", year: ui.year, budget: budgetRef(b), item: itemId }, "položku");
+        else if (choice === "edit") editItemDialog(itemId);
         else if (choice === "up") runSafe("Položka posunuta nahoru", () => store.shiftItem(currentBudget(), itemId, -1));
         else if (choice === "down") runSafe("Položka posunuta dolů", () => store.shiftItem(currentBudget(), itemId, 1));
         else if (choice === "move") moveItemDialog(itemId);
@@ -3995,19 +4197,22 @@
         const place = f.depth === 1 ? canManageBudget() && rights.structure : rights.structure;
         const at = M.entryPos(b, chapterId); // podkapitola: místo mezi položkami a podkapitolami (hlavní: null)
         const entries = [];
-        if (rights.structure) entries.push(
+        const edit = canEdit() && (rights.structure || rights.columns || canManageBudget());
+        if (edit && rights.structure) entries.push(
             { label: "Upravit název a údaje", value: "edit" },
             { label: "Přidat položku", value: "add-item" },
             { label: "Přidat podkapitolu", value: "add-sub" });
-        if (place) entries.push(
+        if (edit && place) entries.push(
             { label: "Posunout nahoru", value: "up", disabled: (at ? at.index : f.index) === 0 },
             { label: "Posunout dolů", value: "down", disabled: at ? at.index === at.count - 1 : f.index === f.siblings.length - 1 },
             { label: "Přesunout jinam…", value: "move" });
-        if (rights.columns || canManageBudget()) entries.push({ label: "Sloupce kapitoly…", value: "columns" });
-        if (place) entries.push({ sep: true }, { label: "Smazat kapitolu", value: "delete", danger: true });
-        if (!entries.length) return;
+        if (edit && (rights.columns || canManageBudget())) entries.push({ label: "Sloupce kapitoly…", value: "columns" });
+        if (edit && place) entries.push({ sep: true }, { label: "Smazat kapitolu", value: "delete", danger: true });
+        if (entries.length) entries.unshift({ sep: true });
+        entries.unshift({ label: "Kopírovat odkaz", value: "link" });
         const choice = await actionSheet(f.number + " " + (f.chapter.name || "Kapitola"), entries);
-        if (choice === "edit") editChapterDialog(chapterId);
+        if (choice === "link") copyLink({ view: "budget", year: ui.year, budget: budgetRef(b), chapter: chapterId }, "kapitolu");
+        else if (choice === "edit") editChapterDialog(chapterId);
         else if (choice === "add-item") addItemDialog(chapterId);
         else if (choice === "add-sub") addChapterDialog(f.kind, chapterId);
         else if (choice === "up") runSafe("Kapitola posunuta nahoru", () => store.shiftChapter(currentBudget(), chapterId, -1));
@@ -4295,6 +4500,7 @@
         if (entries.length) entries.push({ sep: true });
         if (hasHistory()) entries.push({ label: "Historie změn", value: "history", icon: "history" });
         entries.push(
+            { label: "Kopírovat odkaz", value: "link", icon: "link" },
             { label: "Exportovat do Excelu", value: "xlsx", icon: "sheet" },
             { label: "Tisk / PDF", value: "print", icon: "print" });
         if (admin) entries.push({ sep: true }, { label: "Smazat rozpočet…", value: "delete", icon: "trash", danger: true });
@@ -4307,6 +4513,7 @@
         else if (choice === "duplicate") duplicateBudgetDialog(b.code);
         else if (choice === "left" || choice === "right") shiftBudget(b.code, choice === "left" ? -1 : 1);
         else if (choice === "history") openBell("budget", b.code);
+        else if (choice === "link") copyLink({ view: "budget", year: ui.year, budget: budgetRef(b) }, "rozpočet");
         else if (choice === "xlsx") exportXlsx([b], fileName(b.name) + "_" + ui.year + ".xlsx", "budget");
         else if (choice === "print") { open(); setTimeout(() => window.print(), 50); }
         else if (choice === "delete") deleteBudgetDialog(b.code);
@@ -4845,6 +5052,11 @@
         if (savedMeta) meta = Object.assign(meta, savedMeta);
 
         document.addEventListener("click", onClick);
+        window.addEventListener("popstate", onUrlChange);
+        window.addEventListener("hashchange", onUrlChange);
+        if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => {
+            if (e.data && e.data.type === "open-url" && e.data.url) navigateToUrl(e.data.url);
+        });
         setupBudgetMenu();
         setupDialog();
         setupBell();

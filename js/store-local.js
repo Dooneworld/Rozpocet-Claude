@@ -83,6 +83,11 @@
         /** Rozpočty roku jen pro čtení (přehled celého roku). */
         async yearBudgets(year) { const y = M.getYear(this.state, Number(year)); return y ? y.budgets : []; },
         async refresh() { /* nic */ },
+        /** Cíl odkazu (lokálně se rozpočet v odkazu zadává kódem). */
+        async linkTarget(ref) {
+            const y = this.state.years.find(x => x.budgets.some(b => b.code === ref));
+            return y ? { status: "ok", year: y.year, code: ref } : { status: "missing" };
+        },
 
         _persist() {
             if (!this.storageOk) return;

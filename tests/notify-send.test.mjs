@@ -1,7 +1,7 @@
 // Testy textů e-mailů s upozorněním (supabase/functions/notify-send). Node 22+ (načítá TypeScript bez sestavení).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildEmail, entryText, dedupe, money, sendEmail, SendError } from "../supabase/functions/notify-send/index.ts";
+import { buildEmail, entryText, dedupe, money, sendEmail, SendError, entryLink, commonBudgetLink } from "../supabase/functions/notify-send/index.ts";
 
 const at = "2026-12-09T09:05:00Z";
 const ch = (o) => Object.assign({ t: "change", at, actor: "Jana", year: 2026, budget: "Reprezentace", entity: "item", kind: "expense", number: "1.2", name: "Cestovné" }, o);
@@ -40,6 +40,37 @@ test("e-mail: předmět, skupiny, odkaz, escapování", () => {
     const digest = buildEmail({ digest: true, org_name: "", payload: { more: 7, entries: [ch({ action: "delete" })] } }, "https://a");
     assert.equal(digest.subject, "Rozpočet: souhrn změn (8)");
     assert.ok(digest.text.includes("dalších 7 změn"));
+});
+
+const B = "11111111-2222-4333-8444-555555555555", I = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee", C = "cccccccc-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
+test("odkazy na položku, kapitolu, rozpočet a rok (migrace 045)", () => {
+    const app = "https://app.example";
+    const it = ch({ action: "update", field: "note", budget_id: B, entity_id: I, chapter_id: C });
+    assert.equal(entryLink(it, app), `https://app.example/#/2026/${B}/polozka/${I}`);
+    assert.equal(entryLink(it, app + "/"), `https://app.example/#/2026/${B}/polozka/${I}`);
+    assert.equal(entryLink(ch({ action: "delete", budget_id: B, entity_id: I, chapter_id: C }), app), `${app}/#/2026/${B}/kapitola/${C}`, "smazaná položka → kapitola");
+    assert.equal(entryLink(ch({ entity: "chapter", action: "update", budget_id: B, entity_id: C, chapter_id: C }), app), `${app}/#/2026/${B}/kapitola/${C}`);
+    assert.equal(entryLink(ch({ entity: "chapter", action: "delete", budget_id: B, entity_id: C }), app), `${app}/#/2026/${B}`);
+    assert.equal(entryLink({ t: "spending", year: 2026, budget_id: B, item_id: I }, app), `${app}/#/2026/${B}/polozka/${I}`);
+    assert.equal(entryLink({ t: "new_budget", year: 2027, budget_id: B }, app), `${app}/#/2027/${B}`);
+    assert.equal(entryLink({ t: "new_year", year: 2027 }, app), `${app}/#/2027`);
+    assert.equal(entryLink(ch({ action: "insert" }), app), "", "starší zpráva bez id");
+    assert.equal(entryLink({ t: "rights", what: "role_added" }, app), "");
+    assert.equal(entryLink(ch({ budget_id: "x\" onclick=\"", entity_id: I }), app), "", "jen platné uuid");
+    assert.equal(commonBudgetLink([it, ch({ budget_id: B })], app), `${app}/#/2026/${B}`);
+    assert.equal(commonBudgetLink([it, ch({ budget_id: C })], app), "");
+
+    const one = buildEmail({ digest: false, payload: { entries: [it] } }, app);
+    assert.ok(one.html.includes(`href="${app}/#/2026/${B}/polozka/${I}"`) && one.html.includes("Zobrazit v aplikaci"));
+    assert.ok(one.text.includes(`Zobrazit v aplikaci: ${app}/#/2026/${B}/polozka/${I}`));
+    const two = buildEmail({ digest: false, payload: { entries: [it, ch({ action: "insert", budget_id: B, entity_id: C })] } }, app);
+    assert.ok(two.html.includes("Otevřít rozpočet") && two.html.includes(`<a href="${app}/#/2026/${B}" style="color:#1f3a5f`), "nadpis skupiny = odkaz na rozpočet");
+    assert.ok(two.html.includes(`href="${app}/#/2026/${B}/polozka/${C}"`), "každá změna má svůj odkaz");
+
+    assert.equal(buildPush({ id: 1, payload: { entries: [it] } }, app).url, `${app}/#/2026/${B}/polozka/${I}`);
+    assert.equal(buildPush({ id: 2, payload: { entries: [it, it] } }, app).url, `${app}/#/2026/${B}`);
+    assert.equal(buildPush({ id: 3, payload: { entries: [it, { t: "new_year", at, year: 2027 }] } }, app).url, app);
 });
 
 test("odeslání přes Brevo a Resend, chyby", async () => {
