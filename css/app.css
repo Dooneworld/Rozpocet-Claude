@@ -314,10 +314,10 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
    podkapitoly) leží v levém okraji před číslem. --lvl = hloubka kapitoly − 1, --ind = krok odsazení,
    --base = odsazení čísel položek hlavní kapitoly, --tgw/--cgw = šířka šipky / úchytu kapitoly.
    --amt = šířka sloupce částky (110 px: vejde se „12 345 678,90“, všechny tři stejně široké). */
-#main { --ind: 22px; --amt: 110px; --sep: 28px; --numw: 64px; --base: 56px; --tgw: 28px; --cgw: 26px; }
+#main { --ind: 22px; --amt: 110px; --sep: 16px; --numw: 64px; --base: 56px; --tgw: 28px; --cgw: 26px; }
 /* poslední sloupec: akce ⋯; se zaškrtávátkem „konečná“ o 32 px širší (FINAL_W v js/app.js) */
-#main { --act: var(--tap); }
-#main.has-final { --act: calc(var(--tap) + 32px); }
+#main { --act-l: 0px; --act: calc(var(--tap) - var(--act-l)); }
+#main.has-final { --act: calc(var(--tap) + 32px - var(--act-l)); }
 .col-head, .row {
     display: grid;
     grid-template-columns: var(--numw) minmax(0, 1fr) var(--xcols,) var(--sep) var(--amt) var(--amt) var(--amt) var(--act);
@@ -771,6 +771,14 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     }
     .c-name .note { overflow-wrap: break-word; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .row > .c-x > .x-v { display: block; overflow-wrap: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* Optické vyrovnání částek: čísla jsou zarovnaná doprava a pod Vyčerpáno je přes celou šířku pruh, takže
+       mezery mezi sloupci vypadaly nestejně. První sloupec částek o --amt-l doleva (menší mezera vlevo),
+       prostřední o --amt-m doprava (stejné mezery mezi sloupci), akce ⋯ o --act-l blíž ke Zbývá (sloupec akcí je o tolik užší,
+       tlačítko z něj přečnívá doleva, takže se částky posunou doprava a pravý okraj zůstane).
+       Platí pro sloupce podle pořadí (pořadí částek se dá měnit). */
+    #main { --amt-l: 8px; --amt-m: 8px; --act-l: 10px; }
+    .col-head > .h-sep + .h-amt, .row > .c-sep + .c-amt { position: relative; left: calc(-1 * var(--amt-l)); }
+    .col-head > .h-sep + .h-amt + .h-amt, .row > .c-sep + .c-amt + .c-amt { position: relative; left: var(--amt-m); }
     /* obsah všech sloupců kromě Číslo a Název zarovnaný doprava (záhlaví zůstává na středu) */
     .row > .c-x { text-align: right; }
 
