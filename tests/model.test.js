@@ -580,6 +580,11 @@ test("osobní nastavení: normalizace, start, výchozí sbalení", () => {
     assert.equal(M.normalizePrefs({}).expand, "last", "výchozí: pamatovat si z minula");
     assert.equal(M.normalizePrefs({ expand: "all" }).expand, "all");
     assert.equal(p.density, "compact");
+    // hustota: uložené "normal" = Velké, "compact" = Normální (dřívější volby beze změny vzhledu), "dense" = Kompaktní
+    assert.equal(M.normalizePrefs({ density: "dense" }).density, "dense");
+    assert.equal(M.normalizePrefs({ density: "normal" }).density, "normal");
+    assert.equal(M.normalizePrefs({ density: "obri" }).density, "normal", "neznámá hodnota = výchozí");
+    assert.equal(M.normalizePrefs({}).density, "normal", "výchozí zůstává Velké (dřívější Běžné)");
     assert.deepEqual(M.startTarget(p, 2027), { year: 2027, budget: "SVAZ" });
     assert.deepEqual(M.startTarget({ lastYear: 2025, lastBudget: "MLADEZ" }, 2027), { year: 2025, budget: "MLADEZ" });
     assert.deepEqual(M.startTarget({ start: "fixed" }, 2027), { year: null, budget: null }, "pevný bez volby = poslední");
