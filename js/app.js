@@ -30,7 +30,7 @@
     const fmt = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 2 });
     // částky vždy s haléři (dvě desetinná místa)
     const fmtMoney = new Intl.NumberFormat("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const money = n => fmtMoney.format(Number(n) || 0) + " Kč";
+    const money = n => fmtMoney.format(Number(n) || 0) + "\u00a0Kč"; // nezalomitelná mezera: měna nikdy na dalším řádku
     // částka bez měny – do sloupců Alokováno / Vyčerpáno / Zbývá, kde je měna v záhlaví
     const amtCol = n => fmtMoney.format(Number(n) || 0);
     const CUR = " (Kč)";
@@ -623,13 +623,13 @@
             <div class="card stat">
                 <div class="stat-label">Zdroje<span class="l-more"> (rozpočet)</span></div>
                 <div class="stat-value">${money(s.income)}</div>
-                <div class="stat-sub">Naplánováno ${money(s.allocated)}</div>
+                <div class="stat-sub">Naplánováno<span class="m-hide"> ${money(s.allocated)}</span></div>
                 ${shareBar(s.allocated, s.income)}
             </div>
             <div class="card stat">
                 <div class="stat-label">K rozdělení</div>
                 <div class="stat-value${neg(s.unassigned)}">${money(s.unassigned)}</div>
-                <div class="stat-sub">Z ${money(s.income)}</div>
+                <div class="stat-sub m-hide">Z ${money(s.income)}</div>
                 ${shareBar(s.unassigned, s.income, true)}
             </div>
             <div class="card stat">
@@ -800,13 +800,15 @@
      */
     function updateSummaryCompact() {
         const summary = $("summary");
-        if (summary.hidden) { summary.classList.remove("compact"); return; }
+        if (summary.hidden) { summary.classList.remove("compact"); document.documentElement.classList.remove("summary-docked"); return; }
         const stickTop = document.querySelector(".topbar").getBoundingClientRect().bottom + 8;
         const compact = summary.getBoundingClientRect().top <= stickTop + 0.5;
         if (summary.classList.contains("compact") !== compact) {
             summary.classList.add("animated");
             summary.classList.toggle("compact", compact);
         }
+        // zasunutý přehled a horní lišta tvoří jednu skleněnou plochu (bez hranice mezi nimi)
+        document.documentElement.classList.toggle("summary-docked", compact);
     }
     let summaryFrame = 0, summaryResized = false;
     const scheduleSummary = resize => {

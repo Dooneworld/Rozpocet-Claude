@@ -272,7 +272,7 @@
                 CURRENCY_FORMATS[c] = new Intl.NumberFormat("cs-CZ", { style: "currency", currency: c, minimumFractionDigits: d, maximumFractionDigits: d });
             } catch (e) {
                 const f = new Intl.NumberFormat("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                CURRENCY_FORMATS[c] = { format: x => f.format(x) + " " + c };
+                CURRENCY_FORMATS[c] = { format: x => f.format(x) + "\u00a0" + c };
             }
         }
         return CURRENCY_FORMATS[c].format(n);
@@ -634,7 +634,7 @@
     const AMOUNT_FORMAT = new Intl.NumberFormat("cs-CZ", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     /** Částka v Kč vždy s haléři: "1 234,50 Kč". */
     function formatAmount(n) {
-        return AMOUNT_FORMAT.format(Number(n) || 0) + " Kč";
+        return AMOUNT_FORMAT.format(Number(n) || 0) + "\u00a0Kč"; // nezalomitelná mezera
     }
 
 

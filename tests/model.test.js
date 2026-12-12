@@ -459,7 +459,7 @@ test("čerpání ze zdroje nesmí přesáhnout přiděleno zdroje", () => {
     M.updateItem(b, bb.id, { spent: 300, sources: { [d.id]: 300 } });
     assert.equal(d.spent, 1299);
     M.updateItem(b, d.id, { allocated: 1299 }); // rovno je v pořádku
-    assert.throws(() => M.updateItem(b, a.id, { spent: 1000, sources: { [d.id]: 1000 } }), /by bylo 1\s?300,00 Kč, víc než alokováno/);
+    assert.throws(() => M.updateItem(b, a.id, { spent: 1000, sources: { [d.id]: 1000 } }), /by bylo 1\s?300,00\sKč, víc než alokováno/);
     assert.throws(() => M.addItem(b, c2.id, { name: "X", allocated: 10, spent: 10, sources: { [d.id]: 10 } }), /víc než alokováno/);
     assert.throws(() => M.updateItem(b, d.id, { allocated: 1298 }), /nesmí být nižší než čerpání/);
     assert.equal(d.allocated, 1299, "nic se nezměnilo");
