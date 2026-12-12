@@ -2193,9 +2193,7 @@
         const title = M.appTitle(s);
         document.title = title;
         const org = s && s.orgName ? s.orgName : "";
-        // na obrazovce jen „Rozpočet“ vedle výběru roku; název organizace zůstává v titulku okna
-        $("brandTitle").textContent = "Rozpočet";
-        $("brandTitle").setAttribute("aria-label", "Rozpočet" + (org ? " " + org : ""));
+        $("brandTitle").innerHTML = "Rozpočet" + (org ? ` <span>${esc(org)}</span>` : "");
         $("authTitle").textContent = title;
     }
 

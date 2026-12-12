@@ -1273,6 +1273,7 @@ dialog { border-radius: 20px; }
 }
 .topbar-title { grid-area: title; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; }
 .topbar-title .brand { flex: none; font-size: 18px; font-weight: 650; line-height: 1.2; letter-spacing: .2px; }
+.topbar-title .brand span { color: var(--muted); font-weight: 500; opacity: 1; }
 .topbar-title .year-picker {
     font-size: 18px; font-weight: 650; line-height: 1.2; min-height: 0; gap: 4px;
     padding: 2px 8px 2px 12px; color: var(--text);
@@ -1299,10 +1300,11 @@ dialog { border-radius: 20px; }
 .topbar .tab-admin .tab-name { display: none; }
 /* Počítač a tablet: nadpis s rokem lehce šedý, záhlaví nižší (menší okraje, řádek 38 px) */
 @media (min-width: 641px) {
-    .topbar-grid { padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: 4px; }
-    /* tmavší šedá (mezi běžným textem a šedými popisky); rok o pár bodů menší, na společné účaří s nadpisem */
-    .topbar-title { align-items: baseline; }
-    .topbar-title .brand, .topbar-title .year-picker { color: color-mix(in srgb, var(--text) 72%, var(--muted)); }
+    .topbar-grid { padding-top: max(12px, env(safe-area-inset-top)); padding-bottom: 6px; }
+    /* nadpis vlevo jako dřív („Rozpočet“ tučně, název organizace šedě), rok o pár bodů menší na společném účaří */
+    .topbar-title { align-items: baseline; justify-content: flex-start; padding-left: 4px; }
+    .topbar-title .brand { color: var(--text); }
+    .topbar-title .year-picker { color: color-mix(in srgb, var(--text) 72%, var(--muted)); }
     .topbar-title .year-picker { font-size: 15px; align-self: baseline; padding-top: 2px; padding-bottom: 2px; }
     .topbar-title .year-picker svg { width: 14px; height: 14px; align-self: center; }
     .top-actions { margin-top: 2px; }
