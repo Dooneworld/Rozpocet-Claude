@@ -630,7 +630,7 @@
                 <div class="stat-label">K rozdělení</div>
                 <div class="stat-value${neg(s.unassigned)}">${money(s.unassigned)}</div>
                 <div class="stat-sub m-hide">Z ${money(s.income)}</div>
-                ${shareBar(s.unassigned, s.income, true)}
+                ${shareBar(s.unassigned, s.income)}
             </div>
             <div class="card stat">
                 <div class="stat-label">Vyčerpáno</div>
