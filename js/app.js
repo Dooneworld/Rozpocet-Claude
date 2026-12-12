@@ -621,7 +621,7 @@
         const pct = n => s.income > 0 ? Math.round(n / s.income * 100) + " % zdrojů" : "&nbsp;";
         $("summary").innerHTML = `
             <div class="card stat">
-                <div class="stat-label">Zdroje (rozpočet)</div>
+                <div class="stat-label">Zdroje<span class="l-more"> (rozpočet)</span></div>
                 <div class="stat-value">${money(s.income)}</div>
                 <div class="stat-sub">z toho naplánováno ${money(s.allocated)}</div>
                 ${shareBar(s.allocated, s.income)}
@@ -639,7 +639,7 @@
                 ${shareBar(s.spent, s.income)}
             </div>
             <div class="card stat">
-                <div class="stat-label">Zbývá dočerpat</div>
+                <div class="stat-label">Zbývá<span class="l-more"> dočerpat</span></div>
                 <div class="stat-value${neg(s.remaining)}">${money(s.remaining)}</div>
                 ${shareBar(s.remaining, s.income)}
             </div>`;
