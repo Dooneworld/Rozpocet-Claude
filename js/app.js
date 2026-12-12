@@ -623,13 +623,13 @@
             <div class="card stat">
                 <div class="stat-label">Zdroje<span class="l-more"> (rozpočet)</span></div>
                 <div class="stat-value">${money(s.income)}</div>
-                <div class="stat-sub">z toho naplánováno ${money(s.allocated)}</div>
+                <div class="stat-sub">Naplánováno ${money(s.allocated)}</div>
                 ${shareBar(s.allocated, s.income)}
             </div>
             <div class="card stat">
                 <div class="stat-label">K rozdělení</div>
                 <div class="stat-value${neg(s.unassigned)}">${money(s.unassigned)}</div>
-                <div class="stat-sub">zbývá naplánovat z ${money(s.income)}</div>
+                <div class="stat-sub">Z ${money(s.income)}</div>
                 ${shareBar(s.unassigned, s.income, true)}
             </div>
             <div class="card stat">

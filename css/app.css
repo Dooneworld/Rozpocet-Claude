@@ -1217,7 +1217,8 @@ dialog { border-radius: 20px; }
 .summary.compact .stat-sub, .summary.compact .stat > .bar { display: none; }
 @media (max-width: 640px) {
     .summary { gap: 6px; --stat-c: 32px; --cmp-h: calc(2 * var(--stat-c) + 6px); }
-    .summary > .stat { padding: 7px 12px; }
+    .summary > .stat { padding: 7px 10px; }
+    .summary .stat-sub { letter-spacing: -.01em; }
     .summary .stat-label, .summary .stat-sub { font-size: 11.5px; }
     .summary .stat-value { font-size: 15.5px; margin: 0; }
     .summary .stat > :nth-last-child(2) { margin-bottom: 5px; }
