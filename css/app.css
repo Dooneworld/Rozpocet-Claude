@@ -1294,6 +1294,14 @@ dialog { border-radius: 20px; }
 .tab-overview .line-icon { display: block; }
 /* Administrace jen jedním řádkem (bez podtitulku „Role a práva“) */
 .topbar .tab-admin .tab-name { display: none; }
+/* Počítač a tablet: nadpis s rokem lehce šedý, záhlaví nižší (menší okraje, řádek 38 px) */
+@media (min-width: 641px) {
+    .topbar-grid { padding-top: max(4px, env(safe-area-inset-top)); padding-bottom: 4px; }
+    .topbar-title .brand, .topbar-title .year-picker { color: var(--muted); }
+    .topbar-grid > .tabs, .top-actions { margin-top: 2px; }
+    .topbar-grid > .tabs { height: 38px; }
+    .top-actions .icon-btn, .top-actions .tab { min-height: 38px; height: 38px; }
+}
 @media (max-width: 640px) {
     .topbar-grid {
         grid-template-areas: "title actions" "tabs tabs";
