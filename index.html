@@ -31,12 +31,14 @@
 <div class="busy-bar" aria-hidden="true"></div>
 <header class="topbar">
     <div class="topbar-row">
-        <h1 class="brand" id="brandTitle">Rozpočet <span>ČSMP</span></h1>
-        <button class="year-picker" id="yearBtn" type="button" aria-haspopup="menu" aria-label="Rok"><span id="yearLabel"></span><svg class="year-lock" id="yearLock" viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
-        <button class="icon-btn" id="undoBtn" type="button" title="Zpět (vrátit poslední změnu)" aria-label="Zpět" disabled>↶</button>
-        <button class="icon-btn" id="menuBtn" type="button" title="Nabídka" aria-label="Nabídka">☰</button>
+        <h1 class="sr-only" id="brandTitle">Rozpočet <span>ČSMP</span></h1>
+        <nav class="tabs" id="budgetTabs" aria-label="Rozpočty"></nav>
+        <div class="top-actions">
+            <span id="bellSlot" class="bell-slot"></span>
+            <button class="icon-btn" id="undoBtn" type="button" title="Zpět (vrátit poslední změnu)" aria-label="Zpět" disabled>↶</button>
+            <button class="menu-btn" id="menuBtn" type="button" title="Nabídka – rok, export, nastavení" aria-label="Nabídka" aria-haspopup="menu"><span class="menu-year" id="yearLabel"></span><svg class="year-lock" id="yearLock" viewBox="0 0 24 24" aria-hidden="true" hidden><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="menu-bars" aria-hidden="true">☰</span></button>
+        </div>
     </div>
-    <nav class="tabs" id="budgetTabs" aria-label="Rozpočty"></nav>
 </header>
 
 <div id="storageWarning" class="banner banner-warn" hidden></div>

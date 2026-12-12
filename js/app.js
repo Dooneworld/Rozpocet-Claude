@@ -534,21 +534,20 @@
     }
 
     function renderYears() {
-        const btn = $("yearBtn");
-        $("yearLabel").textContent = currentYear() ? String(ui.year) : (canCreate() ? "Rok" : "");
+        // Výběr roku je v nabídce ☰; na tlačítku zůstává jen číslo vybraného roku (a zámek u uzavřeného).
+        const btn = $("menuBtn");
+        $("yearLabel").textContent = currentYear() ? String(ui.year) : "";
         $("yearLock").toggleAttribute("hidden", !yearLocked()); // SVG nemá vlastnost hidden
-        btn.setAttribute("aria-label", currentYear() ? "Rok " + ui.year + (yearLocked() ? " (uzavřený, jen ke čtení)" : "") : "Rok");
-        btn.title = yearLocked() ? "Rok je uzavřený – jen ke čtení" : "";
-        btn.hidden = !state().years.length && !canCreate();
+        btn.setAttribute("aria-label", "Nabídka" + (currentYear() ? " – rok " + ui.year + (yearLocked() ? " (uzavřený, jen ke čtení)" : "") : ""));
+        btn.title = yearLocked() ? "Nabídka – rok " + ui.year + " je uzavřený (jen ke čtení)" : "Nabídka – rok, export, nastavení";
     }
 
     /**
-     * Nabídka výběru roku. Kdo má Správu roků (admin nebo role s tímto právem), má u otevřeného roku
+     * Položky výběru roku (začátek nabídky ☰). Kdo má Správu roků (admin nebo role s tímto právem), má u otevřeného roku
      * tužku (přejmenovat), otevřený zámek (uzavřít) a koš (smazat); u uzavřeného jen zavřený zámek (odemknout).
      * Uzavřený rok je zašedlý, ale dá se vybrat k prohlížení; ostatní u něj vidí jen neaktivní zámek.
      */
-    async function yearMenu() {
-        const btn = $("yearBtn");
+    function yearEntries() {
         const manage = store.canManageYears();
         // nejnovější rok nahoře (sestupně podle čísla roku)
         const entries = state().years.slice().sort((a, b) => b.year - a.year).map(y => ({
@@ -562,21 +561,21 @@
                     { value: "d:" + y.year, icon: "trash", label: "Smazat rok " + y.year }
                 ] : []
         }));
-        if (canCreate()) {
-            if (entries.length) entries.push({ sep: true });
-            entries.push({ label: "Nový rok…", value: "new", icon: "plus" });
-        }
-        if (!entries.length) return;
-        const r = btn.getBoundingClientRect();
-        const choice = await popupMenu(entries, { x: r.left, y: r.bottom + 4, label: "Rok", returnFocus: btn, className: "year-menu" });
-        if (!choice) return;
-        if (choice === "new") { addYearDialog(); return; }
+        if (canCreate()) entries.push({ label: "Nový rok…", value: "new-year", icon: "plus" });
+        return entries.length ? [{ head: "Rok" }].concat(entries) : [];
+    }
+
+    /** Provede volbu z části „Rok“ nabídky ☰; vrací false, když volba roku nebyla. */
+    function yearChoice(choice) {
+        if (choice === "new-year") { addYearDialog(); return true; }
+        if (!/^[yrdlu]:\d+$/.test(choice || "")) return false;
         const year = Number(choice.slice(2));
         if (choice[0] === "y") { if (year !== ui.year || ui.view !== "budget") selectYear(year); }
         else if (choice[0] === "r") renameYearDialog(year);
         else if (choice[0] === "d") deleteYearDialog(year);
         else if (choice[0] === "l") lockYearDialog(year, true);
         else if (choice[0] === "u") lockYearDialog(year, false);
+        return true;
     }
 
     function renderTabs() {
@@ -591,13 +590,14 @@
         const tabs = y ? y.budgets.map((b, i) =>
             `<button type="button" role="tab" class="tab tab-budget${onBudget && b.code === ui.budget ? " active" : ""}" aria-selected="${onBudget && b.code === ui.budget}" data-action="select-budget" data-code="${esc(b.code)}" aria-haspopup="menu" title="${esc(b.name)} – ${reorder && store.canManageBudget(b) ? "přetažením změníte pořadí, " : ""}pravým tlačítkem (na mobilu podržením) nabídka rozpočtu"${reorder ? `${store.canManageBudget(b) ? ` draggable="true"` : ""} data-drag="budget" data-key="${esc(b.code)}" data-root="year-${y.year}" data-index="${i}"` : ""}>
                 <span class="tab-code">${esc(b.name)}</span></button>`).join("") : "";
-        const overviewTab = y ? `<button type="button" role="tab" class="tab tab-overview${inOverview ? " active" : ""}" aria-selected="${inOverview}" data-action="open-overview" title="Souhrn všech rozpočtů roku a srovnání s minulým rokem">
-                <span class="tab-code"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Přehled roku</span></button>` : "";
+        const overviewTab = y ? `<button type="button" role="tab" class="tab tab-overview${inOverview ? " active" : ""}" aria-selected="${inOverview}" data-action="open-overview" aria-label="Přehled roku${y ? " " + esc(y.year) : ""}" title="Přehled roku – souhrn všech rozpočtů a srovnání s minulým rokem">
+                <span class="tab-code">${lineIcon("chart")}</span></button>` : "";
         $("budgetTabs").innerHTML = overviewTab + tabs
             + (y && canCreate() && !yearLocked() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
             + (showAdmin ? `<button type="button" role="tab" class="tab tab-admin${inAdmin ? " active" : ""}" aria-selected="${inAdmin}" data-action="open-admin" aria-label="Administrace" title="Administrace">
                 ${lineIcon("shield")}<span class="tab-text"><span class="tab-code">Administrace</span><span class="tab-name">Role a práva</span></span></button>` : "")
-            + bellButton();
+            ;
+        $("bellSlot").innerHTML = bellButton();
     }
 
     function ratioBar(spent, allocated, compact) {
@@ -2728,6 +2728,7 @@
                 + `<div class="ctx-tray" role="group" aria-label="Akce: ${esc(en.label)}">${acts.map(actHtml).join("")}</div></div>`;
         };
         menu.innerHTML = entries.map(en => en.sep ? `<div class="ctx-sep" role="separator"></div>`
+            : en.head ? `<div class="ctx-head" aria-hidden="true">${esc(en.head)}</div>`
             : en.actions && en.actions.length ? rowHtml(en)
             : itemHtml(en)).join("");
         document.body.appendChild(menu);
@@ -3270,6 +3271,7 @@
     ];
     // jednoduché obrysové ikony (barva podle textu)
     const LINE_ICONS = {
+        chart: '<path d="M4 4v16h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>',
         history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
         new: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
         budget: '<path d="M6 3h9l3 3v15H6z"/><path d="M9 10h6M9 14h6M9 18h4"/>',
@@ -4485,12 +4487,13 @@
         });
     }
 
-    /** Nabídka ☰: záloha, export a tisk celého roku, načtení ze serveru. */
+    /** Nabídka ☰: výběr a správa roku, záloha, export a tisk celého roku, načtení ze serveru, nastavení. */
     async function manageDialog() {
         const y = currentYear();
         const local = store.mode === "local";
         const yl = y ? " " + y.year : "";
-        const entries = [];
+        const entries = yearEntries();
+        if (entries.length) entries.push({ sep: true });
         // Záloha JSON obsahuje data všech rozpočtů – nabízí se jen administrátorovi (v lokálním režimu je jím uživatel vždy).
         if (store.isAdmin()) entries.push({ label: "Exportovat zálohu (JSON)", value: "export", icon: "download" });
         entries.push(
@@ -4506,7 +4509,8 @@
         entries.push({ sep: true }, { label: "Nastavení", value: "settings", icon: "settings" });
         if (!local) entries.push({ sep: true }, { label: "Odhlásit se", value: "signout", icon: "logout" });
         const r = $("menuBtn").getBoundingClientRect();
-        const choice = await popupMenu(entries, { x: r.right, y: r.bottom + 4, alignRight: true, returnFocus: $("menuBtn") });
+        const choice = await popupMenu(entries, { x: r.right, y: r.bottom + 4, alignRight: true, returnFocus: $("menuBtn"), className: "year-menu main-menu" });
+        if (yearChoice(choice)) return;
         if (choice === "export" && store.isAdmin()) exportJson();
         else if (choice === "xlsx") exportYearXlsx();
         else if (choice === "print") printYear();
@@ -5165,8 +5169,7 @@
         $("authHelp").addEventListener("click", e => {
             if (e.target.closest && e.target.closest("[data-action=\"forgot-password\"]")) forgotPassword();
         });
-        $("yearBtn").addEventListener("click", () => { if (!closeMenu) yearMenu(); });
-        $("menuBtn").addEventListener("click", manageDialog);
+        $("menuBtn").addEventListener("click", () => { if (!closeMenu) manageDialog(); });
         $("undoBtn").addEventListener("click", undo);
         $("expandAllBtn").addEventListener("click", () => setAllCollapsed(false));
         $("collapseAllBtn").addEventListener("click", () => setAllCollapsed(true));
