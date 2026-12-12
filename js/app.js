@@ -840,6 +840,8 @@
             || Object.keys(it.extra || {}).some(k => matchesSearch(it.extra[k]) || (shown(it.extra[k]) !== "" && matchesSearch(shown(it.extra[k]))));
     }
 
+    let renderLocks = new Map(); // id kapitoly → zamčená kapitola nad ní (včetně ní), viz M.chapterLocks
+
     function renderTree(b, kind, container) {
         const list = b[kind];
         if (!list.length) {
@@ -848,6 +850,7 @@
         }
         const infos = {};
         M.walkChapters(b, (ch, info) => { infos[ch.id] = info; });
+        renderLocks = M.chapterLocks(b);
         const html = list.filter(chapterMatches).map(ch => renderChapter(ch, infos)).join("");
         container.innerHTML = html || `<p class="muted pad">Nic neodpovídá hledání.</p>`;
     }
@@ -870,7 +873,7 @@
      * (z 240 na 140 px), potom sloupce dál až na 40 px. Teprve když nestačí ani to (telefon na šířku),
      * zůstane vodorovné posouvání.
      */
-    const FINAL_W = 32; // zaškrtávátko „konečná“ v posledním sloupci (musí odpovídat --act v css/app.css)
+    const FINAL_W = 32; // zámek zamčené položky / kapitoly v posledním sloupci (musí odpovídat --act v css/app.css)
     const NAME_W = 240, NAME_W_MIN = 140, X_SCALE_MID = 0.5, GAP = 24; // vodorovná mezera mezi sloupci tabulky (musí odpovídat column-gap v css/app.css)
     let colLayout = { area: 0, tracks: new Map() };
     let layoutSpecs = [];
@@ -1026,12 +1029,13 @@
         const rights = store.chapterRights(b, info.root.id);
         const cols = tableColumns(info.root, rights);
         const hid = viewHidden(rights);
-        const menu = canEdit() && (rights.structure || rights.columns || canManageBudget());
+        const lock = renderLocks.get(ch.id) || null; // zamčená kapitola (ona sama nebo nadřazená): vše pod ní jen pro čtení
+        const menu = canEdit() && (rights.structure || rights.columns || canManageBudget() || rights.finalize);
         const move = canEdit() && rights.structure && info.depth > 1; // hlavní kapitoly tažením nepřesouváme
         return `
         <article class="chapter depth-${Math.min(info.depth, 4)}" style="--lvl:${info.depth - 1};${info.depth === 1 ? xcolsStyle(ch) : ""}" data-chapter="${esc(ch.id)}">
             ${info.depth === 1 ? renderColumnHead(ch, info.kind) : ""}
-            <div class="row chapter-row${collapsed ? " collapsed" : ""}${move ? " can-move" : ""}${linkFocus && linkFocus.chapter === ch.id ? " is-linked" : ""}">
+            <div class="row chapter-row${collapsed ? " collapsed" : ""}${M.isChapterFinal(ch) ? " is-locked" : ""}${move ? " can-move" : ""}${linkFocus && linkFocus.chapter === ch.id ? " is-linked" : ""}">
                 ${move ? `<span class="grip" data-grip-chapter="${esc(ch.id)}" title="Přetažením přesunete podkapitolu, i mezi položky; puštěním doprostřed záhlaví jiné podkapitoly ji do ní vnoříte" aria-hidden="true"></span>` : ""}
                 <button type="button" class="toggle" data-action="toggle" data-id="${esc(ch.id)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? "Rozbalit" : "Sbalit"} kapitolu">${collapsed ? "▸" : "▾"}</button>
                 <span class="c-num">${esc(info.number)}</span>
@@ -1040,14 +1044,14 @@
                 </span>
                 ${extraCells(cols, null, ch)}
                 ${amountCells(info.root, info.kind, t.allocated, t.spent, hid)}
-                <button type="button" class="icon-btn more${menu ? "" : " more-link"}" data-action="chapter-menu" data-id="${esc(ch.id)}" aria-label="${menu ? "Akce" : "Odkaz na"} kapitoly ${esc(info.number)}">⋯</button>
+                <span class="c-act">${M.isChapterFinal(ch) ? lockMark("Zamčená kapitola – vše v ní je jen pro čtení") : ""}<button type="button" class="icon-btn more${menu ? "" : " more-link"}" data-action="chapter-menu" data-id="${esc(ch.id)}" aria-label="${menu ? "Akce" : "Odkaz na"} kapitoly ${esc(info.number)}">⋯</button></span>
             </div>
             ${collapsed ? "" : `
             <div class="chapter-body">
                 ${M.entries(ch).map(e => e.type === "item"
-                    ? (shownItems.has(e.index) ? renderItem(b, e.item, M.itemNumber(info, ch, e.index), info, rights, cols, hid) : "")
+                    ? (shownItems.has(e.index) ? renderItem(b, e.item, M.itemNumber(info, ch, e.index), info, rights, cols, hid, lock) : "")
                     : (children.includes(e.chapter) ? renderChapter(e.chapter, infos) : "")).join("")}
-                ${rights.structure ? `<div class="row add-row">
+                ${rights.structure && !lock ? `<div class="row add-row">
                     <button type="button" class="btn btn-ghost btn-sm" data-action="add-item" data-id="${esc(ch.id)}">+ Položka</button>
                     <button type="button" class="btn btn-ghost btn-sm" data-action="add-sub" data-id="${esc(ch.id)}">+ Podkapitola</button>
                 </div>` : ""}
@@ -1055,32 +1059,34 @@
         </article>`;
     }
 
-    /** Zobrazí se v řádcích položek sloupec „konečná“ (někdo smí uzamykat, nebo je některá položka uzamčená)? */
+    /** Je v rozpočtu něco zamčené (položka nebo kapitola)? Pak má poslední sloupec místo na zámek. */
     function hasFinalColumn(b) {
         let any = false;
-        M.walkChapters(b, ch => { if (!any && ch.items.some(M.isFinal)) any = true; });
-        return any || (canEdit() && ["expense", "income"].some(k => b[k].some(r => store.chapterRights(b, r.id).finalize)));
+        M.walkChapters(b, ch => { if (!any && (M.isChapterFinal(ch) || ch.items.some(M.isFinal))) any = true; });
+        return any;
     }
 
-    /** Poslední buňka řádku položky: zaškrtávátko „konečná“ (nebo zámek pro ostatní) a menu ⋯. */
+    /** Obrysový zámek na konci řádku zamčené položky nebo kapitoly (zamyká a odemyká se z nabídky ⋯). */
+    function lockMark(title) {
+        return `<span class="final-lock" title="${esc(title)}" role="img" aria-label="${esc(title)}">${lineIcon("lock")}</span>`;
+    }
+
+    /** Poslední buňka řádku položky: zámek zamčené položky a menu ⋯. */
     function itemActions(it, number, rights, menu) {
-        const final = M.isFinal(it);
-        const fin = canEdit() && rights.finalize
-            ? `<label class="final-check" title="${final ? "Konečná položka – jen pro čtení. Odškrtnutím ji znovu povolíte upravovat." : "Označit jako konečnou – položka bude jen pro čtení"}"><input type="checkbox" data-final-item="${esc(it.id)}"${final ? " checked" : ""} aria-label="Položka ${esc(number)} je konečná"></label>`
-            : final ? `<span class="final-lock" title="Konečná položka – jen pro čtení">${lineIcon("lock")}</span>` : "";
+        const fin = M.isFinal(it) ? lockMark("Zamčená položka – jen pro čtení") : "";
         // ⋯ má každý (aspoň „Kopírovat odkaz“); kdo nemůže nic měnit, vidí ho jen při najetí myší / tlumeně
         const more = `<button type="button" class="icon-btn more${menu ? "" : " more-link"}" data-action="item-menu" data-id="${esc(it.id)}" aria-label="${menu ? "Akce" : "Odkaz na"} položky ${esc(number)}">⋯</button>`;
         return `<span class="c-act">${fin}${more}</span>`;
     }
 
-    function renderItem(b, it, number, info, rights, cols, hid) {
+    function renderItem(b, it, number, info, rights, cols, hid, lock) {
         const name = esc(it.name) || '<em class="muted">(bez názvu)</em>';
-        const final = M.isFinal(it);
+        const final = M.isFinal(it) || !!lock; // vlastní zámek nebo zamčená kapitola nad položkou
         const edit = M.canEditAnyField(rights);
-        const open = edit && !final; // okno položky jen pro toho, kdo v ní smí něco měnit (ne v uzavřeném roce, ne konečná)
-        const move = canEdit() && rights.structure; // i konečnou položku lze přesouvat
-        const menu = edit && (!final || rights.structure); // u konečné jen přesuny a vložení pod
-        const diff = canEdit() && rights.allocated && !hid.has("allocated") ? M.settleDiff(info.kind, it) : 0;
+        const open = edit && !final; // okno položky jen pro toho, kdo v ní smí něco měnit (ne v uzavřeném roce, ne zamčená)
+        const move = canEdit() && rights.structure; // i zamčenou položku lze přesouvat (v zamčené kapitole jen v jejím rámci)
+        const menu = edit && (!final || rights.structure) || canEdit() && rights.finalize && !lock;
+        const diff = canEdit() && rights.allocated && !hid.has("allocated") && !lock ? M.settleDiff(info.kind, it) : 0;
         return `
             <div class="row item-row${M.isOverspent(info.kind, it.allocated, it.spent) ? " is-over" : ""}${final ? " is-final" : ""}${move ? " can-move" : ""}${linkFocus && linkFocus.item === it.id ? " is-linked" : ""}" data-item="${esc(it.id)}">
                 ${move ? `<span class="grip" data-grip="${esc(it.id)}" title="Přetažením přesunete položku (i do jiné kapitoly)" aria-hidden="true"></span>` : ""}
@@ -1615,7 +1621,7 @@
         ["note", "Poznámka", "Měnit poznámku"],
         ["structure", "Položky a podkapitoly", "Přidávat, mazat, přejmenovávat a přesouvat položky a podkapitoly"],
         ["columns", "Spravovat sloupce", "Přidávat, mazat, upravovat a přehazovat volitelné sloupce kapitoly"],
-        ["finalize", "Uzamykat položky", "Označit položku jako konečnou (zaškrtávátko na konci řádku) – pak je jen pro čtení"]
+        ["finalize", "Uzamykat položky a kapitoly", "Zamknout položku nebo kapitolu (nabídka ⋯ / podržení řádku) – pak je jen pro čtení i se vším pod ní"]
     ];
     const RIGHT_DEFAULTS = { allocated: true, extra: true, note: true, structure: true, columns: false, finalize: false };
     /** Výchozí podrobná práva (bez nastavení): správce rozpočtu smí vše, úpravy vše kromě sloupců a čerpání po zdrojích. */
@@ -1979,7 +1985,7 @@
                 <p class="muted small">Co smí role s právem <b>úpravy</b> nebo <b>správce rozpočtu</b> v jednotlivých hlavních kapitolách (platí i pro jejich podkapitoly) a které sloupce nevidí.
                 Bez nastavení platí výchozí stav: úpravy smí vše kromě správy sloupců, čerpání po zdrojích a uzamykání položek, správce rozpočtu smí vše; nic není skryté. Zdroje mění jen správce rozpočtu a administrátor.
                 <b>Čerpání po zdrojích</b>: <i>nevidí</i> = role vidí jen součet ve sloupci Vyčerpáno, <i>vidí</i> = v okně položky vidí čerpání z jednotlivých zdrojů (položek ve zdrojích), <i>mění</i> = může ho i zadávat (jen s právem úpravy, u práva čtení platí jako <i>vidí</i>).
-                <b>Uzamykat položky</b> = na konci řádku položky je zaškrtávátko „konečná“; konečná položka je pro všechny jen pro čtení, jen alokaci lze vyrovnat s vyčerpáním (tlačítko na částce, smí ten, kdo mění alokaci).
+                <b>Uzamykat položky a kapitoly</b> = v nabídce ⋯ (na telefonu podržením řádku) je „Zamknout“ / „Odemknout“; zamčená položka je pro všechny jen pro čtení, jen alokaci lze vyrovnat s vyčerpáním (tlačítko na částce, smí ten, kdo mění alokaci). Zamčená kapitola zamyká vše pod sebou (položky i podkapitoly).
                 Nastavení patří rozpočtu roku ${esc(ui.year)}; při založení dalšího roku kopií se přenese. Skryté sloupce se jen nezobrazují.
                 <b>Správa roků</b> = role smí ve výběru roku rok přejmenovat, smazat, uzavřít a odemknout (uzavřený rok je pro všechny jen ke čtení); platí pro celou roli bez ohledu na vybraný rozpočet.</p>
                 <div class="rights-pick">
@@ -3221,7 +3227,7 @@
         const cols = f.chapterInfo.root.columns || [];
         const rights = store.chapterRights(b, f.chapterInfo.root.id);
         if (!M.canEditAnyField(rights)) return; // bez práva úprav (i v uzavřeném roce) se okno neotevírá
-        if (M.isFinal(f.item)) { toast("Položka je konečná – je jen pro čtení."); return; }
+        if (M.isItemLocked(b, itemId)) { toast("Položka je zamčená – je jen pro čtení."); return; }
         openDialog({
             title: "Položka " + M.itemNumber(f.chapterInfo, f.chapter, f.index),
             body: itemForm(f.item, cols, kind, rights),
@@ -3298,7 +3304,7 @@
         if (f === "allocated") return "Alokováno";
         if (f === "spent") return "Vyčerpáno";
         if (f === "note") return "Poznámka";
-        if (f === "final") return "Konečná";
+        if (f === "final") return "Zamčeno";
         if (f.startsWith("extra:")) {
             const fc = b ? M.findColumn(b, f.slice(6)) : null;
             return "Sloupec „" + ((fc && fc.column.name) || e.detail || "smazaný sloupec") + "“";
@@ -3348,8 +3354,8 @@
         if (e.action === "insert") return esc("Přidána " + what + " ") + subject;
         if (e.action === "delete") return esc("Smazána " + what + " ") + subject;
         if (e.action === "move") return esc("Přesunuta " + what + " ") + subject + esc(" z " + place(e.old_value) + " do " + place(e.new_value));
+        if (e.field === "final") return esc((e.new_value === true ? "Zamčena " : "Odemčena ") + what + " ") + subject + (e.new_value === true ? esc(isItem ? " (jen pro čtení)" : " (vše v ní jen pro čtení)") : "");
         if (!isItem) return esc("Přejmenována kapitola ") + subject + ": " + changeOf();
-        if (e.field === "final") return esc(e.new_value === true ? "Uzamčena položka " : "Odemčena položka ") + subject + (e.new_value === true ? esc(" (konečná, jen pro čtení)") : "");
         return esc("Upravena položka ") + subject + " · " + esc(historyFieldLabel(e, b)) + ": " + changeOf();
     }
 
@@ -3558,22 +3564,29 @@
         const num = M.itemNumber(f.chapterInfo, f.chapter, f.index);
         const version = f.item.version;
         const rights = store.chapterRights(b, f.chapterInfo.root.id);
-        const final = M.isFinal(f.item); // konečná položka: jen přesuny a vložení nové pod ni (ne úpravy a smazání)
+        const lock = M.chapterLock(b, f.chapter.id); // zamčená kapitola nad položkou: jen posun v jejím rámci
+        const final = M.isFinal(f.item); // zamčená položka: jen přesuny a vložení nové pod ni (ne úpravy a smazání)
         const at = M.entryPos(b, itemId); // posun o jedno místo mezi položkami a podkapitolami
         const edit = M.canEditAnyField(rights); // stejně jako ⋯ v řádku (renderItem)
         const structure = edit && rights.structure;
-        const own = (edit && !final ? [{ label: "Upravit", value: "edit" }] : []).concat(structure ? [
+        const shift = [
             { label: "Posunout nahoru", value: "up", disabled: at.index === 0 },
             { label: "Posunout dolů", value: "down", disabled: at.index === at.count - 1 }
-        ].concat(final ? [{ label: "Přesunout do jiné kapitoly…", value: "move" }, { label: "Vložit novou položku pod", value: "insert" }] : [
+        ];
+        const own = lock ? (structure ? shift : []) : (edit && !final ? [{ label: "Upravit", value: "edit" }] : []).concat(structure ? shift.concat([
             { label: "Přesunout do jiné kapitoly…", value: "move" },
-            { label: "Vložit novou položku pod", value: "insert" },
-            { sep: true },
-            { label: "Smazat položku", value: "delete", danger: true }
+            { label: "Vložit novou položku pod", value: "insert" }
         ]) : []);
+        // zamykání: jen s právem uzamykat a ne pod zamčenou kapitolou (tam rozhoduje zámek kapitoly)
+        const lockEntries = lock
+            ? [{ label: "Zamčeno kapitolou " + M.findChapter(b, lock.id).number + " " + (lock.name || ""), value: "locked", disabled: true }]
+            : canEdit() && rights.finalize ? [final ? { label: "Odemknout položku", value: "unlock" } : { label: "Zamknout položku", value: "lock" }] : [];
+        const del = !lock && !final && structure ? [{ label: "Smazat položku", value: "delete", danger: true }] : [];
+        const rest = [own, lockEntries, del].filter(g => g.length).reduce((acc, g) => acc.concat(acc.length ? [{ sep: true }] : [], g), []);
         const choice = await actionSheet(num + " " + (f.item.name || "Položka"),
-            [{ label: "Kopírovat odkaz", value: "link" }].concat(own.length ? [{ sep: true }] : [], own));
-        if (choice === "link") copyLink({ view: "budget", year: ui.year, budget: budgetRef(b), item: itemId }, "položku");
+            [{ label: "Kopírovat odkaz", value: "link" }].concat(rest.length ? [{ sep: true }] : [], rest));
+        if (choice === "lock" || choice === "unlock") setItemLock(itemId, choice === "lock");
+        else if (choice === "link") copyLink({ view: "budget", year: ui.year, budget: budgetRef(b), item: itemId }, "položku");
         else if (choice === "edit") editItemDialog(itemId);
         else if (choice === "up") runSafe("Položka posunuta nahoru", () => store.shiftItem(currentBudget(), itemId, -1));
         else if (choice === "down") runSafe("Položka posunuta dolů", () => store.shiftItem(currentBudget(), itemId, 1));
@@ -3597,14 +3610,23 @@
         }
     }
 
-    /** Zaškrtávátko „konečná“ na konci řádku: uzamkne položku (jen pro čtení) nebo ji odemkne. */
-    async function toggleItemFinal(input) {
+    /** Zamknutí položky (jen pro čtení) nebo odemknutí – z nabídky ⋯ / podržením řádku. */
+    async function setItemLock(itemId, final) {
         const b = currentBudget();
-        const f = b && M.findItem(b, input.getAttribute("data-final-item"));
+        const f = b && M.findItem(b, itemId);
         if (!f) return;
-        const final = input.checked;
-        await runSafe(final ? "Položka označena jako konečná (jen pro čtení)" : "Položka znovu upravitelná",
-            () => store.setItemFinal(currentBudget(), f.item.id, final, f.item.version));
+        await runSafe(final ? "Položka zamčena (jen pro čtení)" : "Položka odemčena",
+            () => store.setItemFinal(currentBudget(), itemId, final, f.item.version));
+        render();
+    }
+
+    /** Zamknutí kapitoly (vše pod ní jen pro čtení) nebo odemknutí. */
+    async function setChapterLock(chapterId, final) {
+        const b = currentBudget();
+        const f = b && M.findChapter(b, chapterId);
+        if (!f) return;
+        await runSafe(final ? "Kapitola zamčena – vše v ní je jen pro čtení" : "Kapitola odemčena",
+            () => store.setChapterFinal(currentBudget(), chapterId, final, f.chapter.version));
         render();
     }
 
@@ -3636,7 +3658,7 @@
         const none = !usable.length
             ? `<p class="form-error">${targets.length
                 ? "Žádná jiná položka této kapitoly nemá nevyčerpanou alokaci. Nejdřív ji navyšte nebo uvolněte jinde."
-                : "V kapitole není jiná upravitelná položka, se kterou by šlo alokaci vyrovnat. Přidejte položku, nebo zrušte označení konečné u jiné."}</p>`
+                : "V kapitole není jiná upravitelná položka, se kterou by šlo alokaci vyrovnat. Přidejte položku, nebo odemkněte jinou položku."}</p>`
             : "";
         await openDialog({
             title: "Vyrovnat alokaci",
@@ -4198,22 +4220,33 @@
         // hlavní kapitolu přesouvá a maže jen správce rozpočtu (s právem ke struktuře); podkapitoly ten, kdo smí měnit strukturu
         const place = f.depth === 1 ? canManageBudget() && rights.structure : rights.structure;
         const at = M.entryPos(b, chapterId); // podkapitola: místo mezi položkami a podkapitolami (hlavní: null)
+        // zamčená kapitola (ona sama nebo nadřazená): bez úprav, přidávání a mazání; posun ano,
+        // přesun jinam jen u kapitoly zamčené sama (s celým obsahem), ne z kapitoly zamčené nadřazenou
+        const lock = M.chapterLock(b, chapterId);
+        const inherited = lock && lock !== f.chapter;
+        const locked = lock || M.subtreeLock(f.chapter); // obsahuje zamčenou podkapitolu → nelze smazat
         const entries = [];
         const edit = canEdit() && (rights.structure || rights.columns || canManageBudget());
-        if (edit && rights.structure) entries.push(
+        if (edit && rights.structure && !lock) entries.push(
             { label: "Upravit název a údaje", value: "edit" },
             { label: "Přidat položku", value: "add-item" },
             { label: "Přidat podkapitolu", value: "add-sub" });
         if (edit && place) entries.push(
             { label: "Posunout nahoru", value: "up", disabled: (at ? at.index : f.index) === 0 },
-            { label: "Posunout dolů", value: "down", disabled: at ? at.index === at.count - 1 : f.index === f.siblings.length - 1 },
-            { label: "Přesunout jinam…", value: "move" });
+            { label: "Posunout dolů", value: "down", disabled: at ? at.index === at.count - 1 : f.index === f.siblings.length - 1 });
+        if (edit && place && !inherited) entries.push({ label: "Přesunout jinam…", value: "move" });
         if (edit && (rights.columns || canManageBudget())) entries.push({ label: "Sloupce kapitoly…", value: "columns" });
-        if (edit && place) entries.push({ sep: true }, { label: "Smazat kapitolu", value: "delete", danger: true });
+        if (inherited) entries.push({ sep: true }, { label: "Zamčeno kapitolou " + M.findChapter(b, lock.id).number + " " + (lock.name || ""), value: "locked", disabled: true });
+        else if (canEdit() && rights.finalize) entries.push({ sep: true }, M.isChapterFinal(f.chapter)
+            ? { label: "Odemknout kapitolu", value: "unlock" }
+            : { label: "Zamknout kapitolu", value: "lock" });
+        if (edit && place && !locked) entries.push({ sep: true }, { label: "Smazat kapitolu", value: "delete", danger: true });
+        if (entries.length && entries[0].sep) entries.shift();
         if (entries.length) entries.unshift({ sep: true });
         entries.unshift({ label: "Kopírovat odkaz", value: "link" });
         const choice = await actionSheet(f.number + " " + (f.chapter.name || "Kapitola"), entries);
-        if (choice === "link") copyLink({ view: "budget", year: ui.year, budget: budgetRef(b), chapter: chapterId }, "kapitolu");
+        if (choice === "lock" || choice === "unlock") setChapterLock(chapterId, choice === "lock");
+        else if (choice === "link") copyLink({ view: "budget", year: ui.year, budget: budgetRef(b), chapter: chapterId }, "kapitolu");
         else if (choice === "edit") editChapterDialog(chapterId);
         else if (choice === "add-item") addItemDialog(chapterId);
         else if (choice === "add-sub") addChapterDialog(f.kind, chapterId);
@@ -4909,6 +4942,59 @@
 
     let suppressTabClick = false; // po podržení prstu nepřepínat rozpočet uvolněním
 
+    /**
+     * Podržení prstu na řádku položky nebo kapitoly otevře stejnou nabídku jako ⋯ (zamknout / odemknout, úpravy…).
+     * Myš (pravé tlačítko) nechává nabídku prohlížeče; úchyt pro přetažení a tlačítka v řádku se neberou.
+     */
+    function setupRowMenu() {
+        const rowOf = t => {
+            if (!t || !t.closest || !t.closest("#main") || t.closest("[data-grip], [data-grip-chapter], input, select, textarea, .settle-btn")) return null;
+            return t.closest(".item-row[data-item], .chapter-row");
+        };
+        const openFor = row => {
+            if ($("dialog").open) return;
+            if (row.classList.contains("item-row")) itemMenu(row.getAttribute("data-item"));
+            else { const art = row.closest("[data-chapter]"); if (art) chapterMenu(art.getAttribute("data-chapter")); }
+        };
+        let timer = null, start = null, lastTouch = 0, suppress = 0, fired = false;
+        const cancel = () => { clearTimeout(timer); timer = null; };
+        document.addEventListener("touchstart", e => {
+            lastTouch = Date.now();
+            fired = false;
+            suppress = 0; // nový dotyk (např. na tlačítko otevřené nabídky) už se nepotlačuje
+            const row = e.touches.length === 1 ? rowOf(e.target) : null;
+            cancel();
+            if (!row) return;
+            start = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+            timer = setTimeout(() => {
+                timer = null;
+                if (itemDrag) return;
+                suppress = Date.now();
+                fired = true;
+                if (navigator.vibrate) { try { navigator.vibrate(10); } catch (_) { /* nepodstatné */ } }
+                openFor(row);
+            }, 550);
+        }, { passive: true });
+        document.addEventListener("touchmove", e => {
+            if (!timer || !start) return;
+            const t = e.touches[0];
+            if (Math.abs(t.clientX - start.x) > 10 || Math.abs(t.clientY - start.y) > 10) cancel();
+        }, { passive: true });
+        // po podržení zvednutí prstu nesmí „kliknout“ (ani na tlačítko nabídky, která se pod prstem otevřela)
+        document.addEventListener("touchend", e => { cancel(); if (fired) { fired = false; e.preventDefault(); } }, { passive: false });
+        document.addEventListener("touchcancel", cancel, { passive: true });
+        document.addEventListener("dragstart", cancel);
+        // Android po podržení vyvolá i contextmenu: nabídku prohlížeče potlačit (naše už je otevřená)
+        document.addEventListener("contextmenu", e => {
+            if (Date.now() - lastTouch < 1500 && rowOf(e.target)) e.preventDefault();
+        });
+        // „klik“ po uvolnění prstu nesmí otevřít okno položky ani přepnout sbalení
+        document.addEventListener("click", e => {
+            if (suppress && Date.now() - suppress < 800) { e.preventDefault(); e.stopPropagation(); }
+            suppress = 0;
+        }, true);
+    }
+
     function setupBudgetMenu() {
         const tabOf = t => t && t.closest ? t.closest('#budgetTabs [data-action="select-budget"]') : null;
         const openFor = (tab, x, y) => {
@@ -5060,6 +5146,7 @@
             if (e.data && e.data.type === "open-url" && e.data.url) navigateToUrl(e.data.url);
         });
         setupBudgetMenu();
+        setupRowMenu();
         setupDialog();
         setupBell();
         setupColumnDrag();
@@ -5090,9 +5177,6 @@
             else if (e.target.name && e.target.name.indexOf("n_") === 0) onNotifyChange(e.target);
         });
         $("adminView").addEventListener("change", onAdminChange);
-        $("main").addEventListener("change", e => {
-            if (e.target.hasAttribute && e.target.hasAttribute("data-final-item")) toggleItemFinal(e.target);
-        });
         $("adminView").addEventListener("submit", onAdminSubmit);
         $("adminView").addEventListener("input", e => {
             if (e.target.id === "as_warn" && $("as_warn_show")) $("as_warn_show").textContent = e.target.value;

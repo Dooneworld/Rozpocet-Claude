@@ -886,3 +886,46 @@ test("odkaz v adrese: rok, rozpočet, položka, kapitola a zpět", () => {
     assert.deepEqual(M.parseLink(`#/2026/${B}/`), { view: "budget", year: 2026, budget: B });
     assert.equal(M.linkHash({ view: "budget", year: null, budget: B }), "");
 });
+
+test("zamčená kapitola zamyká vše pod sebou, vlastní zámek položky zůstává", () => {
+    const { b, c1, c2, a, bb, c } = fixture();
+    const sub = M.addChapter(b, "expense", c1.id, { name: "Brigády" });
+    const x = M.addItem(b, sub.id, { name: "Léto", allocated: 100 });
+    M.setChapterFinal(b, c1.id, true);
+    assert.ok(M.isChapterFinal(c1));
+    assert.equal(M.chapterLock(b, sub.id), c1, "zámek se dědí do podkapitol");
+    assert.equal(M.chapterLock(b, c2.id), null);
+    assert.ok(M.isItemLocked(b, x.id) && M.isItemLocked(b, a.id) && !M.isItemLocked(b, c.id));
+    assert.throws(() => M.updateItem(b, x.id, { name: "Zima" }), /je uzamčená/);
+    assert.throws(() => M.deleteItem(b, a.id), /je uzamčená/);
+    assert.throws(() => M.addItem(b, sub.id, { name: "Nová" }), /je uzamčená/);
+    assert.throws(() => M.addChapter(b, "expense", c1.id, { name: "Nová" }), /je uzamčená/);
+    assert.throws(() => M.updateChapter(b, sub.id, { name: "Jiný" }), /je uzamčená/);
+    M.updateChapter(b, sub.id, { name: "Brigády" }); // beze změny názvu projde
+    assert.throws(() => M.deleteChapter(b, sub.id), /je uzamčená/);
+    assert.throws(() => M.moveItem(b, c.id, c1.id), /je uzamčená/, "do zamčené nic");
+    assert.throws(() => M.moveItem(b, a.id, c2.id), /je uzamčená/, "ze zamčené nic");
+    assert.throws(() => M.moveChapter(b, sub.id, { parentId: c2.id }), /je uzamčená/);
+    assert.throws(() => M.settleItem(b, a.id, bb.id), /je uzamčená/);
+    M.shiftItem(b, a.id, 1); // pořadí v kapitole smí
+    M.updateItem(b, c.id, { name: "Nájem 2" });
+    // zamčená podkapitola: nadřazenou nelze smazat, ji samu lze přesunout jako celek
+    M.setChapterFinal(b, c1.id, false);
+    M.setChapterFinal(b, sub.id, true);
+    assert.equal(M.subtreeLock(c1), sub);
+    assert.throws(() => M.deleteChapter(b, c1.id), /je uzamčená/);
+    M.moveChapter(b, sub.id, { parentId: c2.id });
+    assert.equal(M.findChapter(b, sub.id).parent, c2);
+    M.updateItem(b, a.id, { name: "Mzdy 2" });
+    // vlastní zámek položky platí dál i po odemčení kapitoly
+    M.setItemFinal(b, x.id, true);
+    M.setChapterFinal(b, sub.id, false);
+    assert.throws(() => M.updateItem(b, x.id, { name: "Zima" }), /konečná/);
+    // kopie začíná odemčená, import zámek zachová
+    M.setChapterFinal(b, c2.id, true);
+    const copy = M.copyBudgetStructure(b);
+    assert.ok(copy.expense.every(ch => !ch.final));
+    const json = JSON.parse(JSON.stringify(b));
+    const norm = M.normalizeState({ version: 3, years: [{ year: 2026, budgets: [json] }] });
+    assert.ok(norm.years[0].budgets[0].expense[1].final);
+});

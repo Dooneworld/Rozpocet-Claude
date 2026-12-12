@@ -555,6 +555,7 @@
     function settleItem(budget, itemId, otherId) {
         const f = findItem(budget, itemId);
         if (!f) throw new Error("Položka neexistuje.");
+        checkChapterUnlocked(budget, f.chapter.id);
         const diff = settleDiff(f.chapterInfo.kind, f.item);
         if (!diff) throw new Error("Položku není potřeba vyrovnat.");
         const o = f.chapter.items.find(it => it.id === otherId && it.id !== itemId);
@@ -571,6 +572,55 @@
         const f = findItem(budget, itemId);
         if (!f) throw new Error("Položka neexistuje.");
         if (final) f.item.final = true; else delete f.item.final;
+    }
+
+    // ------------------------------------------------------------ zamčené kapitoly (migrace 046)
+
+    /**
+     * Zamčená kapitola zamyká vše pod sebou (položky i podkapitoly). Vlastní zámek položky zůstává samostatný,
+     * po odemčení kapitoly má položka zase svůj stav.
+     */
+    function isChapterFinal(chapter) { return !!(chapter && chapter.final); }
+
+    /** Mapa id kapitoly → nejbližší zamčená kapitola (ona sama nebo nadřazená); nezamčené kapitoly v mapě nejsou. */
+    function chapterLocks(budget) {
+        const map = new Map();
+        walkChapters(budget, (ch, info) => {
+            const up = info.parent ? map.get(info.parent.id) : null;
+            const lock = isChapterFinal(ch) ? ch : up || null;
+            if (lock) map.set(ch.id, lock);
+        });
+        return map;
+    }
+
+    /** Nejbližší zamčená kapitola nad kapitolou (včetně ní), nebo null. */
+    function chapterLock(budget, chapterId) { return chapterLocks(budget).get(chapterId) || null; }
+
+    /** Zamčená kapitola v podstromu kapitoly (ona sama nebo některá podkapitola), nebo null. */
+    function subtreeLock(chapter) {
+        if (isChapterFinal(chapter)) return chapter;
+        for (const c of chapter.children) { const l = subtreeLock(c); if (l) return l; }
+        return null;
+    }
+
+    function lockedMessage(lock) {
+        return "Kapitola „" + (lock.name || "(bez názvu)") + "“ je uzamčená – je jen pro čtení. Nejdřív ji odemkněte.";
+    }
+    function checkChapterUnlocked(budget, chapterId) {
+        const lock = chapterLock(budget, chapterId);
+        if (lock) throw new Error(lockedMessage(lock));
+    }
+
+    /** Je položka jen pro čtení (vlastní zámek nebo zamčená kapitola nad ní)? */
+    function isItemLocked(budget, itemId) {
+        const f = findItem(budget, itemId);
+        return !!f && (isFinal(f.item) || !!chapterLock(budget, f.chapter.id));
+    }
+
+    function setChapterFinal(budget, chapterId, final) {
+        const f = findChapter(budget, chapterId);
+        if (!f) throw new Error("Kapitola neexistuje.");
+        if (final) f.chapter.final = true; else delete f.chapter.final;
     }
 
     /**
@@ -855,6 +905,7 @@
         const ids = {};
         walkChapters(copy, ch => {
             ch.id = uid();
+            delete ch.final; // kopie začíná odemčená
             ch.items.forEach(it => {
                 const id = uid();
                 ids[it.id] = id;
@@ -1018,6 +1069,7 @@
         if (parentId) {
             const p = findChapter(budget, parentId);
             if (!p) throw new Error("Nadřazená kapitola neexistuje.");
+            checkChapterUnlocked(budget, parentId);
             ch.at = p.chapter.items.length; // na konec kapitoly (za položky i podkapitoly)
             p.chapter.children.push(ch);
         } else {
@@ -1031,6 +1083,7 @@
     function updateChapter(budget, chapterId, data) {
         const f = findChapter(budget, chapterId);
         if (!f) throw new Error("Kapitola neexistuje.");
+        if (data.name !== undefined && String(data.name) !== f.chapter.name) checkChapterUnlocked(budget, chapterId);
         if (data.name !== undefined) f.chapter.name = String(data.name);
         return f.chapter;
     }
@@ -1042,6 +1095,8 @@
         if (f.depth === 1 && f.siblings.length === 1) {
             throw new Error("Nelze smazat poslední " + (f.kind === KIND.INCOME ? "kapitolu zdrojů" : "výdajovou kapitolu") + ".");
         }
+        const lock = chapterLock(budget, chapterId) || subtreeLock(f.chapter);
+        if (lock) throw new Error(lockedMessage(lock));
         const items = subtreeItems(f.chapter);
         if (f.kind === KIND.INCOME) checkSourcesUnused(budget, items, "kapitolu smazat");
         checkPlanMove(budget, f.kind, null, chapterTotals(f.chapter).allocated);
@@ -1052,6 +1107,7 @@
     function addItem(budget, chapterId, data, position) {
         const f = findChapter(budget, chapterId);
         if (!f) throw new Error("Kapitola neexistuje.");
+        checkChapterUnlocked(budget, chapterId);
         const it = createItem(data);
         if (isNaN(it.allocated) || isNaN(it.spent)) throw new Error("Neplatná částka.");
         if (f.kind !== KIND.EXPENSE) it.sources = {};
@@ -1067,6 +1123,7 @@
     function updateItem(budget, itemId, data) {
         const f = findItem(budget, itemId);
         if (!f) throw new Error("Položka neexistuje.");
+        checkChapterUnlocked(budget, f.chapter.id);
         checkNotFinal(f.item);
         const next = Object.assign({}, f.item);
         ["name", "note"].forEach(k => {
@@ -1100,6 +1157,7 @@
     function deleteItem(budget, itemId) {
         const f = findItem(budget, itemId);
         if (!f) throw new Error("Položka neexistuje.");
+        checkChapterUnlocked(budget, f.chapter.id);
         checkNotFinal(f.item);
         if (f.chapterInfo.kind === KIND.INCOME) checkSourcesUnused(budget, [f.item], "položku smazat");
         checkPlanMove(budget, f.chapterInfo.kind, null, f.item.allocated);
@@ -1191,6 +1249,10 @@
         if (!f) throw new Error("Položka neexistuje.");
         const t = findChapter(budget, targetChapterId);
         if (!t) throw new Error("Cílová kapitola neexistuje.");
+        if (t.chapter !== f.chapter) {
+            checkChapterUnlocked(budget, f.chapter.id);
+            checkChapterUnlocked(budget, t.chapter.id);
+        }
         if (t.kind !== f.chapterInfo.kind) {
             if (f.chapterInfo.kind === KIND.INCOME) checkSourcesUnused(budget, [f.item], "položku přesunout do výdajů");
             else checkNoOwnSources([f.item], "ji přesunout do zdrojů");
@@ -1240,6 +1302,15 @@
         const f = findChapter(budget, chapterId);
         if (!f) throw new Error("Kapitola neexistuje.");
         const parentId = target && target.parentId ? target.parentId : null;
+        if (parentId !== (f.parent ? f.parent.id : null)) {
+            // z kapitoly zamčené nadřazenou kapitolou nic nevyjmeme, do zamčené nic nepřesuneme
+            const lock = chapterLock(budget, chapterId);
+            if (lock && lock !== f.chapter) throw new Error(lockedMessage(lock));
+            if (parentId) checkChapterUnlocked(budget, parentId);
+            if (subtreeLock(f.chapter) && moveChapterLostColumns(budget, chapterId, target).length) {
+                throw new Error("Zamčenou kapitolu nelze přesunout pod kapitolu s jinými sloupci – ztratily by se hodnoty jejích položek.");
+            }
+        }
         let destList, destKind, destRoot = null, destParent = null;
         if (parentId) {
             if (isInSubtree(f.chapter, parentId)) throw new Error("Kapitolu nelze přesunout do jejího vlastního podstromu.");
@@ -1419,6 +1490,7 @@
     function normalizeChapter(c, columns, map) {
         const ch = createChapter(c);
         if (c.id) ch.id = String(c.id);
+        if (c.final) ch.final = true;
         const ids = new Set((columns || []).map(x => x.id));
         ch.items = (c.items || []).map(i => {
             const it = createItem(i);
@@ -1446,6 +1518,7 @@
         const colCur = c => c && columnKind(c) === "currency" ? columnCurrency(c) : "";
         const infos = {};
         walkChapters(budget, (ch, info) => { infos[ch.id] = info; });
+        const locks = chapterLocks(budget);
         const emit = ch => {
             const info = infos[ch.id];
             const t = chapterTotals(ch);
@@ -1462,7 +1535,7 @@
                 const it = e.item;
                 rows.push({
                     type: "item", kind: info.kind, depth: info.depth + 1, number: itemNumber(info, ch, e.index), name: it.name, root: info.root.id,
-                    allocated: it.allocated, spent: it.spent, remaining: round2(it.allocated - it.spent), note: it.note, final: !!it.final,
+                    allocated: it.allocated, spent: it.spent, remaining: round2(it.allocated - it.spent), note: it.note, final: !!it.final || locks.has(ch.id),
                     extra: cols.map(c => {
                         if (!c) return "";
                         const v = it.extra[c.id] || "";
@@ -2425,7 +2498,7 @@
         createState, createBudget, createChapter, createItem,
         getYear, getBudget, walkChapters, findChapter, findItem, itemNumber, isInSubtree, countSubtree,
         slots, entries, entryPos, itemEntryIndex, childEntryIndex,
-        chapterTotals, kindTotals, budgetSummary, isOverspent, isFinal, settleDiff, settleTargets, settleItem, setItemFinal, checkPlan, checkPlanMove, chapterColumnSum,
+        chapterTotals, kindTotals, budgetSummary, isOverspent, isFinal, isChapterFinal, chapterLocks, chapterLock, subtreeLock, isItemLocked, setChapterFinal, settleDiff, settleTargets, settleItem, setItemFinal, checkPlan, checkPlanMove, chapterColumnSum,
         COLUMN_WIDTH, COLUMN_WIDTH_MIN, COLUMN_WIDTH_MAX, columnWidth, widthOf,
         columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder, amountOrderOf,
         addYear, deleteYear, renameYear, copyBudgetStructure, addBudget, newBudgetCode, moveBudget, renameBudget, duplicateBudget, deleteBudget,

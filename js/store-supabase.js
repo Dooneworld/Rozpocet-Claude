@@ -29,7 +29,8 @@
     const toChapter = r => ({
         id: r.id, name: r.name, columns: [],
         amountOrder: M.isAmountOrder(r.amount_order) ? r.amount_order.slice() : M.AMOUNT_COLUMNS.slice(),
-        items: [], children: [], version: r.version, updatedAt: r.updated_at, updatedBy: r.updated_by
+        items: [], children: [], version: r.version, updatedAt: r.updated_at, updatedBy: r.updated_by,
+        final: !!r.final_at // zamčená kapitola = vše pod ní jen pro čtení (migrace 046)
     });
 
     /**
@@ -759,6 +760,10 @@
         /** Uzamčení (konečná položka, jen pro čtení) nebo odemčení. */
         async setItemFinal(b, id, final, version) {
             await this._withConflict("item", id, () => this._rpc("set_item_final", { p_item: id, p_version: version, p_final: !!final }));
+        },
+        /** Uzamčení kapitoly (vše pod ní jen pro čtení) nebo odemčení. */
+        async setChapterFinal(b, id, final, version) {
+            await this._withConflict("chapter", id, () => this._rpc("set_chapter_final", { p_chapter: id, p_version: version, p_final: !!final }));
         },
         /** Vyrovná alokaci položky na vyčerpáno, rozdíl převede na položku otherId stejné kapitoly. */
         async settleItem(b, id, otherId) {
