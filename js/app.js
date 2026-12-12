@@ -2255,8 +2255,16 @@
 
     function stopIdleTimer() { idleArmed = false; }
 
-    /** Minuty nečinnosti, po kterých se odhlásí, nebo 0 (vypnuto / bez databáze). */
+    /** Telefon nebo tablet (i nainstalovaná aplikace) – tam se po nečinnosti neodhlašuje. */
+    function isMobileDevice() {
+        if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
+        if (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "")) return true;
+        return !!(window.matchMedia && window.matchMedia("(pointer: coarse) and (hover: none)").matches);
+    }
+
+    /** Minuty nečinnosti, po kterých se odhlásí, nebo 0 (vypnuto / bez databáze / na mobilu). */
     function idleLimit() {
+        if (isMobileDevice()) return 0;
         return store && store.mode === "remote" && store.user ? appSettings().idleMinutes || 0 : 0;
     }
 
@@ -2335,7 +2343,7 @@
                     <label class="field" for="as_theme"><span>Výchozí motiv</span>
                         <select id="as_theme" name="defaultTheme">${THEMES.map(t => `<option value="${t.value}"${t.value === s.defaultTheme ? " selected" : ""}>${esc(t.label)}</option>`).join("")}</select></label>
                 </div>
-                <p class="muted small field-hint">Výchozí motiv platí pro uživatele, kteří si v Nastavení vzhled sami nezvolili.</p>
+                <p class="muted small field-hint">Odhlášení po nečinnosti platí jen na počítači, na telefonu a tabletu se neodhlašuje. Výchozí motiv platí pro uživatele, kteří si v Nastavení vzhled sami nezvolili.</p>
                 ${store.passwordResetReady ? `
                 <label class="check" for="as_reset"><input type="checkbox" id="as_reset" name="passwordReset"${s.passwordReset ? " checked" : ""}> Obnova zapomenutého hesla e-mailem</label>
                 <p class="muted small field-hint">Na přihlašovací stránce se objeví „Zapomenuté heslo?“. Zapněte až po nastavení odesílání e-mailů v Supabase (SMTP, návod docs/NASAZENI.md, krok 5c).</p>` : ""}
