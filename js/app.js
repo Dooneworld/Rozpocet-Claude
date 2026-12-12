@@ -2295,13 +2295,12 @@
     }
 
     async function idleLogout() {
-        const minutes = idleLimit();
         idleArmed = false;
         if ($("dialog").open) closeDialog(null); // rozepsaný formulář zůstane jako koncept
         closeBell();
         adminData = null;
         try { await store.signOut(); } catch (e) { /* odhlášení i bez spojení */ }
-        showLogin("Byli jste odhlášeni po " + (minutes === 1 ? "1 minutě" : minutes + " minutách") + " nečinnosti.");
+        showLogin(""); // bez hlášky o odhlášení po nečinnosti (přání uživatele)
     }
 
     function setupIdleLogout() {
