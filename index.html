@@ -53,24 +53,28 @@
 <main id="main">
     <section class="summary" id="summary" aria-label="Souhrn rozpočtu"></section>
 
-    <div class="toolbar">
-        <input type="search" id="searchInput" placeholder="Hledat položku nebo poznámku…" aria-label="Hledat">
-        <button type="button" class="btn btn-ghost" id="expandAllBtn">Rozbalit vše</button>
-        <button type="button" class="btn btn-ghost" id="collapseAllBtn">Sbalit vše</button>
-    </div>
-
     <section class="kind-section" aria-labelledby="expHead">
         <div class="kind-head">
-            <h2 id="expHead">Výdaje</h2>
-            <button type="button" class="btn btn-primary" data-action="add-root" data-kind="expense">+ Kapitola</button>
+            <div class="kind-title">
+                <h2 id="expHead">Výdaje</h2>
+                <button type="button" class="btn btn-primary btn-sm add-root" data-action="add-root" data-kind="expense">+ Kapitola</button>
+            </div>
+            <div class="toolbar">
+                <input type="search" id="searchInput" placeholder="Hledat položku nebo poznámku…" aria-label="Hledat">
+                <button type="button" class="btn btn-ghost tb-btn" id="expandAllBtn" title="Rozbalit vše"><span class="tb-icon" data-icon="unfold"></span><span class="tb-text">Rozbalit vše</span></button>
+                <button type="button" class="btn btn-ghost tb-btn" id="collapseAllBtn" title="Sbalit vše"><span class="tb-icon" data-icon="fold"></span><span class="tb-text">Sbalit vše</span></button>
+                <button type="button" class="btn btn-ghost tb-btn tb-mode" id="editModeBtn" hidden></button>
+            </div>
         </div>
         <div id="expenseTree" class="tree"></div>
     </section>
 
     <section class="kind-section" aria-labelledby="incHead">
         <div class="kind-head">
-            <h2 id="incHead">Zdroje <span id="incRo" class="ro-badge" hidden>jen ke čtení</span></h2>
-            <button type="button" class="btn btn-primary" data-action="add-root" data-kind="income">+ Kapitola</button>
+            <div class="kind-title">
+                <h2 id="incHead">Zdroje <span id="incRo" class="ro-badge" hidden>jen ke čtení</span></h2>
+                <button type="button" class="btn btn-primary btn-sm add-root" data-action="add-root" data-kind="income">+ Kapitola</button>
+            </div>
         </div>
         <div id="incomeTree" class="tree"></div>
     </section>

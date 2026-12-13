@@ -585,6 +585,10 @@ test("osobní nastavení: normalizace, start, výchozí sbalení", () => {
     assert.equal(M.normalizePrefs({ density: "normal" }).density, "normal");
     assert.equal(M.normalizePrefs({ density: "obri" }).density, "normal", "neznámá hodnota = výchozí");
     assert.equal(M.normalizePrefs({}).density, "normal", "výchozí zůstává Velké (dřívější Běžné)");
+    // režim zobrazení / úprav: výchozí zobrazení, úpravy jen při výslovném true
+    assert.equal(M.normalizePrefs({}).editMode, false);
+    assert.equal(M.normalizePrefs({ editMode: true }).editMode, true);
+    assert.equal(M.normalizePrefs({ editMode: "ano" }).editMode, false);
     assert.deepEqual(M.startTarget(p, 2027), { view: "budget", year: 2027, budget: "SVAZ" });
     // výchozí start = Přehled aktuálního roku; když rok ještě není, nejnovější
     assert.equal(M.normalizePrefs({}).start, "overview");

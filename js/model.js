@@ -2214,7 +2214,7 @@
     const PREF_HIDDEN_KEYS = ["allocated", "spent", "remaining", "note"]; // + "col:<název sloupce>"
     const PREFS_DEFAULTS = Object.freeze({
         start: "overview", startV: 2, startYear: null, startBudget: null, lastYear: null, lastBudget: null,
-        expand: "last", density: "normal", collapsed: {}, hidden: {}, historyFilters: {}
+        expand: "last", density: "normal", editMode: false, collapsed: {}, hidden: {}, historyFilters: {}
     });
     const PREFS_MAX_BUDGETS = 60; // kolik rozpočtů si pamatuje sbalení kapitol (nejstarší se zapomínají)
 
@@ -2226,7 +2226,8 @@
      * startYear: číslo roku nebo "current" (aktuální kalendářní rok); expand: "last" (pamatovat si z minula),
      * "all" nebo "main"; collapsed: { idRozpočtu: [id kapitol] } (ukládá se jen při "last");
      * hidden: { "rok:KÓD": [klíče skrytých sloupců] } – pro rozpočet v konkrétním roce;
-     * historyFilters: { new|budget|all: [zaškrtnuté filtry historie] } – chybějící záložka = vše zaškrtnuté.
+     * historyFilters: { new|budget|all: [zaškrtnuté filtry historie] } – chybějící záložka = vše zaškrtnuté;
+     * editMode: true = režim úprav (tlačítka přidání kapitol, podkapitol a položek), výchozí false = režim zobrazení.
      */
     function normalizePrefs(raw) {
         const d = PREFS_DEFAULTS;
@@ -2255,6 +2256,7 @@
             lastBudget: code(r.lastBudget),
             expand: r.expand === "main" || r.expand === "all" ? r.expand : d.expand,
             density: PREF_DENSITIES.indexOf(r.density) >= 0 ? r.density : d.density,
+            editMode: r.editMode === true,
             collapsed, hidden, historyFilters
         };
     }
