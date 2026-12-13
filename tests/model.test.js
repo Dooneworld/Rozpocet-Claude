@@ -585,9 +585,18 @@ test("osobní nastavení: normalizace, start, výchozí sbalení", () => {
     assert.equal(M.normalizePrefs({ density: "normal" }).density, "normal");
     assert.equal(M.normalizePrefs({ density: "obri" }).density, "normal", "neznámá hodnota = výchozí");
     assert.equal(M.normalizePrefs({}).density, "normal", "výchozí zůstává Velké (dřívější Běžné)");
-    assert.deepEqual(M.startTarget(p, 2027), { year: 2027, budget: "SVAZ" });
-    assert.deepEqual(M.startTarget({ lastYear: 2025, lastBudget: "MLADEZ" }, 2027), { year: 2025, budget: "MLADEZ" });
-    assert.deepEqual(M.startTarget({ start: "fixed" }, 2027), { year: null, budget: null }, "pevný bez volby = poslední");
+    assert.deepEqual(M.startTarget(p, 2027), { view: "budget", year: 2027, budget: "SVAZ" });
+    // výchozí start = Přehled aktuálního roku; když rok ještě není, nejnovější
+    assert.equal(M.normalizePrefs({}).start, "overview");
+    assert.deepEqual(M.startTarget({ lastYear: 2025, lastBudget: "MLADEZ" }, 2027, [2025, 2026, 2027]), { view: "overview", year: 2027, budget: "MLADEZ" });
+    assert.deepEqual(M.startTarget({}, 2027, [2024, 2026, 2025]), { view: "overview", year: 2026, budget: null }, "bez aktuálního roku nejnovější");
+    assert.deepEqual(M.startTarget({}, 2027, []), { view: "overview", year: 2027, budget: null });
+    // "last" uložené dřív (bez startV) byl jen starý výchozí → nový výchozí; vědomá volba (startV 2) zůstává
+    assert.equal(M.normalizePrefs({ start: "last" }).start, "overview");
+    assert.equal(M.normalizePrefs({ start: "last", startV: 2 }).start, "last");
+    assert.equal(M.normalizePrefs(M.normalizePrefs({ start: "last", startV: 2 })).start, "last", "uložení a načtení volbu nemění");
+    assert.deepEqual(M.startTarget({ start: "last", startV: 2, lastYear: 2025, lastBudget: "MLADEZ" }, 2027), { view: null, year: 2025, budget: "MLADEZ" });
+    assert.deepEqual(M.startTarget({ start: "fixed" }, 2027), { view: null, year: null, budget: null }, "pevný bez volby = poslední");
 
     const { b, c1, c2 } = fixture();
     const sub = M.addChapter(b, "expense", c1.id, { name: "Podkapitola" });

@@ -2213,13 +2213,16 @@
     const PREF_DENSITIES = ["normal", "compact", "dense"];
     const PREF_HIDDEN_KEYS = ["allocated", "spent", "remaining", "note"]; // + "col:<název sloupce>"
     const PREFS_DEFAULTS = Object.freeze({
-        start: "last", startYear: null, startBudget: null, lastYear: null, lastBudget: null,
+        start: "overview", startV: 2, startYear: null, startBudget: null, lastYear: null, lastBudget: null,
         expand: "last", density: "normal", collapsed: {}, hidden: {}, historyFilters: {}
     });
     const PREFS_MAX_BUDGETS = 60; // kolik rozpočtů si pamatuje sbalení kapitol (nejstarší se zapomínají)
 
     /**
      * Osobní nastavení (app_users.prefs nebo kopie v prohlížeči) → úplné a ověřené.
+     * start: "overview" (Přehled aktuálního roku, výchozí), "last" (naposledy otevřený) nebo "fixed" (pevný rok a rozpočet);
+     * startV: verze volby startu – do 2026-12 bylo výchozí "last" a ukládalo se všem, takže "last" bez startV = nikdo
+     * nevolil a platí nový výchozí Přehled roku;
      * startYear: číslo roku nebo "current" (aktuální kalendářní rok); expand: "last" (pamatovat si z minula),
      * "all" nebo "main"; collapsed: { idRozpočtu: [id kapitol] } (ukládá se jen při "last");
      * hidden: { "rok:KÓD": [klíče skrytých sloupců] } – pro rozpočet v konkrétním roce;
@@ -2244,7 +2247,8 @@
         const historyFilters = map(r.historyFilters, k => HISTORY_FILTER_TABS.indexOf(k) >= 0 && Array.isArray(r.historyFilters[k]),
             v => HISTORY_FILTERS.filter(x => v.indexOf(x) >= 0));
         return {
-            start: r.start === "fixed" ? "fixed" : d.start,
+            start: r.start === "fixed" ? "fixed" : (r.start === "last" && r.startV >= 2 ? "last" : d.start),
+            startV: d.startV,
             startYear: year(r.startYear),
             startBudget: code(r.startBudget),
             lastYear: year(r.lastYear) === "current" ? null : year(r.lastYear),
@@ -2307,13 +2311,22 @@
         };
     }
 
-    /** Rok a rozpočet, které se otevřou po přihlášení: { year, budget } (null = nechat na aplikaci). */
-    function startTarget(prefs, nowYear) {
+    /**
+     * Co se otevře po přihlášení (bez odkazu v adrese): { view, year, budget } (null = nechat na aplikaci).
+     * view "overview" = Přehled roku: aktuální kalendářní rok, a když ještě není založený, nejnovější rok (years = čísla
+     * dostupných roků; bez nich nowYear a o náhradě rozhodne aplikace).
+     */
+    function startTarget(prefs, nowYear, years) {
         const p = normalizePrefs(prefs);
-        if (p.start === "fixed" && (p.startYear || p.startBudget)) {
-            return { year: p.startYear === "current" ? nowYear : p.startYear, budget: p.startBudget };
+        if (p.start === "overview") {
+            const list = Array.isArray(years) ? years.filter(Number.isInteger) : [];
+            const year = !list.length || list.indexOf(nowYear) >= 0 ? nowYear : Math.max.apply(null, list);
+            return { view: "overview", year, budget: p.lastBudget };
         }
-        return { year: p.lastYear, budget: p.lastBudget };
+        if (p.start === "fixed" && (p.startYear || p.startBudget)) {
+            return { view: "budget", year: p.startYear === "current" ? nowYear : p.startYear, budget: p.startBudget };
+        }
+        return { view: null, year: p.lastYear, budget: p.lastBudget };
     }
 
     /** Výchozí sbalené kapitoly rozpočtu: "main" = sbalené hlavní kapitoly (vidět jen ony), jinak nic sbaleného. */
