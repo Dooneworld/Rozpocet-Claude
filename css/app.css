@@ -1353,7 +1353,9 @@ dialog { border-radius: 20px; }
 /* ------------------------------------------------------------ lišta u nadpisu Výdaje a režim zobrazení / úprav
    Hledání, Rozbalit vše, Sbalit vše a přepínač režimu jsou na jednom řádku vpravo vedle nadpisu „Výdaje“
    (polovina šířky rozpočtu), „+ Kapitola“ hned za nadpisem. Na mobilu je lišta pod nadpisem přes celou šířku. */
-.kind-head { gap: 12px 16px; flex-wrap: wrap; min-height: var(--tap); }
+.kind-head { gap: 12px 16px; flex-wrap: wrap; }
+/* mezera mezi přehledem a řádkem „Výdaje“ poloviční (dřív 12 px) */
+.summary { margin-bottom: 6px; }
 .kind-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .kind-head .toolbar { width: 50%; flex: 0 1 50%; margin: 0 0 0 auto; flex-wrap: nowrap; gap: 6px; }
 .kind-head .toolbar input[type="search"] { flex: 1 1 auto; min-width: 0; min-height: 40px; font-size: 15px; }
@@ -1362,7 +1364,6 @@ dialog { border-radius: 20px; }
 .tb-icon .line-icon, .tb-mode .line-icon { width: 18px; height: 18px; }
 .tb-mode { width: 40px; padding: 0; justify-content: center; color: var(--muted); }
 .tb-mode:hover { color: var(--text); }
-.tb-mode[aria-pressed="true"] { color: var(--accent); }
 .tb-btn .tb-icon { display: none; }
 /* režim zobrazení: bez tlačítek přidání a bez řádků, na kterých jsou */
 body.view-mode .kind-head .add-root, body.view-mode .add-row { display: none !important; }

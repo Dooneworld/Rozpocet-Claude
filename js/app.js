@@ -137,8 +137,8 @@
      */
     function renderEditMode() {
         const btn = $("editModeBtn");
-        const can = canEdit();
-        btn.hidden = !can;
+        btn.hidden = !canAddStructure(); // ostatním se o tlačítko rozšíří hledání
+
         document.body.classList.toggle("view-mode", !prefs.editMode);
         const edit = !!prefs.editMode;
         const label = edit ? "Režim úprav – přepnout na zobrazení" : "Režim zobrazení – přepnout na úpravy";
@@ -146,6 +146,14 @@
         btn.title = label;
         btn.setAttribute("aria-label", label);
         btn.setAttribute("aria-pressed", String(edit));
+    }
+
+    /** Smí uživatel v aktuálním rozpočtu přidávat kapitoly, podkapitoly nebo položky (aspoň někde)? */
+    function canAddStructure() {
+        const b = currentBudget();
+        if (!b || !canEdit()) return false;
+        if (canManageBudget()) return true;
+        return b.expense.concat(b.income).some(r => !M.isChapterFinal(r) && store.chapterRights(b, r.id).structure);
     }
 
     function applyDensity() {
