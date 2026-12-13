@@ -1613,6 +1613,7 @@
             <div class="card settings-card">
                 <fieldset class="settings-group">
                     <legend>Po přihlášení otevřít</legend>
+                    ${radio("p_start", "overview", "Přehled aktuálního roku", "Souhrn všech rozpočtů roku " + new Date().getFullYear() + "; dokud není založený, nejnovějšího roku.")}
                     ${radio("p_start", "last", "Naposledy otevřený rok a rozpočet")}
                     ${radio("p_start", "fixed", "Vždy tento rok a rozpočet")}
                     <div class="pref-line pref-indent">
@@ -1652,7 +1653,7 @@
     function onPersonalChange(t) {
         const name = t.name;
         if (name === "p_start") {
-            prefs.start = t.value === "fixed" ? "fixed" : "last";
+            prefs.start = t.value === "fixed" || t.value === "last" ? t.value : "overview";
             if (prefs.start === "fixed" && prefs.startYear === null) prefs.startYear = "current";
             if (prefs.start === "fixed" && !prefs.startBudget) prefs.startBudget = ui.budget || null;
         } else if (name === "p_startYear") prefs.startYear = t.value === "current" ? "current" : Number(t.value);
@@ -2528,9 +2529,11 @@
         sessionCollapsed = {};
         syncUserTheme();
         syncUserPrefs();
-        // co otevřít: poslední, nebo pevně zvolený rok a rozpočet (Nastavení → Zobrazení)
-        const start = M.startTarget(prefs, new Date().getFullYear());
+        // co otevřít (Nastavení → Zobrazení): Přehled aktuálního roku (výchozí), poslední, nebo pevně zvolený rok
+        // a rozpočet; odkaz v adrese má přednost (níže openLink)
+        const start = M.startTarget(prefs, new Date().getFullYear(), state().years.map(x => x.year));
         if (start.year !== null && M.getYear(state(), start.year)) ui.year = start.year;
+        if (start.view) ui.view = start.view;
         const wantBudget = start.budget || ui.budget;
         ensureSelection();
         if (ui.year !== null) await store.loadYear(ui.year);
