@@ -1246,8 +1246,7 @@
         const n = notifySettings();
         const events = M.NOTIFY_EVENTS.filter(e => !e.admin || store.isAdmin());
         const y = currentYear();
-        // Nastavení a Administrace mají výchozí rámec; rozpočty a Přehled roku společný rámec roku
-        const budgets = y && ui.view !== "settings" && ui.view !== "admin" ? y.budgets : [];
+        const budgets = y ? y.budgets : [];
         const all = n.follow.all;
         const budgetRows = budgets.map(b => {
             const whole = n.follow.budgets.indexOf(b.code) >= 0;
@@ -1581,8 +1580,7 @@
     function renderPersonalSettings() {
         const p = prefs;
         const y = currentYear();
-        // Nastavení a Administrace mají výchozí rámec; rozpočty a Přehled roku společný rámec roku
-        const budgets = y && ui.view !== "settings" && ui.view !== "admin" ? y.budgets : [];
+        const budgets = y ? y.budgets : [];
         const fixed = p.start === "fixed";
         const years = state().years.map(x => x.year);
         const yearOpts = [["current", "Aktuální rok (" + new Date().getFullYear() + ")"]].concat(years.slice().reverse().map(v => [v, String(v)]));
@@ -2028,8 +2026,7 @@
         const d = adminData;
         const roles = d.roles.filter(r => !r.is_admin);
         const y = currentYear();
-        // Nastavení a Administrace mají výchozí rámec; rozpočty a Přehled roku společný rámec roku
-        const budgets = y && ui.view !== "settings" && ui.view !== "admin" ? y.budgets : [];
+        const budgets = y ? y.budgets : [];
         if (!roles.length || !budgets.length) {
             return `<div class="card admin-card"><h3>Podrobná práva v kapitolách</h3><p class="muted small">Nejdřív založte roli a rozpočet.</p></div>`;
         }
