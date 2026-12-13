@@ -130,6 +130,24 @@
         if (upload) { savePrefs(); flushPrefs(); }
     }
 
+    /**
+     * Režim zobrazení / úprav (prefs.editMode, pamatuje se u účtu). V režimu zobrazení jsou skrytá tlačítka
+     * „+ Kapitola“, „+ Položka“ a „+ Podkapitola“ i celé řádky s nimi. Tlačítko ukazuje, kam se přepne:
+     * tužka = teď zobrazení (klik → úpravy), oko = teď úpravy (klik → zobrazení).
+     */
+    function renderEditMode() {
+        const btn = $("editModeBtn");
+        const can = canEdit();
+        btn.hidden = !can;
+        document.body.classList.toggle("view-mode", !prefs.editMode);
+        const edit = !!prefs.editMode;
+        const label = edit ? "Režim úprav – přepnout na zobrazení" : "Režim zobrazení – přepnout na úpravy";
+        btn.innerHTML = lineIcon(edit ? "eye" : "pencil");
+        btn.title = label;
+        btn.setAttribute("aria-label", label);
+        btn.setAttribute("aria-pressed", String(edit));
+    }
+
     function applyDensity() {
         const root = document.documentElement;
         if (prefs.density === "compact" || prefs.density === "dense") root.setAttribute("data-density", prefs.density);
@@ -491,6 +509,7 @@
         $("overviewView").hidden = !inOverview;
         document.body.classList.toggle("read-only", !inSettings && !inAdmin && !inOverview && !canEdit());
         document.body.classList.toggle("no-root-edit", !canManageBudget());
+        renderEditMode();
         $("undoBtn").hidden = store.mode !== "local";
         $("undoBtn").disabled = !store.canUndo;
         $("undoBtn").title = store.canUndo ? "Zpět: " + store.undoLabel : "Zpět";
@@ -3362,7 +3381,10 @@
         user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 21c.7-4.2 3.7-6.5 7.5-6.5s6.8 2.3 7.5 6.5"/>',
         eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
         bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
-        lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'
+        lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+        pencil: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+        unfold: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
+        fold: '<path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/>'
     };
     const lineIcon = (name, cls) => `<svg class="${cls || "line-icon"}" viewBox="0 0 24 24" aria-hidden="true">${LINE_ICONS[name]}</svg>`;
     // stav panelu; Novinky jsou připravené i pro pozdější upozornění (jiný zdroj záznamů, stejný seznam)
@@ -5251,6 +5273,12 @@
         $("yearBtn").addEventListener("click", e => { if (!menuToggleClosed(e.currentTarget) && !closeMenu) yearMenu(); });
         $("menuBtn").addEventListener("click", e => { if (!menuToggleClosed(e.currentTarget) && !closeMenu) manageDialog(); });
         $("undoBtn").addEventListener("click", undo);
+        document.querySelectorAll(".toolbar [data-icon]").forEach(el => { el.innerHTML = lineIcon(el.getAttribute("data-icon")); });
+        $("editModeBtn").addEventListener("click", () => {
+            prefs.editMode = !prefs.editMode;
+            savePrefs();
+            renderEditMode();
+        });
         $("expandAllBtn").addEventListener("click", () => setAllCollapsed(false));
         $("collapseAllBtn").addEventListener("click", () => setAllCollapsed(true));
         let searchTimer = null;

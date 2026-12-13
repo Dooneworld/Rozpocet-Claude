@@ -462,9 +462,9 @@ body.busy .busy-bar { opacity: 1; }
 @keyframes busy { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 
 /* jen čtení */
-body.read-only .kind-head .btn { display: none; }
+body.read-only .kind-head .add-root { display: none; }
 /* hlavní kapitoly zakládá jen správce rozpočtu a administrátor */
-body.no-root-edit .kind-head .btn { display: none; }
+body.no-root-edit .kind-head .add-root { display: none; }
 /* skrytý sloupec částky: prázdná buňka, aby částky zůstaly pod sebou */
 .c-hidden { visibility: hidden; }
 .field input:disabled, .field textarea:disabled { opacity: .6; cursor: not-allowed; }
@@ -729,9 +729,6 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .summary.compact > .stat { padding-top: 7px; padding-bottom: 7px; }
     .summary.compact .stat-value { font-size: 15px; }
     .col-head { display: none; }
-    /* hledání přes celou šířku, pod ním Rozbalit vše a Sbalit vše vedle sebe */
-    .toolbar input[type="search"] { flex: 1 1 100%; }
-    .toolbar .btn-ghost { flex: 1 1 0; min-width: 0; }
 
     /* 6 stejných sloupců: 1. řádek číslo | název | akce, 2. řádek volitelné sloupce (po třech),
        dole tři částky po dvou sloupcích */
@@ -1352,3 +1349,31 @@ dialog { border-radius: 20px; }
 .year-picker.open > svg:last-child { transform: rotate(180deg); }
 .topbar-grid > .year-picker.open, :root.summary-docked .topbar-grid > .year-picker.open { background: var(--surface); box-shadow: 0 1px 0 rgba(255, 255, 255, .5) inset; }
 @media (prefers-reduced-motion: reduce) { .ctx-menu.dropdown { animation: none; } .year-picker > svg:last-child { transition: none; } }
+
+/* ------------------------------------------------------------ lišta u nadpisu Výdaje a režim zobrazení / úprav
+   Hledání, Rozbalit vše, Sbalit vše a přepínač režimu jsou na jednom řádku vpravo vedle nadpisu „Výdaje“
+   (polovina šířky rozpočtu), „+ Kapitola“ hned za nadpisem. Na mobilu je lišta pod nadpisem přes celou šířku. */
+.kind-head { gap: 12px 16px; flex-wrap: wrap; min-height: var(--tap); }
+.kind-title { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.kind-head .toolbar { width: 50%; flex: 0 1 50%; margin: 0 0 0 auto; flex-wrap: nowrap; gap: 6px; }
+.kind-head .toolbar input[type="search"] { flex: 1 1 auto; min-width: 0; min-height: 40px; font-size: 15px; }
+.tb-btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 14px; font-size: 14px; flex: 0 0 auto; }
+.tb-icon { display: inline-flex; }
+.tb-icon .line-icon, .tb-mode .line-icon { width: 18px; height: 18px; }
+.tb-mode { width: 40px; padding: 0; justify-content: center; color: var(--muted); }
+.tb-mode:hover { color: var(--text); }
+.tb-mode[aria-pressed="true"] { color: var(--accent); }
+.tb-btn .tb-icon { display: none; }
+/* režim zobrazení: bez tlačítek přidání a bez řádků, na kterých jsou */
+body.view-mode .kind-head .add-root, body.view-mode .add-row { display: none !important; }
+@media (max-width: 1000px) {
+    /* užší okno: Rozbalit/Sbalit jen jako ikony, ať se vše vejde na polovinu šířky */
+    .tb-btn .tb-icon { display: inline-flex; }
+    .tb-btn .tb-text { display: none; }
+    .tb-btn { width: 40px; padding: 0; justify-content: center; }
+}
+@media (max-width: 640px) {
+    .kind-head .toolbar { width: 100%; flex: 1 1 100%; }
+    .kind-head h2 { font-size: 19px; }
+    .kind-head .toolbar input[type="search"] { font-size: 16px; } /* iOS bez přiblížení */
+}
