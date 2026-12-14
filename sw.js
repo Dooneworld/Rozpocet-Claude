@@ -1,7 +1,7 @@
 // Service worker: aplikace funguje i bez připojení. Strategie „nejdřív síť, při výpadku cache“,
 // takže nová verze se projeví hned po načtení a stará zůstane jako záloha offline. Požadavek obchází
 // mezipaměť prohlížeče (cache: "no-cache" = vždy ověřit u serveru), aby se nepoužil starý CSS/JS.
-const CACHE = "rozpocet-csmp-v79";
+const CACHE = "rozpocet-csmp-v80";
 const FILES = ["./", "index.html", "css/app.css", "js/config.js", "js/theme-init.js", "js/vendor/supabase-2.119.0.js", "js/model.js", "js/xlsx.js", "js/drafts.js", "js/version.js", "js/store-local.js", "js/store-supabase.js", "js/app.js", "manifest.webmanifest", "icon.svg", "icon-192.png"];
 
 self.addEventListener("install", e => {
@@ -24,7 +24,18 @@ self.addEventListener("fetch", e => {
                 caches.open(CACHE).then(c => c.put(e.request, copy));
                 return res;
             })
-            .catch(() => caches.match(e.request).then(r => r || caches.match("index.html")))
+            // Síť selhala: vzít soubor z cache; když tam není (např. hned po aktivaci nové verze, která
+            // smazala starou cache), zkusit síť ještě jednou obyčejně. Stránku (index.html) vracet jen
+            // místo stránky – nikdy místo stylů nebo skriptu, jinak by se aplikace zobrazila bez vzhledu.
+            .catch(async () => {
+                const hit = await caches.match(e.request, { ignoreSearch: true });
+                if (hit) return hit;
+                if (e.request.mode === "navigate") {
+                    const page = await caches.match("index.html");
+                    if (page) return page;
+                }
+                return fetch(e.request);
+            })
     );
 });
 
