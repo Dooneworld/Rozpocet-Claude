@@ -952,9 +952,10 @@
 
     /** Sloupec Číslo je jen tak široký, jak potřebuje nejdelší číslo dané úrovně v rozpočtech roku, plus malá
      *  mezera (NUM_PAD), aby název stál kousek za číslem. Úroveň = počet částí čísla (3 = „1“, 3.2 = „1.2“…);
-     *  šířky jsou v proměnných --nw1, --nw2… na #main, řádky si je berou přes --numc / --numi (renderChapter).
+     *  šířky jsou v proměnných --nw1, --nw2… na #main, kapitola si svou bere přes --numc (renderChapter);
+     *  položky čísla nezobrazují, jejich řádek má stejné rozložení jako řádek kapitoly.
      *  Stejné ve všech rozpočtech roku, takže tabulka má všude stejné rozložení. Vrací nejširší sloupec. */
-    const NUM_PAD = 8, NUM_DEF = 32;
+    const NUM_PAD = 4, NUM_DEF = 32;
     let numCanvas = null, numLevels = 0;
     function numberWidths(budgets, el) {
         const longest = [];
@@ -1160,7 +1161,7 @@
         const move = prefs.editMode && canEdit() && rights.structure && info.depth > 1; // hlavní kapitoly tažením nepřesouváme; jen v režimu úprav
         const hue = M.normalizeHue(ch.hue); // vlastní barva (podkapitoly bez ní dědí barvu přes proměnné CSS)
         return `
-        <article class="chapter depth-${Math.min(info.depth, 4)}${hue !== null ? " has-hue" : ""}" style="--lvl:${info.depth - 1};--numc:var(--nw${info.depth}, ${NUM_DEF}px);--numi:var(--nw${info.depth + 1}, ${NUM_DEF}px);${info.depth === 1 ? xcolsStyle(ch) : ""}${hue !== null ? hueVars(hue) : ""}" data-chapter="${esc(ch.id)}">
+        <article class="chapter depth-${Math.min(info.depth, 4)}${hue !== null ? " has-hue" : ""}" style="--lvl:${info.depth - 1};--numc:var(--nw${info.depth}, ${NUM_DEF}px);${info.depth === 1 ? xcolsStyle(ch) : ""}${hue !== null ? hueVars(hue) : ""}" data-chapter="${esc(ch.id)}">
             ${info.depth === 1 ? renderColumnHead(ch, info.kind) : ""}
             <div class="row chapter-row${collapsed ? " collapsed" : ""}${M.isChapterFinal(ch) ? " is-locked" : ""}${move ? " can-move" : ""}${linkFocus && linkFocus.chapter === ch.id ? " is-linked" : ""}">
                 ${move ? `<span class="grip" data-grip-chapter="${esc(ch.id)}" title="Přetažením přesunete podkapitolu, i mezi položky; puštěním doprostřed záhlaví jiné podkapitoly ji do ní vnoříte" aria-hidden="true"></span>` : ""}
@@ -1202,7 +1203,7 @@
     function itemActions(it, number, rights, menu) {
         const fin = M.isFinal(it) ? lockMark("Zamčená položka – jen pro čtení") : "";
         // ⋯ má každý (aspoň „Kopírovat odkaz“); kdo nemůže nic měnit, vidí ho jen při najetí myší / tlumeně
-        const more = `<button type="button" class="icon-btn more${menu ? "" : " more-link"}" data-action="item-menu" data-id="${esc(it.id)}" aria-label="${menu ? "Akce" : "Odkaz na"} položky ${esc(number)}">⋯</button>`;
+        const more = `<button type="button" class="icon-btn more${menu ? "" : " more-link"}" data-action="item-menu" data-id="${esc(it.id)}" aria-label="${menu ? "Akce" : "Odkaz na"} položky ${esc(it.name || number)}">⋯</button>`;
         return `<span class="c-act">${fin}${more}</span>`;
     }
 
@@ -1217,7 +1218,7 @@
         return `
             <div class="row item-row${M.isOverspent(info.kind, it.allocated, it.spent) ? " is-over" : ""}${final ? " is-final" : ""}${move ? " can-move" : ""}${linkFocus && linkFocus.item === it.id ? " is-linked" : ""}" data-item="${esc(it.id)}">
                 ${move ? `<span class="grip" data-grip="${esc(it.id)}" title="Přetažením přesunete položku (i do jiné kapitoly)" aria-hidden="true"></span>` : ""}
-                <span class="c-num">${esc(number)}</span>
+                <span class="c-num" aria-hidden="true"></span>
                 <span class="c-name">
                     ${open ? `<button type="button" class="link name" data-action="edit-item" data-id="${esc(it.id)}" title="${esc(it.name)}">${name}</button>` : `<span class="name" title="${esc(it.name)}">${name}</span>`}
                     ${it.note && !hid.has("note") ? `<span class="note" title="${esc(it.note)}">${esc(it.note)}</span>` : ""}
