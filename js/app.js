@@ -3317,11 +3317,9 @@
                     if (min) picker.min = min; else picker.removeAttribute("min");
                     if (!d && f) picker.value = f;
                 }
-                // mimo rok rozpočtu (nebo prázdné) → kalendář otevřít v roce rozpočtu
-                if (yr && (!picker.value || picker.value.slice(0, 4) !== yr)) {
-                    const today = new Date().toISOString().slice(0, 10);
-                    picker.value = today.slice(0, 4) === yr && today >= (picker.min || lo) ? today : (picker.min && picker.min.slice(0, 4) === yr ? picker.min : lo);
-                }
+                // prázdné pole nechat prázdné: Safari na Macu kalendář s hodnotou nastavenou až při kliknutí neotevře;
+                // rok rozpočtu ohlídá min/max. Datum z jiného roku kalendář přesune na začátek roku rozpočtu.
+                if (yr && picker.value && picker.value.slice(0, 4) !== yr) picker.value = picker.min || lo;
             };
             picker.addEventListener("focus", sync);
             picker.addEventListener("pointerdown", sync);
