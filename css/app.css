@@ -1420,3 +1420,9 @@ body.view-mode .kind-head .add-root, body.view-mode .add-row { display: none !im
 .hue-opt input:checked + .hue-sw { outline: 2px solid var(--accent); outline-offset: 2px; }
 .hue-opt input:checked ~ .hue-name { color: var(--text); font-weight: 600; }
 .hue-opt input:focus-visible + .hue-sw { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* režim zobrazení: bez úchytů pro přesouvání se celý strom posune doleva o místo, které zabíraly
+   (menší levý okraj, odsazení úrovní a šipka sbalení; čísla a názvy zůstávají pod sebou) */
+body.view-mode #main { --base: 42px; --ind: 16px; --tgw: 22px; }
+@media (max-width: 640px) {
+    body.view-mode #main { --base: 32px; --ind: 10px; --tgw: 18px; }
+}

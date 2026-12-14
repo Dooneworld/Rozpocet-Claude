@@ -137,9 +137,10 @@
      */
     function renderEditMode() {
         const btn = $("editModeBtn");
-        btn.hidden = !canAddStructure(); // ostatním se o tlačítko rozšíří hledání
-
-        document.body.classList.toggle("view-mode", !prefs.editMode);
+        const can = canAddStructure();
+        btn.hidden = !can; // ostatním se o tlačítko rozšíří hledání
+        // bez úchytů pro přesouvání (zobrazení nebo bez práva) je odsazení řádků užší
+        document.body.classList.toggle("view-mode", !prefs.editMode || !can);
         const edit = !!prefs.editMode;
         const label = edit ? "Režim úprav – přepnout na zobrazení" : "Režim zobrazení – přepnout na úpravy";
         btn.innerHTML = lineIcon(edit ? "eye" : "pencil");
