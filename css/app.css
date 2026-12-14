@@ -1378,3 +1378,45 @@ body.view-mode .kind-head .add-root, body.view-mode .add-row { display: none !im
     .kind-head h2 { font-size: 19px; }
     .kind-head .toolbar input[type="search"] { font-size: 16px; } /* iOS bez přiblížení */
 }
+
+/* ---------------------------------------------------------------- vlastní barva kapitol (migrace 047)
+   Kapitola s vlastní barvou má v atributu style barvy pro světlý (--hl*) i tmavý (--hd*) vzhled, spočítané
+   v js/model.js (chapterPalette) se stejnou světlostí a sytostí jako výchozí modrá. Podkapitoly bez vlastní
+   barvy dědí proměnné --head-* a písmo od nadřazené kapitoly. Zašedlé Zdroje (jen ke čtení) zůstávají šedé. */
+.kind-section:not(.is-muted) .chapter.has-hue {
+    --head-1: var(--hl1); --head-2: var(--hl2); --head-3: var(--hl3); --head-4: var(--hl4);
+    --chap-text: var(--hlc); --sub-text: var(--hls);
+    --chap-shadow: 0 1px 1px rgba(15, 26, 42, .04), 0 10px 30px -8px var(--hlsh);
+}
+:root[data-theme="dark"] .kind-section:not(.is-muted) .chapter.has-hue {
+    --head-1: var(--hd1); --head-2: var(--hd2); --head-3: var(--hd3); --head-4: var(--hd4);
+    --chap-text: var(--hdc); --sub-text: var(--hds); --chap-shadow: 0 10px 30px -10px rgba(0, 0, 0, .6);
+}
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .kind-section:not(.is-muted) .chapter.has-hue {
+        --head-1: var(--hd1); --head-2: var(--hd2); --head-3: var(--hd3); --head-4: var(--hd4);
+        --chap-text: var(--hdc); --sub-text: var(--hds); --chap-shadow: 0 10px 30px -10px rgba(0, 0, 0, .6);
+    }
+}
+/* volba barvy v okně kapitoly: vzorek = řádek kapitoly (podkapitoly: jemný pruh se světlejším písmem) */
+.hue-pick { border: 0; padding: 0; margin: 4px 0 0; min-width: 0; }
+.hue-pick legend { font-size: 13px; color: var(--muted); padding: 0; margin-bottom: 6px; }
+.hue-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin-bottom: 8px; }
+.hue-opt { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 4px; cursor: pointer; font-size: 12px; text-align: center; color: var(--muted); }
+.hue-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.hue-sw {
+    --sw-bg: var(--hl1); --sw-fg: var(--hlc);
+    display: flex; align-items: center; padding: 0 10px; height: 36px; border-radius: 10px;
+    background: var(--sw-bg); color: var(--sw-fg); font-weight: 700; font-size: 13px;
+    border: 1px solid var(--border); box-shadow: 0 1px 2px rgba(15, 26, 42, .06);
+}
+.hue-pick.is-sub .hue-sw { --sw-bg: var(--hl2); --sw-fg: var(--hls); font-weight: 600; }
+:root[data-theme="dark"] .hue-sw { --sw-bg: var(--hd1); --sw-fg: var(--hdc); }
+:root[data-theme="dark"] .hue-pick.is-sub .hue-sw { --sw-bg: var(--hd2); --sw-fg: var(--hds); }
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .hue-sw { --sw-bg: var(--hd1); --sw-fg: var(--hdc); }
+    :root:not([data-theme="light"]) .hue-pick.is-sub .hue-sw { --sw-bg: var(--hd2); --sw-fg: var(--hds); }
+}
+.hue-opt input:checked + .hue-sw { outline: 2px solid var(--accent); outline-offset: 2px; }
+.hue-opt input:checked ~ .hue-name { color: var(--text); font-weight: 600; }
+.hue-opt input:focus-visible + .hue-sw { outline: 2px solid var(--accent); outline-offset: 2px; }

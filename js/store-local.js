@@ -68,6 +68,7 @@
             return y ? y.budgets.map(b => ({ code: b.code, name: b.name })) : [];
         },
         canManageYears() { return true; },
+        canColorChapters() { return true; },
         isBudgetLocked(budget) { return M.isBudgetLocked(this.state, budget); },
         canEdit(budget) { return !this.isBudgetLocked(budget); },
         canManageBudget(budget) { return !this.isBudgetLocked(budget); },
@@ -169,7 +170,9 @@
             this._mutate("Přidána kapitola „" + data.name + "“", () => M.addChapter(b, kind, parentId, data));
         },
         async updateChapter(b, id, data) {
-            this._mutate("Upravena kapitola „" + data.name + "“", () => M.updateChapter(b, id, data));
+            const f = M.findChapter(b, id);
+            const name = data.name !== undefined ? data.name : f ? f.chapter.name : "";
+            this._mutate((data.name === undefined ? "Změněna barva kapitoly „" : "Upravena kapitola „") + name + "“", () => M.updateChapter(b, id, data));
         },
         async deleteChapter(b, id) {
             this._mutate("Smazána kapitola", () => M.deleteChapter(b, id));

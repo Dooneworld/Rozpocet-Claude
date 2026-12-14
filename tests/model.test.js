@@ -942,3 +942,36 @@ test("zamčená kapitola zamyká vše pod sebou, vlastní zámek položky zůst�
     const norm = M.normalizeState({ version: 3, years: [{ year: 2026, budgets: [json] }] });
     assert.ok(norm.years[0].budgets[0].expense[1].final);
 });
+
+test("barva kapitoly: stejná světlost jako výchozí modrá, dědí se do podkapitol, přenáší se kopií a do Excelu", () => {
+    const { s, b, c1 } = fixture();
+    const sub = M.addChapter(b, null, c1.id, { name: "Pod" });
+    assert.equal(M.chapterHue(b, sub.id), null);
+    M.updateChapter(b, c1.id, { hue: 155 });
+    assert.equal(c1.hue, 155);
+    assert.equal(M.chapterHue(b, sub.id), 155, "podkapitola bez vlastní barvy přebírá barvu nadřazené");
+    M.updateChapter(b, sub.id, { hue: "25" });
+    assert.equal(M.chapterHue(b, sub.id), 25);
+    M.updateChapter(b, sub.id, { hue: null });
+    assert.equal("hue" in sub, false);
+    // výchozí modrá přesně podle css/app.css, ostatní odstíny se stejnou světlostí
+    assert.equal(M.chapterPalette(null).light.head1, "#e8f0fb");
+    assert.deepEqual(M.chapterPalette(M.DEFAULT_HUE), M.chapterPalette(null));
+    M.HUE_PRESETS.forEach(p => {
+        const pal = M.chapterPalette(p.hue);
+        ["light", "dark"].forEach(mode => Object.values(pal[mode]).forEach(hex => assert.match(hex, /^#[0-9a-f]{6}$/)));
+    });
+    assert.notEqual(M.chapterPalette(155).light.head1, M.chapterPalette(null).light.head1);
+    // zamčená kapitola barvu nemění
+    M.setChapterFinal(b, c1.id, true);
+    assert.throws(() => M.updateChapter(b, sub.id, { hue: 50 }));
+    M.setChapterFinal(b, c1.id, false);
+    // kopie rozpočtu, import (normalizace) i export
+    const copy = M.duplicateBudget(s, 2026, b.code, 2026, "KOPIE", "Kopie");
+    assert.equal(copy.expense[0].hue, 155);
+    const norm = M.normalizeState(JSON.parse(JSON.stringify(s)));
+    assert.equal(M.getBudget(norm, 2026, b.code).expense[0].hue, 155);
+    const rows = M.flattenBudget(b);
+    assert.equal(rows.find(r => r.name === "Pod").hue, 155);
+    assert.equal(rows.find(r => r.name === "Služby").hue, null);
+});
