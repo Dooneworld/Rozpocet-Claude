@@ -950,6 +950,35 @@
     /** Plná šířka oblasti vlastních sloupců (nejširší hlavní kapitola, včetně mezer mezi sloupci). */
     const areaOf = specs => Math.max(0, ...specs.filter(x => x.widths.length).map(x => sum(x.widths) + GAP * (x.widths.length - 1)));
 
+    /** Sloupec Číslo je jen tak široký, jak potřebuje nejdelší číslo dané úrovně v rozpočtech roku, plus malá
+     *  mezera (NUM_PAD), aby název stál kousek za číslem. Úroveň = počet částí čísla (3 = „1“, 3.2 = „1.2“…);
+     *  šířky jsou v proměnných --nw1, --nw2… na #main, řádky si je berou přes --numc / --numi (renderChapter).
+     *  Stejné ve všech rozpočtech roku, takže tabulka má všude stejné rozložení. Vrací nejširší sloupec. */
+    const NUM_PAD = 8, NUM_DEF = 32;
+    let numCanvas = null, numLevels = 0;
+    function numberWidths(budgets, el) {
+        const longest = [];
+        const note = n => { const k = n.split(".").length; if (!longest[k] || n.length > longest[k].length) longest[k] = n; };
+        budgets.forEach(x => M.walkChapters(x, (ch, info) => {
+            note(info.number);
+            note(info.number + "." + Math.max(1, ch.items.length + ch.children.length));
+        }));
+        const cs = getComputedStyle(el);
+        numCanvas = numCanvas || document.createElement("canvas");
+        const ctx = numCanvas.getContext("2d");
+        ctx.font = "700 " + cs.fontSize + " " + cs.fontFamily; // řádky kapitol jsou tučné
+        let widest = 0;
+        for (let k = 1; k < Math.max(longest.length, numLevels + 1); k++) {
+            // číslice jsou tabulkové (stejně široké), proto stačí změřit číslo se samými osmičkami
+            const n = longest[k] || "8" + ".8".repeat(k - 1);
+            const w = Math.ceil(ctx.measureText(n.replace(/\d/g, "8")).width) + NUM_PAD;
+            el.style.setProperty("--nw" + k, w + "px");
+            widest = Math.max(widest, w);
+        }
+        numLevels = Math.max(numLevels, longest.length - 1);
+        return widest || NUM_DEF;
+    }
+
     /** Spočítá rámec stránky (stejný pro celý rok), šířku oblasti vlastních sloupců a stopy mřížky hlavních kapitol. */
     function layoutColumns(b) {
         const main = $("main"), rootEl = document.documentElement;
@@ -963,9 +992,10 @@
         // Nastavení a Administrace mají výchozí rámec; rozpočty a Přehled roku společný rámec roku
         const budgets = y && ui.view !== "settings" && ui.view !== "admin" ? y.budgets : [];
         main.classList.toggle("has-final", budgets.some(hasFinalColumn));
+        main.style.setProperty("--numw", numberWidths(budgets, main) + "px"); // nejširší (pro výpočet místa)
         const pad = parseFloat(getComputedStyle(main).paddingLeft) || 0;
         // vše kromě Názvu a vlastních sloupců: stopy, mezery, odsazení řádku, okraj karty, rezerva na odsazení podkapitol
-        const fixedOf = cols => cssNum(main, "--numw", 64) + cssNum(main, "--sep", 28) + 3 * cssNum(main, "--amt", 130)
+        const fixedOf = cols => cssNum(main, "--numw", NUM_DEF) + cssNum(main, "--sep", 28) + 3 * cssNum(main, "--amt", 130)
             + cssNum(rootEl, "--tap", 44) + (main.classList.contains("has-final") ? FINAL_W : 0) + GAP * (6 + (cols ? 1 : 0)) + 40 + 2 + 16;
         const widest = Math.max(0, ...budgets.map(x => { const a = areaOf(specsOf(x)); return fixedOf(a > 0) + NAME_W + a; }));
         rootEl.style.setProperty("--frame-w", Math.max(1200, Math.ceil(widest + 2 * pad)) + "px");
@@ -1064,7 +1094,7 @@
             ? ` draggable="true" data-drag="${group}" data-key="${esc(key)}" data-root="${rid}" data-index="${index}" title="${esc(label)} – přetažením změníte pořadí${group === "x" ? ", kliknutím upravíte" : ""}"`
             : ` title="${esc(label)}"`;
         return `<div class="col-head${manage ? " can-manage" : ""}" data-root="${rid}">
-            <span>Číslo</span>
+            <span title="Číslo">Č.</span>
             <span class="h-name">Název</span>
             ${xWrap(cols.map(c => manage
                 ? `<button type="button" class="h-col h-x${M.isSumColumn(c) ? " num" : ""}" data-action="column-menu" data-id="${esc(c.id)}"${drag("x", c.id, all.indexOf(c), c.name)}>${esc(c.name)}</button>`
@@ -1129,7 +1159,7 @@
         const move = prefs.editMode && canEdit() && rights.structure && info.depth > 1; // hlavní kapitoly tažením nepřesouváme; jen v režimu úprav
         const hue = M.normalizeHue(ch.hue); // vlastní barva (podkapitoly bez ní dědí barvu přes proměnné CSS)
         return `
-        <article class="chapter depth-${Math.min(info.depth, 4)}${hue !== null ? " has-hue" : ""}" style="--lvl:${info.depth - 1};${info.depth === 1 ? xcolsStyle(ch) : ""}${hue !== null ? hueVars(hue) : ""}" data-chapter="${esc(ch.id)}">
+        <article class="chapter depth-${Math.min(info.depth, 4)}${hue !== null ? " has-hue" : ""}" style="--lvl:${info.depth - 1};--numc:var(--nw${info.depth}, ${NUM_DEF}px);--numi:var(--nw${info.depth + 1}, ${NUM_DEF}px);${info.depth === 1 ? xcolsStyle(ch) : ""}${hue !== null ? hueVars(hue) : ""}" data-chapter="${esc(ch.id)}">
             ${info.depth === 1 ? renderColumnHead(ch, info.kind) : ""}
             <div class="row chapter-row${collapsed ? " collapsed" : ""}${M.isChapterFinal(ch) ? " is-locked" : ""}${move ? " can-move" : ""}${linkFocus && linkFocus.chapter === ch.id ? " is-linked" : ""}">
                 ${move ? `<span class="grip" data-grip-chapter="${esc(ch.id)}" title="Přetažením přesunete podkapitolu, i mezi položky; puštěním doprostřed záhlaví jiné podkapitoly ji do ní vnoříte" aria-hidden="true"></span>` : ""}

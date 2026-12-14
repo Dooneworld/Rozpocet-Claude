@@ -313,8 +313,10 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
    její položky (3.2.1) o krok dál; hlavní kapitola o krok vlevo od svých položek. Šipka sbalení (a úchyt
    podkapitoly) leží v levém okraji před číslem. --lvl = hloubka kapitoly − 1, --ind = krok odsazení,
    --base = odsazení čísel položek hlavní kapitoly, --tgw/--cgw = šířka šipky / úchytu kapitoly.
-   --amt = šířka sloupce částky (110 px: vejde se „12 345 678,90“, všechny tři stejně široké). */
-#main { --ind: 22px; --amt: 110px; --sep: 16px; --numw: 64px; --base: 56px; --tgw: 28px; --cgw: 26px; }
+   --amt = šířka sloupce částky (110 px: vejde se „12 345 678,90“, všechny tři stejně široké).
+   --numw = šířka sloupce Číslo: podle nejdelšího čísla té úrovně v roce + 8 px (numberWidths v js/app.js);
+   kapitola má svou (--numc), její položky a řádek „přidat“ svou (--numi). */
+#main { --ind: 11px; --amt: 110px; --sep: 16px; --numw: 32px; --base: 56px; --tgw: 28px; --cgw: 26px; }
 /* poslední sloupec: akce ⋯; se zaškrtávátkem „konečná“ o 32 px širší (FINAL_W v js/app.js) */
 #main { --act-l: 0px; --act: calc(var(--tap) - var(--act-l)); }
 #main.has-final { --act: calc(var(--tap) + 32px - var(--act-l)); }
@@ -325,6 +327,9 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 }
 .col-head { padding: 0 12px 4px calc(var(--base) - var(--ind)); font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
 .col-head > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.chapter-row, .chapter > .col-head { --numw: var(--numc); }
+.item-row, .add-row { --numw: var(--numi); }
+.col-head > :first-child { overflow: visible; } /* „Č.“ smí přesahovat do mezery k Názvu (sloupec bývá úzký) */
 .chapter > .col-head { padding-top: 10px; align-items: center; }
 /* Úzký oddělovač mezi volitelnými sloupci a částkami; v záhlaví je v něm uprostřed „+“ (přidat sloupec). */
 .col-head > .h-sep { display: flex; align-items: center; justify-content: center; overflow: visible; }
@@ -711,9 +716,8 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 /* ---------------------------------------------------------------- tablet */
 
 @media (max-width: 900px) {
-    #main { --numw: 52px; }
     .summary { grid-template-columns: repeat(2, 1fr); }
-    #main { --amt: 106px; --ind: 16px; }
+    #main { --amt: 106px; --ind: 8px; }
     .col-head, .row { grid-template-columns: var(--numw) minmax(0, 1fr) var(--xview,) var(--sep) var(--amt) var(--amt) var(--amt) var(--act); }
 }
 
@@ -732,7 +736,7 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 
     /* 6 stejných sloupců: 1. řádek číslo | název | akce, 2. řádek volitelné sloupce (po třech),
        dole tři částky po dvou sloupcích */
-    #main { --ind: 10px; --base: 40px; --tgw: 22px; --cgw: 18px; }
+    #main { --ind: 5px; --base: 40px; --tgw: 22px; --cgw: 18px; }
     .row, .chapter-row { grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: 2px; column-gap: 6px; }
     .grip { left: calc(var(--base) - 34px + var(--lvl, 0) * var(--ind)); width: 30px; opacity: .6; }
     /* šipka a úchyt kapitoly u prvního řádku karty (u čísla), ne uprostřed karty */
@@ -744,13 +748,14 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .xs, .xs-in { display: contents; } /* na výšku jsou vlastní sloupce ve druhém řádku karty, bez posouvání */
     .row .c-x::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .3px; }
     .row > .c-num { grid-column: 1; grid-row: 1; }
-    .row > .c-name { grid-column: 2 / span 4; grid-row: 1; }
+    /* název začíná hned za číslem (ne až ve druhém sloupci mřížky): stejný první sloupec, odsazený o šířku čísla */
+    .row > .c-name { grid-column: 1 / span 5; grid-row: 1; padding-left: calc(var(--numw) + 6px); }
     .row > .more { grid-column: 6; grid-row: 1; justify-self: end; }
     .row > .c-act { grid-column: 5 / span 2; grid-row: 1; justify-self: end; }
-    #main.has-final .item-row > .c-name { grid-column: 2 / span 3; }
+    #main.has-final .item-row > .c-name { grid-column: 1 / span 4; }
     .row > .c-amt .settle-btn { margin: 0; white-space: normal; }
-    .chapter-row > .c-name { grid-column: 2 / span 4; }
-    #main.has-final .chapter-row.is-locked > .c-name { grid-column: 2 / span 3; }
+    .chapter-row > .c-name { grid-column: 1 / span 5; }
+    #main.has-final .chapter-row.is-locked > .c-name { grid-column: 1 / span 4; }
     .row > .c-amt { grid-row: 3; grid-column: span 2; text-align: left; font-size: 14px; }
     .row > .c-amt::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .3px; }
     /* tři částky v lehce podbarveném pouzdru */
@@ -1422,7 +1427,7 @@ body.view-mode .kind-head .add-root, body.view-mode .add-row { display: none !im
 .hue-opt input:focus-visible + .hue-sw { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* režim zobrazení: bez úchytů pro přesouvání se celý strom posune doleva o místo, které zabíraly
    (menší levý okraj, odsazení úrovní a šipka sbalení; čísla a názvy zůstávají pod sebou) */
-body.view-mode #main { --base: 42px; --ind: 16px; --tgw: 22px; }
+body.view-mode #main { --base: 42px; --ind: 8px; --tgw: 22px; }
 @media (max-width: 640px) {
-    body.view-mode #main { --base: 32px; --ind: 10px; --tgw: 18px; }
+    body.view-mode #main { --base: 32px; --ind: 5px; --tgw: 18px; }
 }
