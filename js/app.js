@@ -3537,7 +3537,7 @@
     const HISTORY_FILTER_TITLES = {
         amounts: "Změny částek Alokováno a Vyčerpáno (i čerpání ze zdrojů)",
         structure: "Kapitoly, podkapitoly a položky: přidání, smazání, přesun, přejmenování",
-        other: "Ostatní: poznámky, hodnoty a správa sloupců, uzamčení položek, tisk / PDF a export do Excelu…"
+        other: "Ostatní: poznámky, hodnoty a správa sloupců, uzamčení položek…"
     };
     const historyFilters = tab => prefs.historyFilters[tab] || M.HISTORY_FILTERS.slice();
     const historyFiltered = tab => historyFilters(tab).length < M.HISTORY_FILTERS.length;
