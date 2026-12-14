@@ -664,6 +664,27 @@ test("typy sloupců: měna, datum a termín", () => {
     assert.equal(M.formatRange("2025-12-30/2026-01-02"), "30. 12. 2025 – 2. 1. 2026");
     assert.equal(M.formatRange("2026-03-01/2026-03-01"), "1. 3. 2026");
 
+    // termín bez roku: stejná uložená hodnota, v tabulce a exportu jen den a měsíc
+    const ny = M.addColumn(b, c1.id, { name: "Kdy", type: "range-noyear" });
+    assert.equal(ny.type, "range-noyear");
+    assert.equal(M.columnKind(ny), "range");
+    assert.ok(M.isNoYearRange(ny) && !M.isNoYearRange(r));
+    assert.equal(M.widthOf(ny), 130);
+    assert.equal(M.formatRangeShort("2026-05-03/2026-05-10"), "3. 5. – 10. 5.");
+    assert.equal(M.formatRangeShort("2025-12-30/2026-01-02"), "30. 12. – 2. 1.");
+    assert.equal(M.formatRangeShort("2026-05-03/2026-05-03"), "3. 5.");
+    assert.equal(M.formatColumnValue(ny, "2026-05-03/2026-05-10"), "3. 5. – 10. 5.");
+    assert.equal(M.formatColumnValue(ny, "2026-05-03/2026-05-10", true), "3. 5. – 10. 5. 2026");
+    assert.equal(M.formatColumnValue(r, "2026-05-03/2026-05-10"), "3. 5. – 10. 5. 2026", "běžný termín beze změny");
+    assert.equal(M.normalizeColumnValue(ny, "3. 5. – 10. 5.", 2026), "2026-05-03/2026-05-10");
+    // jen rok rozpočtu
+    assert.throws(() => M.normalizeColumnValue(ny, "28. 12. 2026 – 3. 1. 2027", 2026), /v roce 2026/);
+    assert.throws(() => M.checkRangeYear(ny, "2025-05-03/2025-05-04", 2026), /v roce 2026/);
+    assert.equal(M.checkRangeYear(ny, "2026-05-03/2026-05-04", 2026), "2026-05-03/2026-05-04");
+    assert.equal(M.checkRangeYear(r, "2025-05-03/2025-05-04", 2026), "2025-05-03/2025-05-04", "běžný termín bez omezení");
+    assert.equal(M.normalizeColumnValue(r, "28. 12. 2026 – 3. 1. 2027", 2026), "2026-12-28/2027-01-03");
+    M.deleteColumn(b, ny.id);
+
     // ukládání a zobrazení hodnot
     assert.equal(M.normalizeColumnValue(d, "1.3.2026"), "2026-03-01");
     assert.throws(() => M.normalizeColumnValue(d, "1.13.2026"), /datum/);

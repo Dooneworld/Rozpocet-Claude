@@ -10,7 +10,7 @@
  * Každá hlavní kapitola může mít vlastní volitelné sloupce (columns: [{ id, name, type }]), které platí pro
  * celý její podstrom; hodnoty jsou u položek v item.extra[columnId] (text). Typ sloupce: "text", "number"
  * (sčítá se), "currency:EUR" (částka v měně sloupce, sčítá se), "date" (hodnota "2026-03-01") nebo "range"
- * (termín od–do, hodnota "2026-03-01/2026-03-05"). Hlavní kapitola
+ * (termín od–do, hodnota "2026-03-01/2026-03-05") nebo "range-noyear" (totéž, ale v tabulce a exportu bez roku). Hlavní kapitola
  * nese také pořadí tří pevných sloupců částek (amountOrder), které je společné pro celý rozpočet (všechny
  * hlavní kapitoly mají stejné, aby částky byly vždy pod sebou). Čerpáno (skutečnost) smí přesáhnout
  * naplánováno (plán) – takovou položku aplikace zvýrazní červeně; naplánované výdaje celkem nesmí přesáhnout plánované příjmy rozpočtu.
@@ -27,13 +27,15 @@
 
     const SCHEMA_VERSION = 3;
     /** Druhy vlastních sloupců; měna se ukládá jako typ "currency:KÓD" (např. "currency:EUR"). */
-    const COLUMN_TYPES = ["text", "number", "currency", "date", "range"];
+    const COLUMN_TYPES = ["text", "number", "currency", "date", "range", "range-noyear"];
     /** Nabízené měny (ISO 4217); první je výchozí. */
     const CURRENCIES = ["CZK", "EUR", "USD", "GBP", "CHF", "PLN", "HUF", "SEK", "NOK", "DKK", "JPY", "CNY", "CAD", "AUD"];
     /** Šířka volitelného sloupce v px (null = výchozí COLUMN_WIDTH). */
     const COLUMN_WIDTH = 110, COLUMN_WIDTH_MIN = 40, COLUMN_WIDTH_MAX = 600;
     /** Výchozí šířka sloupce s termínem (od–do se do běžné šířky nevejde). */
     const COLUMN_WIDTH_RANGE = 170;
+    /** Výchozí šířka termínu bez roku („30. 12. – 31. 12.“). */
+    const COLUMN_WIDTH_RANGE_NOYEAR = 130;
 
     /** Platná šířka sloupce, nebo null (výchozí); neplatná hodnota → chyba (strict) nebo null. */
     function columnWidth(value, strict) {
@@ -45,7 +47,11 @@
     }
 
     /** Zobrazovaná šířka sloupce (nastavená, jinak výchozí). */
-    function widthOf(column) { return (column && column.width) || (columnKind(column) === "range" ? COLUMN_WIDTH_RANGE : COLUMN_WIDTH); }
+    function widthOf(column) {
+        if (column && column.width) return column.width;
+        if (isNoYearRange(column)) return COLUMN_WIDTH_RANGE_NOYEAR;
+        return columnKind(column) === "range" ? COLUMN_WIDTH_RANGE : COLUMN_WIDTH;
+    }
 
     /** Kopie definice sloupce s novým id (název, typ, šířka). */
     /** Platný typ sloupce (neznámý = "text"; samotné "currency" = koruny). */
@@ -56,10 +62,16 @@
         return COLUMN_TYPES.indexOf(t) >= 0 ? t : "text";
     }
 
-    /** Druh sloupce: "text" | "number" | "currency" | "date" | "range". */
+    /** Druh sloupce: "text" | "number" | "currency" | "date" | "range" (termín s rokem i bez roku). */
     function columnKind(col) {
         const t = columnType(col && typeof col === "object" ? col.type : col);
+        if (t === "range-noyear") return "range";
         return t.indexOf("currency:") === 0 ? "currency" : t;
+    }
+
+    /** Termín, který se v tabulce a exportu zobrazuje bez roku? (typ "range-noyear") */
+    function isNoYearRange(col) {
+        return columnType(col && typeof col === "object" ? col.type : col) === "range-noyear";
     }
 
     /** Měna sloupce (jen u druhu "currency"), jinak "". */
@@ -263,6 +275,27 @@
         return r.from.slice(0, 4) === r.to.slice(0, 4) ? a.slice(0, a.lastIndexOf(" ")) + " – " + b : a + " – " + b;
     }
 
+    /**
+     * Termín bez roku musí ležet celý v roce rozpočtu (v tabulce rok není vidět). Vrátí hodnotu, jinak chyba.
+     * Jiný typ sloupce, prázdná hodnota nebo neznámý rok → bez kontroly.
+     */
+    function checkRangeYear(col, value, year) {
+        const r = splitRange(value), y = Number(year);
+        if (!r || !isNoYearRange(col) || !(y >= 1900 && y <= 2200)) return value;
+        if (+r.from.slice(0, 4) !== y || +r.to.slice(0, 4) !== y) {
+            throw new Error("Sloupec „" + ((col && col.name) || "") + "“: termín musí být celý v roce " + y + " (rok rozpočtu).");
+        }
+        return value;
+    }
+
+    /** Termín bez roku: "2026-05-03/2026-05-10" → "3. 5. – 10. 5."; stejný den → "3. 5.". */
+    function formatRangeShort(value) {
+        const r = splitRange(value);
+        if (!r) return String(value || "");
+        const dm = iso => { const t = formatDate(iso); return t.slice(0, t.lastIndexOf(" ")); };
+        return r.from === r.to ? dm(r.from) : dm(r.from) + " – " + dm(r.to);
+    }
+
     const NUM_FORMAT = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 4 });
     const CURRENCY_FORMATS = {};
     /** Částka v měně: "1 234,5 €", "100 Kč". */
@@ -281,8 +314,11 @@
         return CURRENCY_FORMATS[c].format(n);
     }
 
-    /** Hodnota vlastního sloupce pro zobrazení (číslo, měna, datum, termín); neplatná zůstane jak je. */
-    function formatColumnValue(col, value) {
+    /**
+     * Hodnota vlastního sloupce pro zobrazení (číslo, měna, datum, termín); neplatná zůstane jak je.
+     * Termín bez roku ("range-noyear") se zkrátí na den a měsíc, s fullDate = true ukáže celé datum (bublina u buňky).
+     */
+    function formatColumnValue(col, value, fullDate) {
         const v = value === null || value === undefined ? "" : String(value);
         if (v === "") return "";
         const kind = columnKind(col);
@@ -292,7 +328,7 @@
             return kind === "currency" ? formatCurrency(n, columnCurrency(col)) : NUM_FORMAT.format(n);
         }
         if (kind === "date") return formatDate(v);
-        if (kind === "range") return formatRange(v);
+        if (kind === "range") return !fullDate && isNoYearRange(col) && splitRange(v) ? formatRangeShort(v) : formatRange(v);
         return v;
     }
 
@@ -315,10 +351,12 @@
             return d;
         }
         if (kind === "range") {
-            if (splitRange(v)) { const r = splitRange(v); return parseRange(r.from, r.to); }
+            if (splitRange(v)) { const r = splitRange(v); return checkRangeYear(col, parseRange(r.from, r.to), defaultYear); }
             const parts = v.split(/\s*(?:\/|–|—|\s-\s)\s*/);
             if (parts.length === 2) {
-                try { return parseRange(parts[0], parts[1], defaultYear); } catch (e) { throw new Error(name + ": " + e.message); }
+                let res;
+                try { res = parseRange(parts[0], parts[1], defaultYear); } catch (e) { throw new Error(name + ": " + e.message); }
+                return checkRangeYear(col, res, defaultYear);
             }
             throw new Error(name + " musí obsahovat termín od–do (např. 1. 3. 2026 – 5. 3. 2026).");
         }
@@ -2603,8 +2641,8 @@
     }
 
     const api = {
-        SCHEMA_VERSION, KIND, COLUMN_TYPES, CURRENCIES, columnType, columnKind, columnCurrency, isSumColumn,
-        parseDate, formatDate, parseRange, splitRange, formatRange, formatCurrency, formatColumnValue, normalizeColumnValue,
+        SCHEMA_VERSION, KIND, COLUMN_TYPES, CURRENCIES, columnType, columnKind, isNoYearRange, columnCurrency, isSumColumn,
+        parseDate, formatDate, parseRange, splitRange, formatRange, formatRangeShort, checkRangeYear, formatCurrency, formatColumnValue, normalizeColumnValue,
         AMOUNT_COLUMNS, RIGHT_KEYS, SPENDING_LEVELS, FULL_RIGHTS, NO_RIGHTS, canEditAnyField, canViewSpending,
         setYearLocked, isYearLocked, isBudgetLocked, readOnlyRights,
         cleanSources, sourcesSum, sourceList, sourceUsage,
