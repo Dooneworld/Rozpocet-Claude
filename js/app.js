@@ -1130,16 +1130,17 @@
     /** Buňky vlastních sloupců pro položku (item) nebo kapitolu (součet číselných a měnových sloupců). */
     function extraCells(cols, item, chapter) {
         return xWrap(cols.map(c => {
-            let v = "";
+            let v = "", full = "";
             const sum = M.isSumColumn(c);
             if (item) {
                 v = M.formatColumnValue(c, item.extra[c.id] || "");
+                full = M.formatColumnValue(c, item.extra[c.id] || "", true); // termín bez roku: celé datum v bublině
             } else if (sum) {
                 const total = M.chapterColumnSum(chapter, c.id);
                 v = total ? M.formatColumnValue(c, total) : "";
             }
             const kind = M.columnKind(c);
-            return `<span class="c-x${sum ? " num" : ""}${kind === "date" || kind === "range" ? " x-date" : ""}${v === "" ? " x-empty" : ""}" data-label="${esc(c.name)}"${v ? ` title="${esc(v)}"` : ""}><span class="x-v">${esc(v)}</span></span>`;
+            return `<span class="c-x${sum ? " num" : ""}${kind === "date" || kind === "range" ? " x-date" : ""}${v === "" ? " x-empty" : ""}" data-label="${esc(c.name)}"${v ? ` title="${esc(full || v)}"` : ""}><span class="x-v">${esc(v)}</span></span>`;
         }).join(""));
     }
 
@@ -3240,11 +3241,13 @@
     const CALENDAR_ICON = '<svg class="line-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>';
 
     /** Textové pole data s tlačítkem vysouvacího kalendáře (datum jde napsat ručně i vybrat). */
-    function dateInput(name, value, label, disabled, placeholder) {
+    function dateInput(name, value, label, disabled, placeholder, year) {
         const id = "f_" + name;
+        // termín bez roku: kalendář nabídne jen rok rozpočtu
+        const span = year ? ` min="${year}-01-01" max="${year}-12-31" data-year="${year}"` : "";
         return `<span class="date-field"><input type="text" id="${id}" name="${name}" value="${esc(value)}" inputmode="numeric" autocomplete="off"
                 placeholder="${esc(placeholder || "d. m. rrrr")}" maxlength="20" aria-label="${esc(label)}"${disabled ? ` disabled title="Nemáte oprávnění toto pole měnit"` : ""}>
-            <span class="date-pick${disabled ? " disabled" : ""}" data-tip="Vybrat z kalendáře">${CALENDAR_ICON}<input type="date" tabindex="-1" data-date-for="${id}"
+            <span class="date-pick${disabled ? " disabled" : ""}" data-tip="Vybrat z kalendáře">${CALENDAR_ICON}<input type="date" tabindex="-1" data-date-for="${id}"${span}
                 aria-label="${esc(label)} – vybrat z kalendáře"${disabled ? " disabled" : ""}></span></span>`;
     }
 
@@ -3257,9 +3260,14 @@
         }
         if (kind === "range") {
             const r = M.splitRange(value);
-            const from = r ? M.formatDate(r.from) : value, to = r ? M.formatDate(r.to) : "";
+            const year = M.isNoYearRange(c) && ui.year ? ui.year : null;
+            // termín bez roku z jiného roku (např. po přejmenování roku) nabídnout ve stejný den a měsíc roku rozpočtu
+            const show = iso => year ? M.formatDate(M.parseDate(+iso.slice(8) + ". " + +iso.slice(5, 7) + ".", year) || iso) : M.formatDate(iso);
+            const from = r ? show(r.from) : value, to = r ? show(r.to) : "";
+            const ph = year ? " d. m. " + year : " d. m. rrrr";
             return `<div class="field field-range"><span>${esc(c.name)}</span><div class="range-pair">
-                ${dateInput(name, from, c.name + " od", disabled, "od d. m. rrrr")}<span class="range-sep" aria-hidden="true">–</span>${dateInput(name + "__to", to, c.name + " do", disabled, "do d. m. rrrr")}</div></div>`;
+                ${dateInput(name, from, c.name + " od", disabled, "od" + ph, year)}<span class="range-sep" aria-hidden="true">–</span>${dateInput(name + "__to", to, c.name + " do", disabled, "do" + ph, year)}</div>`
+                + (year ? `<p class="hint">V tabulce se ukazuje bez roku, proto jen data z roku ${year}.</p>` : "") + `</div>`;
         }
         if (kind === "currency") {
             const cur = M.columnCurrency(c);
@@ -3281,6 +3289,7 @@
                 delete v[k + "__to"];
                 if (v[k] === undefined) return;
                 try { v[k] = M.parseRange(v[k], to || "", ui.year); } catch (e) { throw new Error("Sloupec „" + c.name + "“: " + e.message); }
+                M.checkRangeYear(c, v[k], ui.year);
             } else if (v[k] !== undefined && v[k] !== "") {
                 v[k] = M.normalizeColumnValue(c, v[k], ui.year);
             }
@@ -3296,13 +3305,21 @@
             if (!text) return;
             const sync = () => {
                 const d = M.parseDate(text.value, ui.year);
+                const yr = picker.getAttribute("data-year"); // termín bez roku: jen rok rozpočtu
+                const lo = yr ? yr + "-01-01" : "";
                 picker.value = d || "";
                 // u konce termínu nabídnout kalendář od začátku termínu
                 if (text.name.endsWith("__to")) {
                     const from = body.querySelector(`[name="${text.name.slice(0, -4)}"]`);
                     const f = from ? M.parseDate(from.value, ui.year) : "";
-                    if (f) picker.min = f; else picker.removeAttribute("min");
+                    const min = f && f > lo ? f : lo;
+                    if (min) picker.min = min; else picker.removeAttribute("min");
                     if (!d && f) picker.value = f;
+                }
+                // mimo rok rozpočtu (nebo prázdné) → kalendář otevřít v roce rozpočtu
+                if (yr && (!picker.value || picker.value.slice(0, 4) !== yr)) {
+                    const today = new Date().toISOString().slice(0, 10);
+                    picker.value = today.slice(0, 4) === yr && today >= (picker.min || lo) ? today : (picker.min && picker.min.slice(0, 4) === yr ? picker.min : lo);
                 }
             };
             picker.addEventListener("focus", sync);
@@ -3442,7 +3459,7 @@
         if (isHistoryAmount(e)) return money(Number(v) || 0);
         let t = v === null || v === undefined ? "" : String(v);
         const fc = t && b && (e.field || "").startsWith("extra:") ? M.findColumn(b, e.field.slice(6)) : null;
-        if (fc) t = M.formatColumnValue(fc.column, t);
+        if (fc) t = M.formatColumnValue(fc.column, t, true);
         if (!t) return "(prázdné)";
         return "„" + (t.length > 80 ? t.slice(0, 79) + "…" : t) + "“";
     }
@@ -4261,14 +4278,15 @@
 
     const COLUMN_TYPE_OPTIONS = [
         ["text", "Text"], ["number", "Číslo (sčítá se)"], ["currency", "Měna (sčítá se)"],
-        ["date", "Datum"], ["range", "Termín (od – do)"]
+        ["date", "Datum"], ["range", "Termín (od – do)"], ["range-noyear", "Termín (od – do) bez roku"]
     ];
     const COLUMN_TYPE_HINT = {
         text: "Libovolný text, např. místo nebo číslo smlouvy.",
         number: "Číslo; v řádku kapitoly se zobrazí součet za kapitolu i podkapitoly.",
         currency: "Částka ve zvolené měně; celý sloupec má jednu měnu, a proto se v kapitole sčítá. Pro jinou měnu přidejte další sloupec.",
         date: "Datum se v okně položky napíše (např. 1. 3. 2026) nebo vybere z kalendáře.",
-        range: "Termín od – do; obě data se v okně položky napíšou nebo vyberou z kalendáře."
+        range: "Termín od – do; obě data se v okně položky napíšou nebo vyberou z kalendáře.",
+        "range-noyear": "Termín od – do jako výše, ale v tabulce a v Excelu jen den a měsíc (např. 3. 5. – 10. 5.). Celé datum je v okně položky a v bublině po najetí myší."
     };
     const CURRENCY_NAMES = {
         CZK: "česká koruna", EUR: "euro", USD: "americký dolar", GBP: "britská libra", CHF: "švýcarský frank", PLN: "polský zlotý",
@@ -4279,6 +4297,7 @@
     function columnTypeLabel(type) {
         const kind = M.columnKind(type);
         if (kind === "currency") return "měna " + M.columnCurrency(type);
+        if (M.isNoYearRange(type)) return "termín bez roku";
         return { text: "text", number: "číslo", date: "datum", range: "termín" }[kind] || "text";
     }
 
@@ -4293,7 +4312,7 @@
             body.querySelector("[data-type-hint]").textContent = COLUMN_TYPE_HINT[kind] || "";
             const warn = body.querySelector("[data-type-warn]");
             let bad = 0;
-            if (col && kind !== M.columnKind(col) && kind !== "text") {
+            if (col && M.columnKind(kind) !== M.columnKind(col) && kind !== "text") {
                 const probe = { name: col.name, type: kind === "currency" ? "currency:CZK" : kind };
                 M.walkChapters(currentBudget(), ch => ch.items.forEach(it => {
                     const x = it.extra[col.id];
@@ -4310,7 +4329,7 @@
 
     function columnFormDialog(col, rootId, index) {
         const root = M.findChapter(currentBudget(), rootId);
-        const kind = col ? M.columnKind(col) : "text";
+        const kind = col ? (M.isNoYearRange(col) ? "range-noyear" : M.columnKind(col)) : "text";
         const currency = (col && M.columnCurrency(col)) || M.CURRENCIES[0];
         openDialog({
             title: col ? "Upravit sloupec" : "Nový sloupec",
@@ -4321,7 +4340,7 @@
                     ${M.CURRENCIES.map(c => `<option value="${c}"${currency === c ? " selected" : ""}>${c} – ${esc(CURRENCY_NAMES[c] || c)}</option>`).join("")}</select></label></div>`
                 + `<p class="hint" data-type-hint>${esc(COLUMN_TYPE_HINT[kind] || "")}</p><p class="hint warn" data-type-warn hidden></p>`
                 + field("width", "Šířka sloupce (px)", col && col.width ? col.width : "", { type: "number", placeholder: M.COLUMN_WIDTH + " (výchozí)" })
-                + `<p class="hint">Šířka ${M.COLUMN_WIDTH_MIN}–${M.COLUMN_WIDTH_MAX} px; prázdné = výchozí ${M.COLUMN_WIDTH} px (u termínu 170 px). Když se sloupce vedle názvu nevejdou, dají se vodorovně posouvat.</p>`
+                + `<p class="hint">Šířka ${M.COLUMN_WIDTH_MIN}–${M.COLUMN_WIDTH_MAX} px; prázdné = výchozí ${M.COLUMN_WIDTH} px (u termínu 170 px, bez roku 130 px). Když se sloupce vedle názvu nevejdou, dají se vodorovně posouvat.</p>`
                 + `<p class="hint">Sloupec platí pro kapitolu <b>${esc(root ? root.chapter.name : "")}</b> a všechny její podkapitoly. Jiné hlavní kapitoly mají vlastní sloupce. Pořadí změníte přetažením záhlaví.</p>`,
             actions: [{ label: "Zrušit", value: "cancel" }, { label: col ? "Uložit" : "Přidat", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
