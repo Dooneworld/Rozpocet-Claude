@@ -1,4 +1,4 @@
--- 048: nový typ vlastního sloupce 'range-noyear' = termín od–do, který se v tabulce a exportu
+-- 049: nový typ vlastního sloupce 'range-noyear' = termín od–do, který se v tabulce a exportu
 -- zobrazuje bez roku (např. „3. 5. – 10. 5.“). Hodnota položky je stejná jako u 'range':
 -- 'RRRR-MM-DD/RRRR-MM-DD' (celé datum zůstává uložené a je vidět v okně položky).
 
