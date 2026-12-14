@@ -132,14 +132,15 @@
 
     /**
      * Režim zobrazení / úprav (prefs.editMode, pamatuje se u účtu). V režimu zobrazení jsou skrytá tlačítka
-     * „+ Kapitola“, „+ Položka“ a „+ Podkapitola“ i celé řádky s nimi. Tlačítko ukazuje, kam se přepne:
+     * „+ Kapitola“, „+ Položka“ a „+ Podkapitola“ i celé řádky s nimi a úchyty pro přesouvání (move v renderChapter/renderItem). Tlačítko ukazuje, kam se přepne:
      * tužka = teď zobrazení (klik → úpravy), oko = teď úpravy (klik → zobrazení).
      */
     function renderEditMode() {
         const btn = $("editModeBtn");
-        btn.hidden = !canAddStructure(); // ostatním se o tlačítko rozšíří hledání
-
-        document.body.classList.toggle("view-mode", !prefs.editMode);
+        const can = canAddStructure();
+        btn.hidden = !can; // ostatním se o tlačítko rozšíří hledání
+        // bez úchytů pro přesouvání (zobrazení nebo bez práva) je odsazení řádků užší
+        document.body.classList.toggle("view-mode", !prefs.editMode || !can);
         const edit = !!prefs.editMode;
         const label = edit ? "Režim úprav – přepnout na zobrazení" : "Režim zobrazení – přepnout na úpravy";
         btn.innerHTML = lineIcon(edit ? "eye" : "pencil");
@@ -1125,7 +1126,7 @@
         const hid = viewHidden(rights);
         const lock = renderLocks.get(ch.id) || null; // zamčená kapitola (ona sama nebo nadřazená): vše pod ní jen pro čtení
         const menu = canEdit() && (rights.structure || rights.columns || canManageBudget() || rights.finalize || store.canColorChapters());
-        const move = canEdit() && rights.structure && info.depth > 1; // hlavní kapitoly tažením nepřesouváme
+        const move = prefs.editMode && canEdit() && rights.structure && info.depth > 1; // hlavní kapitoly tažením nepřesouváme; jen v režimu úprav
         const hue = M.normalizeHue(ch.hue); // vlastní barva (podkapitoly bez ní dědí barvu přes proměnné CSS)
         return `
         <article class="chapter depth-${Math.min(info.depth, 4)}${hue !== null ? " has-hue" : ""}" style="--lvl:${info.depth - 1};${info.depth === 1 ? xcolsStyle(ch) : ""}${hue !== null ? hueVars(hue) : ""}" data-chapter="${esc(ch.id)}">
@@ -1179,7 +1180,7 @@
         const final = M.isFinal(it) || !!lock; // vlastní zámek nebo zamčená kapitola nad položkou
         const edit = M.canEditAnyField(rights);
         const open = edit && !final; // okno položky jen pro toho, kdo v ní smí něco měnit (ne v uzavřeném roce, ne zamčená)
-        const move = canEdit() && rights.structure; // i zamčenou položku lze přesouvat (v zamčené kapitole jen v jejím rámci)
+        const move = prefs.editMode && canEdit() && rights.structure; // jen v režimu úprav; i zamčenou položku lze přesouvat (v zamčené kapitole jen v jejím rámci)
         const menu = edit && (!final || rights.structure) || canEdit() && rights.finalize && !lock;
         const diff = canEdit() && rights.allocated && !hid.has("allocated") && !lock ? M.settleDiff(info.kind, it) : 0;
         return `
@@ -5341,7 +5342,7 @@
         $("editModeBtn").addEventListener("click", () => {
             prefs.editMode = !prefs.editMode;
             savePrefs();
-            renderEditMode();
+            render(); // úchyty pro přesouvání se kreslí jen v režimu úprav
         });
         $("expandAllBtn").addEventListener("click", () => setAllCollapsed(false));
         $("collapseAllBtn").addEventListener("click", () => setAllCollapsed(true));
