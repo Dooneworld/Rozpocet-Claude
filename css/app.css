@@ -309,14 +309,14 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 .kind-section.is-muted .c-amt.done { color: inherit; }
 
 /* Řádky: číslo | název | [vlastní sloupce] | oddělovač (+) | naplánováno | čerpáno | zbývá | akce
-   Odsazení postupně podle úrovně: číslo podkapitoly stojí přesně pod čísly položek nadřazené kapitoly (3.1 a 3.2),
-   její položky (3.2.1) o krok dál; hlavní kapitola o krok vlevo od svých položek. Šipka sbalení (a úchyt
+   Odsazení postupně podle úrovně: podkapitola o krok (--ind) vpravo od nadřazené kapitoly. Šipka sbalení (a úchyt
    podkapitoly) leží v levém okraji před číslem. --lvl = hloubka kapitoly − 1, --ind = krok odsazení,
    --base = odsazení čísel položek hlavní kapitoly, --tgw/--cgw = šířka šipky / úchytu kapitoly.
    --amt = šířka sloupce částky (110 px: vejde se „12 345 678,90“, všechny tři stejně široké).
-   --numw = šířka sloupce Číslo: podle nejdelšího čísla té úrovně v roce + 8 px (numberWidths v js/app.js);
-   kapitola má svou (--numc), její položky a řádek „přidat“ svou (--numi). */
-#main { --ind: 11px; --amt: 110px; --sep: 16px; --numw: 32px; --base: 56px; --tgw: 28px; --cgw: 26px; }
+   --numw = šířka sloupce Číslo: podle nejdelšího čísla té úrovně v roce + 4 px (numberWidths v js/app.js), kapitola
+   ji má v --numc. Položky čísla nemají: jejich řádek má stejné odsazení i sloupec Číslo jako kapitola, takže název
+   položky začíná přesně pod názvem její (nejnižší) kapitoly. */
+#main { --ind: 5.5px; --amt: 110px; --sep: 16px; --numw: 32px; --base: 56px; --tgw: 28px; --cgw: 26px; }
 /* poslední sloupec: akce ⋯; se zaškrtávátkem „konečná“ o 32 px širší (FINAL_W v js/app.js) */
 #main { --act-l: 0px; --act: calc(var(--tap) - var(--act-l)); }
 #main.has-final { --act: calc(var(--tap) + 32px - var(--act-l)); }
@@ -328,7 +328,10 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 .col-head { padding: 0 12px 4px calc(var(--base) - var(--ind)); font-size: 12px; text-transform: uppercase; letter-spacing: .4px; color: var(--muted); }
 .col-head > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .chapter-row, .chapter > .col-head { --numw: var(--numc); }
-.item-row, .add-row { --numw: var(--numi); }
+/* položky nemají číslo: řádek začíná jako řádek jejich kapitoly a název stojí přesně pod názvem kapitoly */
+.item-row { --numw: var(--numc); }
+/* mezera mezi číslem a názvem je o 12 px menší než mezera mezi ostatními sloupci (GAP) */
+.row > .c-name, .col-head > .h-name { margin-left: -12px; }
 .col-head > :first-child { overflow: visible; } /* „Č.“ smí přesahovat do mezery k Názvu (sloupec bývá úzký) */
 .chapter > .col-head { padding-top: 10px; align-items: center; }
 /* Úzký oddělovač mezi volitelnými sloupci a částkami; v záhlaví je v něm uprostřed „+“ (přidat sloupec). */
@@ -373,7 +376,7 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 .depth-1 > .chapter-row { color: var(--chap-text); }
 /* celý řádek kapitoly jednou barvou: číslo, název, vlastní sloupce i částky */
 .chapter-row .c-num, .chapter-row .c-x, .chapter-row .toggle { color: inherit; }
-.item-row { border-top: 1px solid var(--border); padding-left: calc(var(--base) + var(--lvl, 0) * var(--ind)); }
+.item-row { border-top: 1px solid var(--border); padding-left: calc(var(--base) + (var(--lvl, 0) - 1) * var(--ind)); }
 .c-x { min-width: 0; overflow-wrap: anywhere; font-size: 14px; }
 /* Oblast vlastních sloupců mezi Názvem a oddělovačem (šířka --xview, stejná ve všech řádcích rozpočtu).
    Když se sloupce nevejdou, posouvá se vodorovně jen ona, ve všech řádcích najednou (viz applyXScroll v js/app.js);
@@ -411,7 +414,7 @@ body.read-only .edit-only { display: none; }
 /* přesun položek tažením: úchyt v levém okraji řádku (myš i dotyk), značky místa vložení */
 .item-row { position: relative; }
 .grip {
-    position: absolute; top: 0; bottom: 0; left: calc(var(--base) - 30px + var(--lvl, 0) * var(--ind)); width: 26px;
+    position: absolute; top: 0; bottom: 0; left: calc(var(--base) + (var(--lvl, 0) - 1) * var(--ind) + var(--numw) - 16px); width: 26px; /* těsně před názvem */
     display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none;
     color: var(--muted); opacity: .45; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
 }
@@ -437,7 +440,7 @@ body.item-dragging .tree > .chapter.no-drop { opacity: .45; }
     box-shadow: 0 6px 20px rgba(16, 24, 40, .25); font-size: 14px; font-weight: 600;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.add-row { display: flex; gap: 8px; border-top: 1px solid var(--border); padding-left: calc(var(--base) + var(--lvl, 0) * var(--ind)); min-height: 52px; }
+.add-row { display: flex; gap: 8px; border-top: 1px solid var(--border); padding-left: calc(var(--base) + (var(--lvl, 0) - 1) * var(--ind) + var(--numc) + 12px); min-height: 52px; }
 
 .toggle { width: 28px; height: 36px; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 16px; padding: 0; }
 .c-num { color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -717,7 +720,7 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 
 @media (max-width: 900px) {
     .summary { grid-template-columns: repeat(2, 1fr); }
-    #main { --amt: 106px; --ind: 8px; }
+    #main { --amt: 106px; --ind: 4px; }
     .col-head, .row { grid-template-columns: var(--numw) minmax(0, 1fr) var(--xview,) var(--sep) var(--amt) var(--amt) var(--amt) var(--act); }
 }
 
@@ -736,9 +739,10 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 
     /* 6 stejných sloupců: 1. řádek číslo | název | akce, 2. řádek volitelné sloupce (po třech),
        dole tři částky po dvou sloupcích */
-    #main { --ind: 5px; --base: 40px; --tgw: 22px; --cgw: 18px; }
+    #main { --ind: 2.5px; --base: 40px; --tgw: 22px; --cgw: 18px; }
     .row, .chapter-row { grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: 2px; column-gap: 6px; }
-    .grip { left: calc(var(--base) - 34px + var(--lvl, 0) * var(--ind)); width: 30px; opacity: .6; }
+    .grip { left: calc(var(--base) + (var(--lvl, 0) - 1) * var(--ind) + var(--numw) - 28px); width: 30px; opacity: .6; }
+    .item-row > .grip { top: 8px; bottom: auto; height: 32px; } /* u názvu v prvním řádku karty, ne uprostřed karty */
     /* šipka a úchyt kapitoly u prvního řádku karty (u čísla), ne uprostřed karty */
     .chapter-row > .toggle { top: 8px; transform: none; height: 32px; }
     .chapter-row > .grip { top: 8px; bottom: auto; height: 32px; opacity: .6; }
@@ -749,7 +753,8 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
     .row .c-x::before { content: attr(data-label); display: block; font-size: 11px; color: var(--muted); font-weight: 500; text-transform: uppercase; letter-spacing: .3px; }
     .row > .c-num { grid-column: 1; grid-row: 1; }
     /* název začíná hned za číslem (ne až ve druhém sloupci mřížky): stejný první sloupec, odsazený o šířku čísla */
-    .row > .c-name { grid-column: 1 / span 5; grid-row: 1; padding-left: calc(var(--numw) + 6px); }
+    .row > .c-name { grid-column: 1 / span 5; grid-row: 1; margin-left: 0; padding-left: calc(var(--numw) + 3px); }
+    .add-row { padding-left: calc(var(--base) + (var(--lvl, 0) - 1) * var(--ind) + var(--numc) + 3px); }
     .row > .more { grid-column: 6; grid-row: 1; justify-self: end; }
     .row > .c-act { grid-column: 5 / span 2; grid-row: 1; justify-self: end; }
     #main.has-final .item-row > .c-name { grid-column: 1 / span 4; }
@@ -1427,7 +1432,7 @@ body.view-mode .kind-head .add-root, body.view-mode .add-row { display: none !im
 .hue-opt input:focus-visible + .hue-sw { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* režim zobrazení: bez úchytů pro přesouvání se celý strom posune doleva o místo, které zabíraly
    (menší levý okraj, odsazení úrovní a šipka sbalení; čísla a názvy zůstávají pod sebou) */
-body.view-mode #main { --base: 42px; --ind: 8px; --tgw: 22px; }
+body.view-mode #main { --base: 42px; --ind: 4px; --tgw: 22px; }
 @media (max-width: 640px) {
-    body.view-mode #main { --base: 32px; --ind: 5px; --tgw: 18px; }
+    body.view-mode #main { --base: 32px; --ind: 2.5px; --tgw: 18px; }
 }
