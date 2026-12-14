@@ -132,14 +132,15 @@
 
     /**
      * Režim zobrazení / úprav (prefs.editMode, pamatuje se u účtu). V režimu zobrazení jsou skrytá tlačítka
-     * „+ Kapitola“, „+ Položka“ a „+ Podkapitola“ i celé řádky s nimi. Tlačítko ukazuje, kam se přepne:
+     * „+ Kapitola“, „+ Položka“ a „+ Podkapitola“ i celé řádky s nimi a úchyty pro přesouvání (move v renderChapter/renderItem). Tlačítko ukazuje, kam se přepne:
      * tužka = teď zobrazení (klik → úpravy), oko = teď úpravy (klik → zobrazení).
      */
     function renderEditMode() {
         const btn = $("editModeBtn");
-        btn.hidden = !canAddStructure(); // ostatním se o tlačítko rozšíří hledání
-
-        document.body.classList.toggle("view-mode", !prefs.editMode);
+        const can = canAddStructure();
+        btn.hidden = !can; // ostatním se o tlačítko rozšíří hledání
+        // bez úchytů pro přesouvání (zobrazení nebo bez práva) je odsazení řádků užší
+        document.body.classList.toggle("view-mode", !prefs.editMode || !can);
         const edit = !!prefs.editMode;
         const label = edit ? "Režim úprav – přepnout na zobrazení" : "Režim zobrazení – přepnout na úpravy";
         btn.innerHTML = lineIcon(edit ? "eye" : "pencil");
@@ -1154,10 +1155,11 @@
         const cols = tableColumns(info.root, rights);
         const hid = viewHidden(rights);
         const lock = renderLocks.get(ch.id) || null; // zamčená kapitola (ona sama nebo nadřazená): vše pod ní jen pro čtení
-        const menu = canEdit() && (rights.structure || rights.columns || canManageBudget() || rights.finalize);
-        const move = canEdit() && rights.structure && info.depth > 1; // hlavní kapitoly tažením nepřesouváme
+        const menu = canEdit() && (rights.structure || rights.columns || canManageBudget() || rights.finalize || store.canColorChapters());
+        const move = prefs.editMode && canEdit() && rights.structure && info.depth > 1; // hlavní kapitoly tažením nepřesouváme; jen v režimu úprav
+        const hue = M.normalizeHue(ch.hue); // vlastní barva (podkapitoly bez ní dědí barvu přes proměnné CSS)
         return `
-        <article class="chapter depth-${Math.min(info.depth, 4)}" style="--lvl:${info.depth - 1};--numc:var(--nw${info.depth}, ${NUM_DEF}px);--numi:var(--nw${info.depth + 1}, ${NUM_DEF}px);${info.depth === 1 ? xcolsStyle(ch) : ""}" data-chapter="${esc(ch.id)}">
+        <article class="chapter depth-${Math.min(info.depth, 4)}${hue !== null ? " has-hue" : ""}" style="--lvl:${info.depth - 1};--numc:var(--nw${info.depth}, ${NUM_DEF}px);--numi:var(--nw${info.depth + 1}, ${NUM_DEF}px);${info.depth === 1 ? xcolsStyle(ch) : ""}${hue !== null ? hueVars(hue) : ""}" data-chapter="${esc(ch.id)}">
             ${info.depth === 1 ? renderColumnHead(ch, info.kind) : ""}
             <div class="row chapter-row${collapsed ? " collapsed" : ""}${M.isChapterFinal(ch) ? " is-locked" : ""}${move ? " can-move" : ""}${linkFocus && linkFocus.chapter === ch.id ? " is-linked" : ""}">
                 ${move ? `<span class="grip" data-grip-chapter="${esc(ch.id)}" title="Přetažením přesunete podkapitolu, i mezi položky; puštěním doprostřed záhlaví jiné podkapitoly ji do ní vnoříte" aria-hidden="true"></span>` : ""}
@@ -1208,7 +1210,7 @@
         const final = M.isFinal(it) || !!lock; // vlastní zámek nebo zamčená kapitola nad položkou
         const edit = M.canEditAnyField(rights);
         const open = edit && !final; // okno položky jen pro toho, kdo v ní smí něco měnit (ne v uzavřeném roce, ne zamčená)
-        const move = canEdit() && rights.structure; // i zamčenou položku lze přesouvat (v zamčené kapitole jen v jejím rámci)
+        const move = prefs.editMode && canEdit() && rights.structure; // jen v režimu úprav; i zamčenou položku lze přesouvat (v zamčené kapitole jen v jejím rámci)
         const menu = edit && (!final || rights.structure) || canEdit() && rights.finalize && !lock;
         const diff = canEdit() && rights.allocated && !hid.has("allocated") && !lock ? M.settleDiff(info.kind, it) : 0;
         return `
@@ -2112,11 +2114,13 @@
                 <b>Čerpání po zdrojích</b>: <i>nevidí</i> = role vidí jen součet ve sloupci Vyčerpáno, <i>vidí</i> = v okně položky vidí čerpání z jednotlivých zdrojů (položek ve zdrojích), <i>mění</i> = může ho i zadávat (jen s právem úpravy, u práva čtení platí jako <i>vidí</i>).
                 <b>Uzamykat položky a kapitoly</b> = v nabídce ⋯ (na telefonu podržením řádku) je „Zamknout“ / „Odemknout“; zamčená položka je pro všechny jen pro čtení, jen alokaci lze vyrovnat s vyčerpáním (tlačítko na částce, smí ten, kdo mění alokaci). Zamčená kapitola zamyká vše pod sebou (položky i podkapitoly).
                 Nastavení patří rozpočtu roku ${esc(ui.year)}; při založení dalšího roku kopií se přenese. Skryté sloupce se jen nezobrazují.
-                <b>Správa roků</b> = role smí ve výběru roku rok přejmenovat, smazat, uzavřít a odemknout (uzavřený rok je pro všechny jen ke čtení); platí pro celou roli bez ohledu na vybraný rozpočet.</p>
+                <b>Správa roků</b> = role smí ve výběru roku rok přejmenovat, smazat, uzavřít a odemknout (uzavřený rok je pro všechny jen ke čtení); platí pro celou roli bez ohledu na vybraný rozpočet.
+                <b>Barvy kapitol</b> = role smí v okně „Upravit název a údaje“ změnit barvu pozadí kapitol a podkapitol (ve stejném tónu, jen jiný barevný základ) v rozpočtech, které smí upravovat; administrátor vždy.</p>
                 <div class="rights-pick">
                     <label>Role <select id="rightsRole">${roles.map(r => `<option value="${esc(r.id)}"${r.id === rightsSel.role ? " selected" : ""}>${esc(r.name)}</option>`).join("")}</select></label>
                     <label>Rozpočet ${esc(ui.year)} <select id="rightsBudget">${budgets.map(x => `<option value="${esc(x.code)}"${x.code === b.code ? " selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
                     ${role && "can_manage_years" in role ? `<label class="check" title="Ve výběru roku smí rok přejmenovat, smazat, uzavřít a odemknout (platí pro všechny roky a rozpočty)"><input type="checkbox" data-role-years="${rid}"${role.can_manage_years ? " checked" : ""}> Správa roků</label>` : ""}
+                    ${role && "can_color_chapters" in role ? `<label class="check" title="V okně „Upravit název a údaje“ smí měnit barvu pozadí kapitol a podkapitol (v rozpočtech, které smí upravovat)"><input type="checkbox" data-role-hue="${rid}"${role.can_color_chapters ? " checked" : ""}> Barvy kapitol</label>` : ""}
                 </div>
                 <p class="small rights-note">${esc(note)}</p>
                 <div class="table-scroll">
@@ -2208,6 +2212,8 @@
             const u = adminData && adminData.users.find(x => x.user_id === t.getAttribute("data-user-name"));
             if (u && t.value.trim() === (u.display_name || "")) return;
             adminChange("Jméno uloženo", () => store.setDisplayName(t.getAttribute("data-user-name"), t.value));
+        } else if (t.hasAttribute("data-role-hue")) {
+            adminChange(t.checked ? "Role smí měnit barvy kapitol" : "Role už nemění barvy kapitol", () => store.setRoleColorChapters(t.getAttribute("data-role-hue"), t.checked));
         } else if (t.hasAttribute("data-role-years")) {
             adminChange(t.checked ? "Role smí spravovat roky" : "Role už nespravuje roky", () => store.setRoleManageYears(t.getAttribute("data-role-years"), t.checked));
         } else if (t.hasAttribute("data-role-name")) {
@@ -4129,22 +4135,73 @@
         guardForm("new-chapter:" + (parentId || kind));
     }
 
+    /** Smí uživatel měnit barvu kapitoly? (právo Barvy kapitol, úpravy rozpočtu, kapitola není zamčená) */
+    function canColorChapter(chapterId) {
+        const b = currentBudget();
+        return !!(b && store.canColorChapters && store.canColorChapters() && canEdit() && !M.chapterLock(b, chapterId));
+    }
+
+    /** Proměnné CSS s barvami kapitoly (světlý i tmavý vzhled) pro odstín hue. */
+    function hueVars(hue) {
+        const p = M.chapterPalette(hue);
+        const l = p.light, d = p.dark;
+        return `--hl1:${l.head1};--hl2:${l.head2};--hl3:${l.head3};--hl4:${l.head4};--hlc:${l.chap};--hls:${l.sub};--hlsh:${l.shadow}59;`
+            + `--hd1:${d.head1};--hd2:${d.head2};--hd3:${d.head3};--hd4:${d.head4};--hdc:${d.chap};--hds:${d.sub};`;
+    }
+
+    /**
+     * Volba barvy v okně kapitoly: vzorky řádku kapitoly v jednotlivých odstínech (stejná světlost a kontrast
+     * jako výchozí modrá). Hlavní kapitola: „Výchozí“ = modrá; podkapitola: „Podle nadřazené“ = barva nadřazené kapitoly.
+     */
+    function huePicker(f) {
+        const b = currentBudget();
+        const sub = f.depth > 1;
+        const parentHue = sub ? M.chapterHue(b, f.parent.id) : null;
+        const own = M.normalizeHue(f.chapter.hue);
+        const opts = [{ value: "", hue: parentHue, name: sub ? "Podle nadřazené" : "Výchozí" }]
+            .concat(M.HUE_PRESETS.filter(p => sub ? p.hue !== (parentHue === null ? M.DEFAULT_HUE : parentHue) : p.hue !== M.DEFAULT_HUE)
+                .map(p => ({ value: String(p.hue), hue: p.hue, name: p.name })));
+        if (own !== null && !opts.some(o => o.value === String(own))) opts.push({ value: String(own), hue: own, name: M.hueName(own) });
+        const cur = own === null ? "" : String(own);
+        return `<fieldset class="hue-pick${sub ? " is-sub" : ""}"><legend>Barva ${sub ? "podkapitoly" : "kapitoly"}</legend>
+            <div class="hue-list">${opts.map(o => `<label class="hue-opt" title="${esc(o.name)}"><input type="radio" name="hue" value="${esc(o.value)}"${o.value === cur ? " checked" : ""}>
+                <span class="hue-sw" style="${hueVars(o.hue)}"><span>${esc(f.number)}</span></span><span class="hue-name">${esc(o.name)}</span></label>`).join("")}</div>
+            <p class="hint">Mění se jen barevný základ, světlost a kontrast zůstávají stejné.${sub ? "" : " Podkapitoly bez vlastní barvy ji přebírají."}</p></fieldset>`;
+    }
+
     function editChapterDialog(chapterId) {
         const b = currentBudget();
         const f = M.findChapter(b, chapterId);
         if (!f) return;
         const original = { name: f.chapter.name };
+        const rights = store.chapterRights(b, f.root.id);
+        const canName = canEdit() && rights.structure && !M.chapterLock(b, chapterId);
+        const canHue = canColorChapter(chapterId);
+        const oldHue = M.normalizeHue(f.chapter.hue);
         openDialog({
             title: "Kapitola " + f.number,
-            body: chapterForm(f.chapter),
+            body: (canName ? chapterForm(f.chapter) : field("name", "Název kapitoly", f.chapter.name, { disabled: true }))
+                + (canHue ? huePicker(f) : ""),
             actions: [{ label: "Zrušit", value: "cancel" }, { label: "Uložit", value: "ok", cls: "btn-primary" }],
             onSubmit: async (_, form) => {
                 const v = formValues(form);
-                if (!v.name) throw new Error("Vyplňte název kapitoly.");
+                if (canName && !v.name) throw new Error("Vyplňte název kapitoly.");
+                const hue = canHue ? M.normalizeHue(v.hue) : oldHue;
+                const hueChanged = hue !== oldHue;
+                const nameChanged = canName && v.name !== f.chapter.name;
+                if (!nameChanged && !hueChanged) return;
+                const data = {};
+                if (nameChanged) data.name = v.name;
+                const label = nameChanged ? "Upravena kapitola „" + v.name + "“" : "Změněna barva kapitoly „" + (f.chapter.name || f.number) + "“";
                 try {
-                    await run("Upravena kapitola „" + v.name + "“", () => store.updateChapter(currentBudget(), chapterId, v, g.version));
+                    if (nameChanged) await run(label, () => store.updateChapter(currentBudget(), chapterId, data, g.version));
+                    if (hueChanged) await run(label, () => store.updateChapter(currentBudget(), chapterId, { hue }, null));
                 } catch (e) {
-                    if (isConflict(e)) throw deferConflict(e, () => handleChapterConflict(e, chapterId, v, g.original));
+                    if (isConflict(e)) {
+                        // barva nemá verzi: uloží se hned, o názvu rozhodne dialog konfliktu
+                        if (hueChanged) await runSafe(label, () => store.updateChapter(currentBudget(), chapterId, { hue }, null));
+                        throw deferConflict(e, () => handleChapterConflict(e, chapterId, { name: v.name }, g.original));
+                    }
                     throw e;
                 }
             }
@@ -4379,8 +4436,8 @@
         const locked = lock || M.subtreeLock(f.chapter); // obsahuje zamčenou podkapitolu → nelze smazat
         const entries = [];
         const edit = canEdit() && (rights.structure || rights.columns || canManageBudget());
+        if ((edit && rights.structure && !lock) || canColorChapter(chapterId)) entries.push({ label: "Upravit název a údaje", value: "edit" });
         if (edit && rights.structure && !lock) entries.push(
-            { label: "Upravit název a údaje", value: "edit" },
             { label: "Přidat položku", value: "add-item" },
             { label: "Přidat podkapitolu", value: "add-sub" });
         if (edit && place) entries.push(
@@ -5315,7 +5372,7 @@
         $("editModeBtn").addEventListener("click", () => {
             prefs.editMode = !prefs.editMode;
             savePrefs();
-            renderEditMode();
+            render(); // úchyty pro přesouvání se kreslí jen v režimu úprav
         });
         $("expandAllBtn").addEventListener("click", () => setAllCollapsed(false));
         $("collapseAllBtn").addEventListener("click", () => setAllCollapsed(true));

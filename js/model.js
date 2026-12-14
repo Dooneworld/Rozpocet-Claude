@@ -155,7 +155,7 @@
 
     function createChapter(data) {
         data = data || {};
-        return {
+        const ch = {
             id: uid(),
             name: String(data.name || ""),
             columns: [],
@@ -163,6 +163,9 @@
             items: [],
             children: []
         };
+        const hue = normalizeHue(data.hue);
+        if (hue !== null) ch.hue = hue;
+        return ch;
     }
 
     function createBudget(code, name) {
@@ -1085,6 +1088,12 @@
         if (!f) throw new Error("Kapitola neexistuje.");
         if (data.name !== undefined && String(data.name) !== f.chapter.name) checkChapterUnlocked(budget, chapterId);
         if (data.name !== undefined) f.chapter.name = String(data.name);
+        if (data.hue !== undefined) {
+            const hue = normalizeHue(data.hue);
+            if (hue !== (f.chapter.hue === undefined ? null : f.chapter.hue)) checkChapterUnlocked(budget, chapterId);
+            if (hue === null) delete f.chapter.hue;
+            else f.chapter.hue = hue;
+        }
         return f.chapter;
     }
 
@@ -1519,22 +1528,23 @@
         const infos = {};
         walkChapters(budget, (ch, info) => { infos[ch.id] = info; });
         const locks = chapterLocks(budget);
-        const emit = ch => {
+        const emit = (ch, inherited) => {
             const info = infos[ch.id];
+            const hue = normalizeHue(ch.hue) !== null ? normalizeHue(ch.hue) : (inherited === undefined ? null : inherited);
             const t = chapterTotals(ch);
             const own = info.root.columns || [];
             const cols = names.map(n => own.find(c => c.name.toLowerCase() === n.toLowerCase()) || null);
             rows.push({
-                type: "chapter", kind: info.kind, depth: info.depth, number: info.number, name: ch.name, root: info.root.id,
+                type: "chapter", kind: info.kind, depth: info.depth, number: info.number, name: ch.name, root: info.root.id, hue,
                 allocated: t.allocated, spent: t.spent, remaining: t.remaining, note: "",
                 extra: cols.map(c => c && isSumColumn(c) ? chapterColumnSum(ch, c.id) : ""),
                 extraCur: cols.map(colCur)
             });
             entries(ch).forEach(e => {
-                if (e.type === "chapter") { emit(e.chapter); return; }
+                if (e.type === "chapter") { emit(e.chapter, hue); return; }
                 const it = e.item;
                 rows.push({
-                    type: "item", kind: info.kind, depth: info.depth + 1, number: itemNumber(info, ch, e.index), name: it.name, root: info.root.id,
+                    type: "item", kind: info.kind, depth: info.depth + 1, number: itemNumber(info, ch, e.index), name: it.name, root: info.root.id, hue,
                     allocated: it.allocated, spent: it.spent, remaining: round2(it.allocated - it.spent), note: it.note, final: !!it.final || locks.has(ch.id),
                     extra: cols.map(c => {
                         if (!c) return "";
@@ -1548,7 +1558,7 @@
                 });
             });
         };
-        [KIND.EXPENSE, KIND.INCOME].forEach(kind => budget[kind].forEach(emit));
+        [KIND.EXPENSE, KIND.INCOME].forEach(kind => budget[kind].forEach(ch => emit(ch, null)));
         return rows;
     }
 
@@ -1599,6 +1609,91 @@
     }
 
     // ------------------------------------------------------------ export do Excelu (vzhled jako aplikace)
+
+    // ------------------------------------------------------------ barva kapitol
+
+    /**
+     * Vlastní barva kapitoly = jiný barevný odstín (hue v OKLCH) při stejné světlosti a sytosti jako výchozí
+     * modrá: řádek hlavní kapitoly, podkapitol, písmo i stín karty. Podkapitola bez vlastní barvy přebírá barvu
+     * nadřazené kapitoly. Předvolby jsou odstíny, které od sebe jde dobře rozeznat.
+     */
+    const DEFAULT_HUE = 255;
+    const HUE_PRESETS = [
+        { hue: 255, name: "Modrá" }, { hue: 205, name: "Tyrkysová" }, { hue: 155, name: "Zelená" },
+        { hue: 115, name: "Olivová" }, { hue: 80, name: "Zlatá" }, { hue: 50, name: "Oranžová" },
+        { hue: 25, name: "Červená" }, { hue: 350, name: "Růžová" }, { hue: 305, name: "Fialová" }
+    ];
+    // světlost a sytost (OKLCH) výchozích barev z css/app.css; výchozí modrá se vrací přesně (hex níže)
+    const HUE_TONES = {
+        light: { head1: [0.9523, 0.0171], head2: [0.981, 0.0062], head3: [0.9844, 0.0045], head4: [0.9882, 0.0041],
+            chap: [0.3635, 0.0981], sub: [0.5236, 0.1206], shadow: [0.4261, 0.1148] },
+        dark: { head1: [0.2541, 0.045], head2: [0.217, 0.0326], head3: [0.2086, 0.0305], head4: [0.2036, 0.0288],
+            chap: [0.7972, 0.104], sub: [0.8679, 0.0656] }
+    };
+    const HUE_DEFAULT = {
+        light: { head1: "#e8f0fb", head2: "#f6f9fd", head3: "#f8fafd", head4: "#fafbfe", chap: "#133e70", sub: "#2f6cad", shadow: "#1f4e8c" },
+        dark: { head1: "#142338", head2: "#111a29", head3: "#101826", head4: "#0f1724", chap: "#8fc0ff", sub: "#b8d6ff" }
+    };
+
+    /** Odstín 0–359 (celé číslo), jinak null (výchozí barva). */
+    function normalizeHue(v) {
+        if (v === null || v === undefined || v === "") return null;
+        const n = Math.round(Number(v));
+        return Number.isFinite(n) ? ((n % 360) + 360) % 360 : null;
+    }
+
+    /** OKLCH → sRGB [0–1]; null, je-li barva mimo rozsah sRGB. */
+    function oklchToRgb(L, C, h) {
+        const a = C * Math.cos(h * Math.PI / 180), b = C * Math.sin(h * Math.PI / 180);
+        const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+        const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+        const s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+        const lin = [
+            4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+            -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+            -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s
+        ];
+        if (lin.some(x => x < -1e-4 || x > 1 + 1e-4)) return null;
+        return lin.map(x => { x = Math.min(1, Math.max(0, x)); return x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055; });
+    }
+
+    /** Barva se světlostí L, sytostí C (u odstínů mimo sRGB nižší, světlost zůstává) a odstínem h jako #rrggbb. */
+    function oklchHex(L, C, h) {
+        let rgb = oklchToRgb(L, C, h);
+        for (let c = C; !rgb && c > 0; c = Math.max(0, c - 0.002)) rgb = oklchToRgb(L, c, h);
+        rgb = rgb || oklchToRgb(L, 0, h);
+        return "#" + rgb.map(x => Math.round(x * 255).toString(16).padStart(2, "0")).join("");
+    }
+
+    /** Barvy kapitoly pro odstín: { light: {head1..head4, chap, sub, shadow}, dark: {...} } (#rrggbb). */
+    function chapterPalette(hue) {
+        hue = normalizeHue(hue);
+        if (hue === null || hue === DEFAULT_HUE) return deepClone(HUE_DEFAULT);
+        const out = {};
+        Object.keys(HUE_TONES).forEach(mode => {
+            out[mode] = {};
+            Object.keys(HUE_TONES[mode]).forEach(k => { out[mode][k] = oklchHex(HUE_TONES[mode][k][0], HUE_TONES[mode][k][1], hue); });
+        });
+        return out;
+    }
+
+    /** Barva kapitoly včetně zděděné od nadřazené kapitoly (null = výchozí). */
+    function chapterHue(budget, chapterId) {
+        let f = findChapter(budget, chapterId);
+        while (f) {
+            if (normalizeHue(f.chapter.hue) !== null) return normalizeHue(f.chapter.hue);
+            f = f.parent ? findChapter(budget, f.parent.id) : null;
+        }
+        return null;
+    }
+
+    /** Název předvolby barvy („Zelená“), jinak „Vlastní“; null = „Výchozí“. */
+    function hueName(hue) {
+        hue = normalizeHue(hue);
+        if (hue === null) return "Výchozí";
+        const p = HUE_PRESETS.find(x => x.hue === hue);
+        return p ? p.name : "Vlastní";
+    }
 
     /**
      * Vzhled exportu převzatý z aplikace (světlý motiv „Sklo“): jemně modrošedý podklad stránky, světlé záhlaví
@@ -1838,10 +1933,14 @@
                     let lastK = k;
                     if (ch) while (lastK + 1 < s1 && list[lastK + 1].depth > r.depth) lastK++;
                     const last = start + (lastK - s0);
+                    // vlastní barva kapitoly (i zděděná) ve světlém vzhledu, jinak výchozí modrá
+                    const hp = ch && r.hue !== null && r.hue !== undefined ? chapterPalette(r.hue).light : null;
+                    const hx = k => hp[k].slice(1).toUpperCase();
                     const fill = muted ? (ch ? P.surface2 : P.bg)
-                        : ch ? (r.depth === 1 ? P.head1 : r.depth === 2 ? P.head2 : r.depth === 3 ? P.head3 : P.head4)
+                        : ch ? (hp ? hx(r.depth === 1 ? "head1" : r.depth === 2 ? "head2" : r.depth === 3 ? "head3" : "head4")
+                            : (r.depth === 1 ? P.head1 : r.depth === 2 ? P.head2 : r.depth === 3 ? P.head3 : P.head4))
                             : (r.final ? P.surface2 : P.surface);
-                    const color = muted ? P.muted : ch ? (r.depth === 1 ? P.chapText : P.subText) : P.text;
+                    const color = muted ? P.muted : ch ? (hp ? hx(r.depth === 1 ? "chap" : "sub") : (r.depth === 1 ? P.chapText : P.subText)) : P.text;
                     const amtFill = ch || muted || r.final ? fill : P.amtTint;
                     const base = { fill, color, b: ch, sz: 11 };
                     const indent = r.depth - 1;
@@ -2517,7 +2616,7 @@
         COLUMN_WIDTH, COLUMN_WIDTH_MIN, COLUMN_WIDTH_MAX, columnWidth, widthOf,
         columnsOf, findColumn, addColumn, updateColumn, deleteColumn, moveColumn, shiftColumn, setAmountOrder, isAmountOrder, amountOrderOf,
         addYear, deleteYear, renameYear, copyBudgetStructure, addBudget, newBudgetCode, moveBudget, renameBudget, duplicateBudget, deleteBudget,
-        addChapter, updateChapter, deleteChapter, addItem, updateItem, deleteItem,
+        addChapter, updateChapter, deleteChapter, DEFAULT_HUE, HUE_PRESETS, normalizeHue, chapterPalette, chapterHue, hueName, addItem, updateItem, deleteItem,
         shiftItem, shiftChapter, moveItem, moveChapter, chapterMoveTargets, sameColumns, moveItemLostColumns, moveChapterLostColumns,
         czDateTime, exportStamp, historyColumn, historyVisible, historyFormField, HISTORY_FILTERS, historyCategory, historyMatches, groupHistoryExports,
         THEME_VALUES, APP_SETTINGS_DEFAULTS, normalizeAppSettings, appTitle, ratioLevel,

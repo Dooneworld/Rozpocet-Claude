@@ -30,7 +30,8 @@
         id: r.id, name: r.name, columns: [],
         amountOrder: M.isAmountOrder(r.amount_order) ? r.amount_order.slice() : M.AMOUNT_COLUMNS.slice(),
         items: [], children: [], version: r.version, updatedAt: r.updated_at, updatedBy: r.updated_by,
-        final: !!r.final_at // zamčená kapitola = vše pod ní jen pro čtení (migrace 046)
+        final: !!r.final_at, // zamčená kapitola = vše pod ní jen pro čtení (migrace 046)
+        ...(M.normalizeHue(r.hue) !== null ? { hue: M.normalizeHue(r.hue) } : {}) // vlastní barva (migrace 047)
     });
 
     /**
@@ -209,6 +210,9 @@
             // právo Správa roků (migrace 020; bez ní jen administrátor)
             const years = await this.client.rpc("can_manage_years");
             this.user.canManageYears = this.user.isAdmin || (!years.error && years.data === true);
+            // právo Barvy kapitol (migrace 047; bez ní barvu nemění nikdo)
+            const hue = await this.client.rpc("can_color_chapters");
+            this.user.canColorChapters = !hue.error && hue.data === true;
             // správce rozpočtu smí zakládat rozpočty a roky (migrace 028; bez ní jen administrátor)
             const mgr = this.user.isAdmin ? null : await this.client.rpc("is_budget_manager");
             this.user.isBudgetManager = !!mgr && !mgr.error && mgr.data === true;
@@ -299,6 +303,8 @@
         /** Přejmenovat, smazat, uzavřít a odemknout rok smí admin a role s právem Správa roků. */
         canCreateBudgets() { return !!(this.user && (this.user.isAdmin || this.user.isBudgetManager)); },
         canManageYears() { return !!(this.user && (this.user.isAdmin || this.user.canManageYears)); },
+        /** Barvu kapitol mění administrátor a role s právem Barvy kapitol (migrace 047). */
+        canColorChapters() { return !!(this.user && this.user.canColorChapters); },
         isBudgetLocked(budget) { return M.isBudgetLocked(this.state, budget); },
         canEdit(budget) {
             if (!budget || this.isBudgetLocked(budget)) return false;
@@ -710,9 +716,14 @@
             });
         },
         async updateChapter(b, id, data, version) {
-            await this._withConflict("chapter", id, () => this._rpc("update_chapter", {
-                p_chapter: id, p_version: version, p_name: data.name
-            }));
+            if (data.name !== undefined) {
+                await this._withConflict("chapter", id, () => this._rpc("update_chapter", {
+                    p_chapter: id, p_version: version, p_name: data.name
+                }));
+            }
+            if (data.hue !== undefined) {
+                await this._rpc("set_chapter_hue", { p_chapter: id, p_hue: M.normalizeHue(data.hue) });
+            }
         },
         async deleteChapter(b, id, version) {
             this._dry(b, c => M.deleteChapter(c, id));
@@ -985,6 +996,9 @@
         },
         async setRoleManageYears(id, value) {
             await this._adminWrite(this.client.from("roles").update({ can_manage_years: !!value }).eq("id", id));
+        },
+        async setRoleColorChapters(id, value) {
+            await this._adminWrite(this.client.from("roles").update({ can_color_chapters: !!value }).eq("id", id));
         },
         async deleteRole(id) {
             await this._adminWrite(this.client.from("roles").delete().eq("id", id));
