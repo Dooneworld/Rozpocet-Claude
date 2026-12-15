@@ -503,7 +503,7 @@ body.no-root-edit .kind-head .add-root { display: none; }
 .role-list { margin: 0 0 8px; padding-left: 20px; }
 .settings code { background: var(--surface-2); padding: 1px 4px; border-radius: 4px; }
 
-.settings { max-width: 1100px; } /* stejná šířka jako Administrace (Role, Oprávnění) */
+.settings { max-width: none; } /* stejně široké jako rozpočty (rámec roku --frame-w) */
 .settings h2 { font-size: 18px; margin: 4px 0 4px; } /* jako Administrace, záložky mají vlastní odstup */
 .settings-card { padding: 8px 16px; }
 .settings-group { border: 0; margin: 0; padding: 8px 0; }
@@ -559,9 +559,8 @@ body.no-root-edit .kind-head .add-root { display: none; }
 .tab-admin + .tab-settings { margin-left: 0; }
 
 /* administrace: role a práva */
-.admin { max-width: 1100px; }
+.admin { max-width: none; } /* stejně široké jako rozpočty (rámec roku --frame-w) */
 .admin h2 { font-size: 18px; margin: 4px 0 4px; }
-.admin-intro { margin: 0 0 12px; }
 .admin-card { padding: 12px 16px; min-width: 0; }
 .admin-card + .admin-card { margin-top: 12px; }
 .admin-card h3 { font-size: 16px; margin: 0 0 8px; }
