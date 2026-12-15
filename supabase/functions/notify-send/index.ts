@@ -219,40 +219,75 @@ export function buildEmail(msg: { digest: boolean; payload: any; org_name?: stri
     const mainLink = (entries.length === 1 && !more ? entryLink(entries[0], appUrl) : "")
         || (entries.length > 1 ? commonBudgetLink(entries, appUrl) : "") || appUrl;
     const mainLabel = mainLink === appUrl ? "Otevřít aplikaci" : entries.length === 1 && !more ? "Zobrazit v aplikaci" : "Otevřít rozpočet";
-    const linkStyle = "color:#111827;text-decoration:underline;text-decoration-color:#9ca3af";
+    const linkStyle = "color:#0f1a2a;text-decoration:none;border-bottom:1px solid #c9d6ea";
     const settingsHint = "Co a jak často dostáváte, nastavíte v aplikaci: ☰ → Nastavení → Upozornění.";
+    const font = "font-family:Inter,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 
     let text = `${msg.digest ? "Souhrn změn" : "Upozornění"} – ${app}\n\n`;
     let rows = "";
     for (const [title, list] of groups) {
         const gLink = commonBudgetLink(list, appUrl);
         text += title + (gLink ? " – " + gLink : "") + "\n";
-        rows += `<tr><td colspan="2" style="padding:16px 0 6px;font-weight:600;font-size:15px;color:#1f3a5f;border-bottom:1px solid #d8dee8">${gLink
-            ? `<a href="${esc(gLink)}" style="color:#1f3a5f;text-decoration:none">${esc(title)}</a>` : esc(title)}</td></tr>`;
+        const n = list.length;
+        rows += `<tr><td colspan="2" class="line" style="padding:22px 0 10px;border-bottom:1px solid #e2e8f0">`
+            + `<span class="t-chap" style="font-size:17px;line-height:22px;font-weight:700;color:#133e70">${gLink
+            ? `<a href="${esc(gLink)}" class="t-chap" style="color:#133e70;text-decoration:none">${esc(title)}</a>` : esc(title)}</span>`
+            + `<span class="t-muted" style="font-size:13px;color:#5f6b7d">&nbsp;·&nbsp;${n} ${n === 1 ? "změna" : n < 5 ? "změny" : "změn"}</span></td></tr>`;
         for (const e of list) {
             const l = line(e);
             text += `  ${l.when}${l.who ? " · " + l.who : ""}: ${l.what}\n`;
             if (l.link && l.link !== gLink) text += `    ${l.link}\n`;
-            rows += `<tr><td style="padding:6px 12px 6px 0;color:#6b7280;font-size:13px;white-space:nowrap;vertical-align:top">${esc(l.when)}${l.who ? "<br>" + esc(l.who) : ""}</td>`
-                + `<td style="padding:6px 0;font-size:14px;color:#111827;vertical-align:top">${l.link
+            rows += `<tr><td class="who t-muted" width="130" valign="top" style="width:130px;padding:12px 12px 0 0;color:#5f6b7d;font-size:13px;line-height:20px;vertical-align:top">${esc(l.when)}${l.who ? '<span class="br"><br></span><span class="dot" style="display:none"> · </span>' + esc(l.who) : ""}</td>`
+                + `<td class="chg t-main" valign="top" style="padding:12px 0 0;font-size:15px;line-height:22px;color:#0f1a2a;vertical-align:top">${l.link
                     ? `<a href="${esc(l.link)}" style="${linkStyle}">${esc(l.what)}</a>` : esc(l.what)}</td></tr>`;
         }
         text += "\n";
     }
     if (more) {
         text += `… a dalších ${more} změn – podívejte se do historie v aplikaci.\n\n`;
-        rows += `<tr><td colspan="2" style="padding:12px 0;color:#6b7280;font-size:14px">… a dalších ${more} změn – podívejte se do historie v aplikaci.</td></tr>`;
+        rows += `<tr><td colspan="2" class="t-muted" style="padding:16px 0 0;color:#5f6b7d;font-size:14px">… a dalších ${more} změn – podívejte se do historie v aplikaci.</td></tr>`;
     }
     text += `${mainLabel}: ${mainLink}\n\n${settingsHint}\n`;
-    const html = `<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${esc(subject)}</title></head>
-<body style="margin:0;padding:0;background:#f3f5f9;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f5f9;padding:16px 8px"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;background:#ffffff;border:1px solid #d8dee8;border-radius:10px;padding:20px 24px">
-<tr><td colspan="2" style="font-size:18px;font-weight:650;color:#111827;padding-bottom:4px">${esc(msg.digest ? "Souhrn změn" : "Upozornění")}</td></tr>
-<tr><td colspan="2" style="font-size:13px;color:#6b7280">${esc(app)}${msg.display_name ? " · pro " + esc(msg.display_name) : ""}</td></tr>
+    const logo = appBase(appUrl) + "logo-csmp.png";
+    const html = `<!doctype html><html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
+<title>${esc(subject)}</title>
+<style>
+body{margin:0;padding:0;-webkit-text-size-adjust:100%}
+.chg a:hover{color:#1f5fae!important;border-bottom-color:#1f5fae!important}
+@media (max-width:620px){.wrap{padding:16px 10px!important}.card-pad{padding:24px 20px!important}.hdr-pad{padding:20px!important}
+.who{display:block!important;width:auto!important;padding:14px 0 2px!important}.who .br{display:none!important}.who .dot{display:inline!important}.chg{display:block!important;width:auto!important;padding-top:0!important}
+.btn a{display:block!important;text-align:center!important}.org{font-size:12px!important;letter-spacing:.06em!important}}
+@media (prefers-color-scheme:dark){body,.bg{background:#070b14!important}.card{background:#0f1522!important;border-color:#1f2a3d!important}
+.hdr{background:#111a29!important;border-color:#1f2a3d!important}.t-main{color:#e8edf5!important}.t-muted{color:#8e9ab0!important}
+.t-chap{color:#8fc0ff!important}.line{border-color:#1f2a3d!important}.pill{background:#142338!important;color:#8fc0ff!important}
+.chg a{color:#e8edf5!important;border-bottom-color:#33425c!important}}
+</style></head>
+<body style="margin:0;padding:0;background:#eef2f8">
+<table role="presentation" class="bg" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#eef2f8;background-image:radial-gradient(900px 500px at 10% -10%,#cfe0fb 0%,transparent 60%),radial-gradient(800px 450px at 100% 0%,#dcd6fb 0%,transparent 55%),radial-gradient(800px 600px at 50% 110%,#d3efe9 0%,transparent 60%)">
+<tr><td align="center" class="wrap" style="padding:36px 16px">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px">
+<tr><td class="hdr hdr-pad" style="background:#ffffff;border:1px solid #e2e8f0;border-bottom:0;border-radius:20px 20px 0 0;padding:22px 32px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td width="56" valign="middle" style="width:56px"><div style="width:52px;height:52px;border-radius:12px;background:#ffffff;overflow:hidden"><img src="${esc(logo)}" width="52" height="52" alt="ČSMP" style="display:block;width:52px;height:52px;border:0;outline:none;border-radius:12px"></div></td>
+<td valign="middle" style="padding-left:14px;${font}"><div class="org t-chap" style="font-size:13px;line-height:17px;font-weight:800;letter-spacing:.08em;color:#133e70;text-transform:uppercase">Český svaz<br>moderního pětiboje</div></td>
+<td align="right" valign="middle" style="${font}"><span class="pill" style="display:inline-block;background:#e8f0fb;color:#1f5fae;font-size:12px;font-weight:600;line-height:16px;padding:6px 12px;border-radius:999px;white-space:nowrap">Rozpočet</span></td>
+</tr></table></td></tr>
+<tr><td style="font-size:0;line-height:0;border-left:1px solid #e2e8f0;border-right:1px solid #e2e8f0;background:#ffffff"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+<td height="4" style="height:4px;background:#1f4e9c;font-size:0;line-height:0">&nbsp;</td><td height="4" style="height:4px;background:#e1262d;font-size:0;line-height:0">&nbsp;</td><td height="4" style="height:4px;background:#b9b6ae;font-size:0;line-height:0">&nbsp;</td>
+</tr></table></td></tr>
+<tr><td class="card card-pad" style="background:#ffffff;border:1px solid #e2e8f0;border-top:0;border-radius:0 0 20px 20px;padding:32px 32px 28px;box-shadow:0 10px 30px -8px rgba(31,78,140,.18);${font}">
+<div class="t-main" style="font-size:24px;line-height:30px;font-weight:700;letter-spacing:-.02em;color:#0f1a2a">${esc(msg.digest ? "Souhrn změn" : "Upozornění")}</div>
+<div class="t-muted" style="font-size:14px;line-height:20px;color:#5f6b7d;margin-top:4px">${esc(app)}${msg.display_name ? " · pro " + esc(msg.display_name) : ""}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:4px">
 ${rows}
-<tr><td colspan="2" style="padding:20px 0 4px"><a href="${esc(mainLink)}" style="display:inline-block;background:#1f5fae;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:600;font-size:14px">${esc(mainLabel)}</a></td></tr>
-<tr><td colspan="2" style="padding-top:12px;font-size:12px;color:#6b7280">${esc(settingsHint)}</td></tr>
+</table>
+<table role="presentation" class="btn" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:28px"><tr><td align="left">
+<a href="${esc(mainLink)}" style="display:inline-block;background:#1f5fae;background-image:linear-gradient(180deg,#4a8be6,#1f5fae);color:#ffffff;font-size:15px;font-weight:600;line-height:20px;text-decoration:none;padding:13px 26px;border-radius:999px;box-shadow:0 6px 16px -6px rgba(31,95,174,.6)">${esc(mainLabel)}</a>
+</td></tr></table>
+<div class="line" style="border-top:1px solid #e2e8f0;margin-top:28px;padding-top:16px"><div class="t-muted" style="font-size:12.5px;line-height:19px;color:#5f6b7d">${esc(settingsHint)}</div></div>
+</td></tr>
+<tr><td align="center" style="padding:20px 16px 0;${font}"><div class="t-muted" style="font-size:12px;line-height:18px;color:#7a8597">Český svaz moderního pětiboje · ${esc(app)}<br>E-mail byl odeslán automaticky, neodpovídejte na něj.</div></td></tr>
 </table></td></tr></table></body></html>`;
     return { subject, html, text };
 }
