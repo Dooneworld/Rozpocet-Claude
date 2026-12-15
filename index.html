@@ -18,12 +18,12 @@
     <form id="authForm" class="card auth-card" autocomplete="on">
         <img src="icon.svg" alt="" width="48" height="48">
         <h1 id="authTitle">Rozpočet ČSMP</h1>
-        <p class="muted">Přihlaste se účtem, který vám založil administrátor.</p>
         <label class="field" for="authEmail"><span>E-mail</span><input type="email" id="authEmail" name="email" autocomplete="username" required></label>
         <label class="field" for="authPassword"><span>Heslo</span><input type="password" id="authPassword" name="password" autocomplete="current-password" required></label>
         <p id="authError" class="form-error" role="alert" hidden></p>
         <button type="submit" id="authSubmit" class="btn btn-primary btn-block">Přihlásit se</button>
-        <p class="muted small" id="authHelp">Zapomenuté heslo vám nastaví administrátor.</p>
+        <p class="auth-forgot" id="authForgot" hidden><button type="button" class="link" data-action="forgot-password">Zapomenuté heslo?</button></p>
+        <p class="muted small" id="authHelp">V případě potíží se obraťte na administrátora.</p>
     </form>
 </section>
 
