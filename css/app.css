@@ -1451,7 +1451,7 @@ body.view-mode #main { --base: 42px; --ind: 4px; --tgw: 22px; }
     .topbar-logo { display: block; grid-area: logo; align-self: center; width: auto; height: 60px; margin: 0 14px 0 2px; }
 }
 @media (max-width: 640px) {
-    .foot-org { display: flex; align-items: center; gap: 12px; margin: 18px 0 4px; }
+    .foot-org { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 18px 0 4px; }
     .foot-org img { width: auto; height: 52px; }
     .foot-org span {
         font-size: 15px; line-height: 1.12; font-weight: 800; letter-spacing: .3px;
