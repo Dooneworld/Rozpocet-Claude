@@ -1439,16 +1439,18 @@ body.view-mode #main { --base: 42px; --ind: 4px; --tgw: 22px; }
 }
 
 /* ---------------------------------------------------------------- logo svazu
-   Počítač a tablet: znak vlevo v záhlaví, přes oba řádky (před nadpisem „Rozpočet“ i před záložkou
-   Přehled roku). Mobil: v záhlaví není, je úplně dole pod „Přihlášen: …“ i s názvem svazu. */
+   Počítač a tablet: znak v levém okraji vedle záhlaví (mimo rámec stránky), nadpis „Rozpočet“
+   a záložky zůstávají na svém místě. Když okraj na znak nestačí, záhlaví se odsadí jen o chybějící kus.
+   Mobil: v záhlaví není, je úplně dole pod „Přihlášen: …“ i s názvem svazu. */
 .topbar-logo { display: none; }
 .foot-org { display: none; }
 @media (min-width: 641px) {
-    .topbar-grid {
-        grid-template-columns: auto minmax(0, 1fr) auto;
-        grid-template-areas: "logo title year" "logo tabs actions";
+    .topbar { --gutter: max(0px, calc((100% - var(--frame-w, 1200px)) / 2)); }
+    .topbar-logo {
+        display: block; position: absolute; top: 50%; transform: translateY(-50%);
+        left: max(12px, calc(var(--gutter) - 64px)); width: auto; height: 56px;
     }
-    .topbar-logo { display: block; grid-area: logo; align-self: center; width: auto; height: 60px; margin: 0 14px 0 2px; }
+    .topbar-grid { padding-left: max(16px, calc(92px - var(--gutter))); }
 }
 @media (max-width: 640px) {
     .foot-org { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 18px 0 4px; }
