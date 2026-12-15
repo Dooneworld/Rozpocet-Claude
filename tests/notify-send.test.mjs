@@ -68,7 +68,7 @@ test("odkazy na položku, kapitolu, rozpočet a rok (migrace 045)", () => {
     assert.ok(one.html.includes(`href="${app}/#/2026/${B}/polozka/${I}"`) && one.html.includes("Zobrazit v aplikaci"));
     assert.ok(one.text.includes(`Zobrazit v aplikaci: ${app}/#/2026/${B}/polozka/${I}`));
     const two = buildEmail({ digest: false, payload: { entries: [it, ch({ action: "insert", budget_id: B, entity_id: C })] } }, app);
-    assert.ok(two.html.includes("Otevřít rozpočet") && two.html.includes(`<a href="${app}/#/2026/${B}" style="color:#1f3a5f`), "nadpis skupiny = odkaz na rozpočet");
+    assert.ok(two.html.includes("Otevřít rozpočet") && two.html.includes(`<a href="${app}/#/2026/${B}" class="t-chap" style="color:#133e70`), "nadpis skupiny = odkaz na rozpočet");
     assert.ok(two.html.includes(`href="${app}/#/2026/${B}/polozka/${C}"`), "každá změna má svůj odkaz");
 
     assert.equal(buildPush({ id: 1, payload: { entries: [it] } }, app).url, `${app}/#/2026/${B}/polozka/${I}`);
