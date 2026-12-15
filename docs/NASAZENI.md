@@ -250,7 +250,7 @@ od Brevo (počítá se do stejného denního limitu 300 e-mailů).
    <p>Pokud jste o obnovu nežádali, e-mail ignorujte – heslo zůstává beze změny.</p>
    ```
 5. V aplikaci **Administrace → Nastavení → Obnova zapomenutého hesla e-mailem** zaškrtněte a uložte.
-   Na přihlašovací stránce se objeví **Zapomenuté heslo?**: uživatel napíše e-mail, přijde mu odkaz,
+   Na přihlašovací stránce se pod tlačítkem **Přihlásit se** objeví **Zapomenuté heslo?**: uživatel napíše e-mail, přijde mu odkaz,
    po kliknutí se aplikace otevře a vyzve ho k zadání nového hesla.
 
 ## 6. Zálohy zdarma (GitHub Actions)

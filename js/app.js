@@ -2326,15 +2326,11 @@
 
     function renderLoginInfo(s) {
         applyBranding(s);
+        $("authForgot").hidden = !(s && s.passwordReset);
         if (resetSent) return; // ponechat potvrzení o odeslaném odkazu
-        if (s && s.passwordReset) {
-            $("authHelp").innerHTML = `<button type="button" class="link" data-action="forgot-password">Zapomenuté heslo?</button>`
-                + (s.adminContact ? ` Nebo se obraťte na administrátora: ${contactHtml(s.adminContact)}` : "");
-            return;
-        }
         $("authHelp").innerHTML = s && s.adminContact
-            ? `Zapomenuté heslo vám nastaví administrátor: ${contactHtml(s.adminContact)}`
-            : "Zapomenuté heslo vám nastaví administrátor.";
+            ? `V případě potíží se obraťte na administrátora: ${contactHtml(s.adminContact)}`
+            : "V případě potíží se obraťte na administrátora.";
     }
 
     let resetSent = false;
@@ -5379,7 +5375,7 @@
         setupColumnDrag();
         setupItemDrag();
         $("authForm").addEventListener("submit", onLogin);
-        $("authHelp").addEventListener("click", e => {
+        $("authForgot").addEventListener("click", e => {
             if (e.target.closest && e.target.closest("[data-action=\"forgot-password\"]")) forgotPassword();
         });
         // druhé stisknutí tlačítka otevřenou nabídku zavře (a znovu ji neotevře)

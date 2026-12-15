@@ -93,4 +93,4 @@ docs/NASAZENI.md                návod: Supabase, Cloudflare Pages, zálohy, lim
 
 - Import zálohy JSON funguje jen v režimu „jen v prohlížeči“; do databáze se data zatím zadávají v aplikaci.
 - Tlačítko **Zpět** je jen v režimu prohlížeče; v databázi se jednotlivé hodnoty položek vracejí z historie změn (smazanou položku nebo kapitolu a přesun z historie vrátit nejde – jen ručně nebo ze zálohy).
-- Obnova hesla e-mailem („Zapomenuté heslo?“ na přihlašovací stránce, migrace 038) vyžaduje vlastní SMTP (Brevo, docs/NASAZENI.md, krok 5c) a zapnutí v Administrace → Nastavení; jinak heslo nastaví administrátor.
+- Obnova hesla e-mailem („Zapomenuté heslo?“ na přihlašovací stránce, migrace 038) vyžaduje vlastní SMTP (Brevo, docs/NASAZENI.md, krok 5c) a zapnutí v Administrace → Nastavení; odkaz je pod tlačítkem Přihlásit se, pod ním „V případě potíží se obraťte na administrátora“ s kontaktem z Nastavení.
