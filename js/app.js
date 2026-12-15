@@ -990,8 +990,8 @@
         }
         if (!b && b !== undefined) layoutSpecs = [];
         const y = currentYear();
-        // Nastavení a Administrace mají výchozí rámec; rozpočty a Přehled roku společný rámec roku
-        const budgets = y && ui.view !== "settings" && ui.view !== "admin" ? y.budgets : [];
+        // rozpočty, Přehled roku, Nastavení i Administrace mají společný rámec roku (stejně široký)
+        const budgets = y ? y.budgets : [];
         main.classList.toggle("has-final", budgets.some(hasFinalColumn));
         main.style.setProperty("--numw", numberWidths(budgets, main) + "px"); // nejširší (pro výpočet místa)
         const pad = parseFloat(getComputedStyle(main).paddingLeft) || 0;
@@ -1879,7 +1879,6 @@
         const roleChecks = d.roles.map(r => `<label class="chip-check"><input type="checkbox" name="role" value="${esc(r.id)}"> ${esc(r.name)}</label>`).join("");
         const sorted = d.users.slice().sort((x, y) => (x.blocked_at ? 1 : 0) - (y.blocked_at ? 1 : 0) || x.email.localeCompare(y.email));
         return `
-            <p class="muted small admin-intro">Uživatel může mít více rolí, platí nejvyšší z jejich práv. Změny se ukládají hned.</p>
             ${managed ? `
             <div class="card admin-card">
                 <h3>Nový uživatel</h3>
