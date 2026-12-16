@@ -108,9 +108,22 @@ produkce i v ostrém projektu.
 
 ### 7. Data v testu
 
-Testovací databáze začíná prázdná: v testovací aplikaci založte rok a rozpočty (tlačítka **+ Přidat rok**
-a **+ Přidat rozpočet**) a uživatele (**Administrace → Uživatelé**). Kopii ostrých dat lze případně
-doplnit později ze zálohy (samostatný krok, zatím není připravený).
+Aktuální data z ostré aplikace nahraje do testu workflow **Actions → Kopie dat do testu → Run workflow**
+(nebo stačí napsat Claudovi „obnov data v testu“). Spouští se jen na požádání. Kopíruje se **jen jedním
+směrem, ostrá → test**: z ostré databáze se jen čte.
+
+- V testu se nahradí data: roky, rozpočty, kapitoly, položky, role a jejich práva, historie a nastavení
+  aplikace. Co jste v testu zkoušeli, se přepíše.
+- **Účty se nekopírují.** Uživatelé testu zůstanou se svými hesly. Role si ponechají podle názvu role
+  (administrátor testu zůstane administrátorem). Osobní přístupy k rozpočtům se v testu vymažou.
+- Kopie se odmítne, když test nemá všechny migrace, které má ostrá (test smí být napřed, pozadu ne).
+- Vše proběhne najednou: když se něco pokazí, test zůstane, jak byl.
+
+### 8. Upozornění v testu
+
+Test posílá **jen zkušební upozornění**: tlačítka *Poslat zkušební e-mail* a *push* v **☰ → Nastavení →
+Notifikace**. Upozornění na změny, čerpání ani nové roky se v testu nepřipravují (migrace 050,
+`notify_config.only_test`; nastaví ho workflow migrací na větvi `test` i kopie dat).
 
 ## Udržování
 
