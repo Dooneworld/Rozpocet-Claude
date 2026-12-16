@@ -1,15 +1,57 @@
 /*
- * Nastavení připojení k databázi Supabase.
+ * Nastavení připojení k databázi Supabase – zvlášť pro ostrou aplikaci a pro testovací prostředí.
+ *
+ * Která databáze se použije, určuje adresa stránky:
+ *   - ostrá aplikace (PROD_HOSTS, tj. https://rozpocet-csmp.pages.dev)  → ostrá databáze (PROD),
+ *   - cokoli jiného: testovací větev https://test.rozpocet-csmp.pages.dev, náhledy pull requestů
+ *     (https://<cokoli>.rozpocet-csmp.pages.dev), localhost …              → testovací databáze (TEST).
+ * Náhledy a zkoušky tak nikdy nesahají na ostrá data.
  *
  * Prázdné hodnoty = aplikace běží v režimu „data jen v tomto prohlížeči“ (vhodné na vyzkoušení).
- * Pro sdílená data vyplňte údaje z Supabase → Project Settings → API (viz docs/NASAZENI.md):
+ * Údaje jsou ze Supabase → Project Settings → API Keys (viz docs/NASAZENI.md a docs/TESTOVACI-PROSTREDI.md):
  *   supabaseUrl      – „Project URL“, např. https://abcdefghijkl.supabase.co
  *   supabaseAnonKey  – veřejný klíč „anon“ / „publishable“
  *
  * Oba údaje jsou veřejné (vidí je každý prohlížeč); data chrání přihlášení a oprávnění v databázi.
  * NIKDY sem nevkládejte klíč „service_role“ / „secret“ ani heslo k databázi.
  */
-window.APP_CONFIG = {
-    supabaseUrl: "https://oudniizkiccgtrsdiieo.supabase.co",
-    supabaseAnonKey: "sb_publishable_eVhh9gFs4hXE6xYx3QWNvA_tT5dFr8S"
-};
+(function () {
+    "use strict";
+
+    /** Adresy ostré aplikace (vlastní doménu, až bude, přidejte sem). */
+    const PROD_HOSTS = ["rozpocet-csmp.pages.dev"];
+
+    const PROD = {
+        supabaseUrl: "https://oudniizkiccgtrsdiieo.supabase.co",
+        supabaseAnonKey: "sb_publishable_eVhh9gFs4hXE6xYx3QWNvA_tT5dFr8S"
+    };
+
+    /** Testovací databáze (druhý projekt Supabase). Prázdné = test běží s daty jen v prohlížeči. */
+    const TEST = {
+        supabaseUrl: "",
+        supabaseAnonKey: ""
+    };
+
+    const host = (typeof location !== "undefined" && location.hostname) || "";
+    const isProd = PROD_HOSTS.indexOf(host) >= 0;
+
+    window.APP_CONFIG = Object.assign({ environment: isProd ? "prod" : "test" }, isProd ? PROD : TEST);
+
+    // Testovací prostředí je na první pohled poznat: štítek „TEST“ v rohu a v názvu karty.
+    if (!isProd && typeof document !== "undefined") {
+        const mark = function () {
+            if (document.getElementById("envBadge")) return;
+            const b = document.createElement("div");
+            b.id = "envBadge";
+            b.textContent = "TEST";
+            b.title = "Testovací prostředí – změny se nedostanou do ostré aplikace";
+            b.setAttribute("style", "position:fixed;left:50%;top:0;transform:translateX(-50%);z-index:99999;" +
+                "background:#d97706;color:#fff;font:700 11px/1 system-ui,sans-serif;letter-spacing:.12em;" +
+                "padding:3px 10px 4px;border-radius:0 0 6px 6px;pointer-events:none;opacity:.92");
+            document.body.appendChild(b);
+            if (document.title.indexOf("TEST") !== 0) document.title = "TEST · " + document.title;
+        };
+        if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mark);
+        else mark();
+    }
+})();

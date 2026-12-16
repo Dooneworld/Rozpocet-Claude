@@ -87,6 +87,7 @@ supabase/tests/                 testy schématu nad čistým PostgreSQL
 .github/workflows/              testy a denní záloha databáze
 _headers                        bezpečnostní hlavičky pro Cloudflare Pages
 docs/NASAZENI.md                návod: Supabase, Cloudflare Pages, zálohy, limity
+docs/TESTOVACI-PROSTREDI.md     testovací prostředí: větev test, druhá databáze, postup vydání
 ```
 
 ## Omezení
