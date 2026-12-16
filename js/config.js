@@ -26,10 +26,10 @@
         supabaseAnonKey: "sb_publishable_eVhh9gFs4hXE6xYx3QWNvA_tT5dFr8S"
     };
 
-    /** Testovací databáze (druhý projekt Supabase). Prázdné = test běží s daty jen v prohlížeči. */
+    /** Testovací databáze (druhý projekt Supabase rozpocet-csmp-test). Prázdné = test běží s daty jen v prohlížeči. */
     const TEST = {
-        supabaseUrl: "",
-        supabaseAnonKey: ""
+        supabaseUrl: "https://crbdpagpeyxysbqdlwar.supabase.co",
+        supabaseAnonKey: "sb_publishable_eOc15e0oNKzil6IF4DQUNw_0sF7nfck"
     };
 
     const host = (typeof location !== "undefined" && location.hostname) || "";
