@@ -39,13 +39,23 @@ if SRC_URL="postgresql:///$S" DST_URL="postgresql:///$D" "$COPY" >/dev/null 2>&1
 [ "$(q $D "select string_agg(year::text, ',') from public.years")" = "2030" ] || fail "zastaralý test se změnil"
 q $S "delete from migrace.provedene where soubor = (select max(soubor) from migrace.provedene)" >/dev/null
 
-# 3) Kopie: data a účty ze zdroje, upozornění vypnutá, zdroj beze změny.
+# 3) Kopie: data ze zdroje, účty testu zůstanou (bez účtů ze zdroje), správce testu je dál správcem,
+#    test posílá jen zkušební upozornění, zdroj beze změny.
+q $S "update public.roles set name = 'Admin ostrá' where is_admin" >/dev/null
 SRC_URL="postgresql:///$S" DST_URL="postgresql:///$D" "$COPY" >/dev/null
 [ "$(q $D "select string_agg(year::text, ',') from public.years")" = "2026" ] || fail "roky se nezkopírovaly"
-[ "$(q $D "select string_agg(email, ',' order by email) from auth.users")" = "admin@example.org,user@example.org" ] || fail "účty se nezkopírovaly"
-[ "$(q $D "select count(*) from auth.identities")" = "2" ] || fail "identity se nezkopírovaly"
-[ "$(q $D "select count(*) from public.app_users where notify <> '{}'::jsonb")" = "0" ] || fail "upozornění v testu zůstala zapnutá"
+[ "$(q $D "select string_agg(email, ',' order by email) from auth.users")" = "test@example.org" ] || fail "účty testu se změnily"
+[ "$(q $D "select string_agg(email, ',') from public.app_users")" = "test@example.org" ] || fail "app_users testu se změnily"
+[ "$(q $D "select string_agg(r.name, ',') from public.user_roles ur join public.roles r on r.id = ur.role_id")" = "Admin ostrá" ] \
+    || fail "správce testu nezůstal správcem"
+[ "$(q $D "select only_test from public.notify_config")" = "t" ] || fail "test neposílá jen zkušební upozornění"
+[ "$(q $S "select only_test from public.notify_config")" = "f" ] || fail "zdroj se změnil"
 [ "$(q $S "select count(*) from public.app_users where notify <> '{}'::jsonb")" = "2" ] || fail "zdroj se změnil"
+
+# 4) only_test: notify_tick nepřipraví upozornění na změny, zkušební zpráva ve frontě zůstane.
+q $D "insert into public.notify_outbox (user_id, channel, payload) select user_id, 'email', '{\"test\":true}' from public.app_users" >/dev/null
+q $D "select public.notify_tick()" >/dev/null
+[ "$(q $D "select count(*) from public.notify_outbox")" = "1" ] || fail "test připravil i skutečná upozornění"
 
 psql -q -d postgres -c "drop database $S" -c "drop database $D"
 echo "Kopie do testu: OK"

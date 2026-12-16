@@ -108,17 +108,22 @@ produkce i v ostrém projektu.
 
 ### 7. Data v testu
 
-Testovací databáze začíná prázdná. Aktuální data z ostré aplikace do ní nahraje workflow
-**Actions → Kopie dat do testu → Run workflow** (nebo stačí napsat Claudovi „obnov data v testu“).
-Kopíruje se **jen jedním směrem, ostrá → test**: z ostré databáze se jen čte.
+Aktuální data z ostré aplikace nahraje do testu workflow **Actions → Kopie dat do testu → Run workflow**
+(nebo stačí napsat Claudovi „obnov data v testu“). Spouští se jen na požádání. Kopíruje se **jen jedním
+směrem, ostrá → test**: z ostré databáze se jen čte.
 
-- V testu se nahradí **všechna** data i účty. Co jste v testu zkoušeli, se přepíše.
-- Do testu se pak přihlašuje **stejným e-mailem a heslem jako do ostré** aplikace (účty založené jen
-  v testu zmizí).
-- Upozornění (e-mail, push) se v testu všem vypnou, aby test nikomu neposílal zprávy. Kdo je chce
-  v testu vyzkoušet, zapne si je v testu v Nastavení → Notifikace.
+- V testu se nahradí data: roky, rozpočty, kapitoly, položky, role a jejich práva, historie a nastavení
+  aplikace. Co jste v testu zkoušeli, se přepíše.
+- **Účty se nekopírují.** Uživatelé testu zůstanou se svými hesly. Role si ponechají podle názvu role
+  (administrátor testu zůstane administrátorem). Osobní přístupy k rozpočtům se v testu vymažou.
 - Kopie se odmítne, když test nemá všechny migrace, které má ostrá (test smí být napřed, pozadu ne).
 - Vše proběhne najednou: když se něco pokazí, test zůstane, jak byl.
+
+### 8. Upozornění v testu
+
+Test posílá **jen zkušební upozornění**: tlačítka *Poslat zkušební e-mail* a *push* v **☰ → Nastavení →
+Notifikace**. Upozornění na změny, čerpání ani nové roky se v testu nepřipravují (migrace 050,
+`notify_config.only_test`; nastaví ho workflow migrací na větvi `test` i kopie dat).
 
 ## Udržování
 
