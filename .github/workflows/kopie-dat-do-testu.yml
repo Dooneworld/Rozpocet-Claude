@@ -1,0 +1,43 @@
+# Kopie dat z ostré databáze do testovací – jen jedním směrem (ostrá → test), nikdy opačně.
+#
+# Spuštění: Actions → Kopie dat do testu → Run workflow (nebo o to požádejte Clauda v chatu).
+# Z ostré databáze se jen čte. V testu se nahradí všechna data i účty (přihlášení stejné jako v ostré),
+# upozornění se v testu všem vypnou. Podrobnosti: supabase/kopie-do-testu.sh a docs/TESTOVACI-PROSTREDI.md.
+#
+# Tajné hodnoty: SUPABASE_DB_URL (ostrá, jen čtení) a SUPABASE_DB_URL_TEST (test, zápis).
+name: Kopie dat do testu
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# nikdy souběžně s migracemi testovací databáze ani s jinou kopií
+concurrency:
+  group: migrace-databaze-test
+  cancel-in-progress: false
+
+jobs:
+  kopie:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kontrola nastavení
+        env:
+          SRC_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DST_URL: ${{ secrets.SUPABASE_DB_URL_TEST }}
+        run: |
+          if [ -z "$SRC_URL" ] || [ -z "$DST_URL" ]; then
+            echo "::error::Chybí tajné hodnoty SUPABASE_DB_URL nebo SUPABASE_DB_URL_TEST (viz docs/TESTOVACI-PROSTREDI.md)."
+            exit 1
+          fi
+
+      - name: Kopie ostrá → test
+        env:
+          SRC_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DST_URL: ${{ secrets.SUPABASE_DB_URL_TEST }}
+        run: |
+          docker run --rm -e SRC_URL -e DST_URL -v "$PWD/supabase:/supabase:ro" postgres:17 /supabase/kopie-do-testu.sh

@@ -42,3 +42,10 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
         run: supabase/tests/migrate_test.sh
+      - name: Test kopie dat do testu
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: supabase/tests/kopie_test.sh

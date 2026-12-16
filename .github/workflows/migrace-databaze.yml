@@ -81,3 +81,11 @@ jobs:
           DB_URL: ${{ github.ref_name == 'main' && secrets.SUPABASE_DB_URL || secrets.SUPABASE_DB_URL_TEST }}
         run: |
           docker run --rm -e DB_URL -v "$PWD/supabase:/supabase:ro" postgres:17 /supabase/migrate.sh
+
+      # Testovací databáze posílá jen zkušební upozornění (migrace 050), ne skutečná upozornění na změny.
+      - name: Test posílá jen zkušební upozornění
+        if: github.ref_name != 'main'
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL_TEST }}
+        run: |
+          docker run --rm -e DB_URL postgres:17 bash -c 'psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -c "update public.notify_config set only_test = true where id and not only_test"'
