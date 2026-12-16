@@ -53,6 +53,8 @@ pg_dump "$SRC_URL" --data-only --column-inserts --no-owner --no-privileges --sch
 pg_dump "$SRC_URL" --data-only --column-inserts --no-owner --no-privileges \
     --table=auth.users --table=auth.identities > "$work/auth.sql"
 test -s "$work/public.sql"
+# pg_dump 17 přidává nastavení, které starší server nezná (verze ostré a testovací se mohou lišit)
+sed -i '/^SET transaction_timeout/d' "$work/public.sql" "$work/auth.sql"
 
 cat > "$work/pred.sql" <<SQL
 -- 1) vyprázdnit data aplikace v testu (kromě nastavení odesílání testu)
