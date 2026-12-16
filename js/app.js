@@ -2309,7 +2309,7 @@
 
     function applyBranding(s) {
         const title = M.appTitle(s);
-        document.title = title;
+        document.title = (config.environment === "test" ? "TEST · " : "") + title;
         const org = s && s.orgName ? s.orgName : "";
         $("brandTitle").innerHTML = "Rozpočet" + (org ? ` <span>${esc(org)}</span>` : "");
         $("authTitle").textContent = title;

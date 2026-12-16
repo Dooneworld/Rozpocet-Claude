@@ -1,18 +1,21 @@
-# Automatické spuštění nových SQL migrací na Supabase po sloučení do main.
+# Automatické spuštění nových SQL migrací na Supabase po sloučení do main nebo do test.
 #
-# Spustí se, když se do main dostane změna v supabase/migrations/ (nebo ručně: Actions → Migrace databáze → Run workflow).
+# Spustí se, když se do main nebo test dostane změna v supabase/migrations/ (nebo ručně: Actions → Migrace databáze
+# → Run workflow, vybrat větev). Větev určuje databázi:
+#   main → ostrá databáze (tajné hodnoty SUPABASE_DB_URL),
+#   test → testovací databáze (SUPABASE_DB_URL_TEST), viz docs/TESTOVACI-PROSTREDI.md.
 # Nejdřív uloží zašifrovanou zálohu databáze (stejně jako denní záloha), potom spustí migrace,
 # které v databázi ještě neproběhly (evidence v tabulce migrace.provedene, viz supabase/migrate.sh).
 # Každá migrace běží v transakci; při chybě se z ní nic neuloží, další migrace se nespustí a běh selže
 # (GitHub pošle e-mail o neúspěšném běhu).
 #
-# Používá stejné tajné hodnoty jako denní záloha: SUPABASE_DB_URL a BACKUP_PASSPHRASE.
+# Používá stejné tajné hodnoty jako denní záloha: SUPABASE_DB_URL (u test SUPABASE_DB_URL_TEST) a BACKUP_PASSPHRASE.
 # Edge Functions (supabase/functions/) se tímto NEnasazují, ty je dál potřeba nasadit ručně.
 name: Migrace databáze
 
 on:
   push:
-    branches: [main]
+    branches: [main, test]
     paths:
       - "supabase/migrations/**"
   workflow_dispatch: {}
@@ -20,9 +23,13 @@ on:
 permissions:
   contents: read
 
+# Databáze podle větve: main = ostrá, cokoli jiného (test) = testovací. Ostrá se nikdy nepoužije mimo main.
+env:
+  PROSTREDI: ${{ github.ref_name == 'main' && 'ostrá' || 'testovací' }}
+
 # nikdy dva běhy migrací najednou; další počká, až předchozí doběhne
 concurrency:
-  group: migrace-databaze
+  group: migrace-databaze-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
@@ -32,19 +39,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Kontrola nastavení
+      - name: Kontrola nastavení (${{ env.PROSTREDI }} databáze)
         env:
-          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DB_URL: ${{ github.ref_name == 'main' && secrets.SUPABASE_DB_URL || secrets.SUPABASE_DB_URL_TEST }}
           PASS: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           if [ -z "$DB_URL" ] || [ -z "$PASS" ]; then
-            echo "::error::Chybí tajné hodnoty SUPABASE_DB_URL nebo BACKUP_PASSPHRASE (viz docs/NASAZENI.md)."
+            echo "::error::Chybí tajné hodnoty pro $PROSTREDI databázi (SUPABASE_DB_URL / SUPABASE_DB_URL_TEST) nebo BACKUP_PASSPHRASE (viz docs/NASAZENI.md a docs/TESTOVACI-PROSTREDI.md)."
             exit 1
           fi
+          echo "Migrace poběží na $PROSTREDI databázi (větev ${{ github.ref_name }})."
 
       - name: Záloha před migrací
         env:
-          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DB_URL: ${{ github.ref_name == 'main' && secrets.SUPABASE_DB_URL || secrets.SUPABASE_DB_URL_TEST }}
           PASS: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
           mkdir -p zaloha
@@ -54,7 +62,7 @@ jobs:
             pg_dump "$DB_URL" --data-only --table=auth.users --no-owner --no-privileges > /out/uzivatele.sql
           '
           test -s zaloha/schema-a-data.sql
-          name="rozpocet-pred-migraci-$(date -u +%Y-%m-%d-%H%M)"
+          name="rozpocet-pred-migraci-${{ github.ref_name == 'main' && 'ostra' || 'test' }}-$(date -u +%Y-%m-%d-%H%M)"
           tar czf "$name.tar.gz" -C zaloha .
           gpg --batch --yes --pinentry-mode loopback --passphrase "$PASS" --symmetric --cipher-algo AES256 -o "$name.tar.gz.gpg" "$name.tar.gz"
           rm -rf zaloha "$name.tar.gz"
@@ -70,6 +78,6 @@ jobs:
 
       - name: Spuštění nových migrací
         env:
-          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          DB_URL: ${{ github.ref_name == 'main' && secrets.SUPABASE_DB_URL || secrets.SUPABASE_DB_URL_TEST }}
         run: |
           docker run --rm -e DB_URL -v "$PWD/supabase:/supabase:ro" postgres:17 /supabase/migrate.sh

@@ -78,3 +78,16 @@ jobs:
           # psql je na běžícím stroji GitHubu předinstalovaný
           echo "select public.notify_backup_failed(:'run_url');" \
             | psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -v run_url="$RUN_URL"
+
+  # Testovací databáze (docs/TESTOVACI-PROSTREDI.md) se nezálohuje, jen se jí každý den „ozveme“,
+  # aby ji Supabase po 7 dnech bez provozu neuspal. Bez tajné hodnoty SUPABASE_DB_URL_TEST se krok přeskočí.
+  test-nespat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Dotaz na testovací databázi
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL_TEST }}
+        run: |
+          if [ -z "$DB_URL" ]; then echo "Testovací databáze není nastavená, přeskakuji."; exit 0; fi
+          psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -c "select count(*) from public.budgets" -tA

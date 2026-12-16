@@ -302,6 +302,8 @@ Nové SQL migrace se už nemusí spouštět ručně v SQL Editoru. Po sloučení
   té neproběhlé) a sloučit znovu; ručně lze běh zopakovat přes **Actions → Migrace databáze → Run workflow**.
 - Používá stejné tajné hodnoty jako záloha (`SUPABASE_DB_URL`, `BACKUP_PASSPHRASE`).
 - **Edge Functions** (`supabase/functions/`) se automaticky nenasazují, dál podle kroků 5a a 5b.
+- **Testovací prostředí:** větev `test` spouští migrace na testovací databázi (`SUPABASE_DB_URL_TEST`),
+  jen `main` na ostré. Postup viz [TESTOVACI-PROSTREDI.md](TESTOVACI-PROSTREDI.md).
 - Cloudflare nasazuje aplikaci souběžně, takže nová verze stránky může pár desítek sekund běžet
   proti databázi ještě bez nové migrace.
 
