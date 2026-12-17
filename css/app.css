@@ -1474,15 +1474,16 @@ body.view-mode #main { --base: 42px; --ind: 4px; --tgw: 22px; }
 }
 
 /* Lišta Uložit / Zrušit v okně na telefonu: sklo – obsah okna, který pod ní projíždí, prosvítá rozmazaně
-   (stejné sklo jako zasunutý přehled), s jemnou světlou hranou nahoře a stínem nad lištou. */
+   (stejné sklo jako zasunutý přehled). Bez ostré hrany: sklo nahoře plynule vybledne do obsahu (maska).
+   Okno se na telefonu neposouvá do stran, takže lišta nikde „nekončí“. */
 @media (max-width: 640px), (pointer: coarse) {
+    dialog:not(.sheet) { overflow-x: hidden; overscroll-behavior-x: none; touch-action: pan-y; }
     dialog:not(.sheet) .dialog-actions {
-        background:
-            linear-gradient(to top, transparent 55%, var(--glass-rim-glow) 100%),
-            var(--glass-bg);
+        padding-top: 30px; margin-top: 0;
+        background: var(--glass-bg);
         -webkit-backdrop-filter: blur(16px) saturate(170%); backdrop-filter: blur(16px) saturate(170%);
-        border-top: 1px solid var(--glass-edge);
-        box-shadow: inset 0 2px 1px -1px var(--glass-rim), 0 -10px 22px -14px rgba(16, 24, 40, .35);
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 26px);
+        mask-image: linear-gradient(to bottom, transparent 0, #000 26px);
     }
 }
 @media (prefers-reduced-transparency: reduce) {
