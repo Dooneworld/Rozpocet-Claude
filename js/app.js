@@ -1882,7 +1882,7 @@
             ${managed ? `
             <div class="card admin-card">
                 <h3>Nový uživatel</h3>
-                <p class="muted small">Účet se založí hned, bez potvrzovacího e-mailu. Uživateli předejte e-mail a dočasné heslo; po prvním přihlášení si zvolí vlastní.</p>
+                <p class="muted small">Účet se založí hned, bez potvrzovacího e-mailu. Uživateli předejte e-mail a dočasné heslo (nebo mu je po založení odešlete e-mailem); po prvním přihlášení si zvolí vlastní.</p>
                 <form id="userAddForm" class="user-add" autocomplete="off">
                     <label class="field"><span>E-mail</span><input type="email" name="email" required maxlength="200" autocomplete="off" placeholder="jmeno@example.cz"></label>
                     <label class="field"><span>Jméno (nepovinné)</span><input type="text" name="name" maxlength="100" autocomplete="off"></label>
@@ -1989,15 +1989,19 @@
         return chars.join("");
     }
 
-    /** Ukáže přihlašovací údaje k předání uživateli (s tlačítkem Kopírovat). */
-    function showCredentials(title, email, password, warning) {
+    /** Ukáže přihlašovací údaje k předání uživateli (s tlačítky Kopírovat a Odeslat e-mailem).
+     *  userId + kind ("new" = nový účet, "reset" = nové dočasné heslo) povolí odeslání údajů na e-mail uživatele. */
+    function showCredentials(title, email, password, warning, userId, kind) {
+        const canSend = !!(userId && typeof store.sendCredentials === "function");
         const text = `${M.appTitle(appSettings())}: ${location.origin}${location.pathname}\nE-mail: ${email}\nDočasné heslo: ${password}\nPo prvním přihlášení si zvolíte vlastní heslo.`;
         openDialog({
             title,
             body: (warning ? `<p class="form-error">${esc(warning)}</p>` : "")
                 + `<p class="muted small">Předejte uživateli tyto údaje (heslo se už nikde dál nezobrazí):</p>
                 <textarea class="cred-text" id="credText" rows="4" readonly>${esc(text)}</textarea>
-                <p><button type="button" class="btn btn-ghost btn-sm" id="credCopy">Kopírovat</button></p>`,
+                <p class="cred-actions"><button type="button" class="btn btn-ghost btn-sm" id="credCopy">Kopírovat</button>${canSend
+                    ? ` <button type="button" class="btn btn-ghost btn-sm" id="credSend" title="Pošle tyto údaje na ${esc(email)}">Odeslat údaje e-mailem</button>` : ""}</p>
+                <p class="muted small" id="credSent" hidden></p>`,
             actions: [{ label: "Hotovo", value: "cancel", cls: "btn-primary" }]
         });
         const ta = $("credText");
@@ -2006,6 +2010,24 @@
             const done = () => toast("Zkopírováno");
             if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => { ta.select(); document.execCommand("copy"); done(); });
             else { ta.select(); document.execCommand("copy"); done(); }
+        });
+        const sendBtn = $("credSend");
+        if (sendBtn) sendBtn.addEventListener("click", async () => {
+            sendBtn.disabled = true;
+            sendBtn.textContent = "Odesílám…";
+            try {
+                const to = await store.sendCredentials(userId, password, kind || "new");
+                sendBtn.textContent = "Odesláno ✓";
+                const note = $("credSent");
+                if (note) { note.hidden = false; note.textContent = `Údaje odeslány na ${to || email}.`; }
+                toast("Údaje odeslány e-mailem");
+            } catch (e) {
+                sendBtn.disabled = false;
+                sendBtn.textContent = "Odeslat údaje e-mailem";
+                toast(/Neznámá akce/.test(e.message)
+                    ? "Odesílání údajů potřebuje novou verzi serverové funkce admin-users (docs/NASAZENI.md, krok 5a)."
+                    : e.message);
+            }
         });
     }
 
@@ -2018,7 +2040,7 @@
         setBusy(true);
         try {
             const res = await store.manageUser("create", { email, password, displayName: String(v.get("name") || "").trim(), roles: v.getAll("role") });
-            showCredentials("Účet založen", email, password, res.warning);
+            showCredentials("Účet založen", email, password, res.warning, res.userId, "new");
         } catch (e) {
             toast(e.message);
             return;
@@ -2050,7 +2072,7 @@
                     const password = String(new FormData(form).get("password") || "");
                     if (password.length < 8) throw new Error("Heslo musí mít alespoň 8 znaků.");
                     await store.manageUser("set-password", { userId: u.user_id, password });
-                    setTimeout(() => { showCredentials("Dočasné heslo nastaveno", u.email, password); render(); }, 0);
+                    setTimeout(() => { showCredentials("Dočasné heslo nastaveno", u.email, password, "", u.user_id, "reset"); render(); }, 0);
                 }
             });
         } else if (choice === "block") {
