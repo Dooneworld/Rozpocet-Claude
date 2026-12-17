@@ -1047,10 +1047,25 @@
         /**
          * Správa účtů přes serverovou funkci admin-users (supabase/functions/admin-users):
          * action "create" { email, password, displayName, roles } | "set-password" { userId, password } | "block" / "unblock" { userId }
-         * | "set-email" { userId, email } | "delete" { userId }.
+         * | "set-email" { userId, email } | "delete" { userId }; e-mail s údaji: sendCredentials.
          */
         async manageUser(action, payload) {
             this.lastOwnWrite = Date.now();
+            const data = await this._adminUsers(action, payload);
+            if (action === "set-email" && this.user && payload.userId === this.user.id) {
+                this.user.email = String(payload.email).trim().toLowerCase();
+                await this.client.auth.refreshSession().catch(() => {});
+            }
+            await this.refresh();
+            this.lastOwnWrite = Date.now();
+            return data || {};
+        },
+        /** Pošle uživateli e-mail s přihlašovacími údaji (kind "new" = nový účet, "reset" = nové dočasné heslo). Vrací adresu. */
+        async sendCredentials(userId, password, kind) {
+            const data = await this._adminUsers("send-credentials", { userId, password, kind });
+            return data && data.email;
+        },
+        async _adminUsers(action, payload) {
             const { data, error } = await this.client.functions.invoke("admin-users", { body: Object.assign({ action }, payload) });
             if (error) {
                 const res = error.context;
@@ -1062,13 +1077,7 @@
                 if (!msg && /Failed to send|fetch/i.test(error.message || "")) msg = "Serverová funkce admin-users neodpovídá. Je nasazená (docs/NASAZENI.md, krok 5a)?";
                 throw new Error(msg || error.message || "Operace se nezdařila.");
             }
-            if (action === "set-email" && this.user && payload.userId === this.user.id) {
-                this.user.email = String(payload.email).trim().toLowerCase();
-                await this.client.auth.refreshSession().catch(() => {});
-            }
-            await this.refresh();
-            this.lastOwnWrite = Date.now();
-            return data || {};
+            return data;
         },
         async setUserRoles(userId, roleIds) {
             await this._adminWrite(this.client.rpc("set_user_roles", { p_user: userId, p_roles: roleIds }));

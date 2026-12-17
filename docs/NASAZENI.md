@@ -156,8 +156,12 @@ prohlížeče. Proto to dělá malá **serverová funkce Supabase** (Edge Functi
    Tajný klíč se nikam nekopíruje, Supabase ho funkci předává sám.
 6. V aplikaci: **🛡 Administrace → Uživatelé**:
    - **Nový uživatel**: e-mail, jméno (nepovinné), dočasné heslo (aplikace ho vygeneruje, lze přepsat)
-     a role. Po založení aplikace ukáže údaje k předání (tlačítko *Kopírovat*). Uživatel si po prvním
-     přihlášení musí zvolit vlastní heslo.
+     a role. Po založení aplikace ukáže údaje k předání (tlačítka *Kopírovat* a *Odeslat údaje e-mailem*).
+     Uživatel si po prvním přihlášení musí zvolit vlastní heslo.
+   - **Odeslat údaje e-mailem** (u nového účtu i po *Nastavit dočasné heslo*): funkce pošle adresu aplikace,
+     e-mail a dočasné heslo na e-mail uživatele (jinam poslat nejde) ve stejném vzhledu jako obnova hesla.
+     Používá stejná tajemství jako upozornění (`EMAIL_API_KEY`, `EMAIL_FROM`, případně `EMAIL_PROVIDER`,
+     `EMAIL_FROM_NAME`, `APP_URL` – krok 5b); tajemství Edge Functions platí pro celý projekt, nic se nepřidává.
    - **Zobrazované jméno** se doplňuje přímo v tabulce uživatelů (sloupec *Zobrazované jméno*, uloží se po opuštění pole).
    - **⋯ u uživatele**: *Nastavit dočasné heslo* (zapomenuté heslo; staré přestane platit)
      a *Zablokovat* / *Odblokovat*. Zablokovaný se nepřihlásí a hned ztratí přístup ke všem rozpočtům;
@@ -171,7 +175,8 @@ prohlížeče. Proto to dělá malá **serverová funkce Supabase** (Edge Functi
 Svoje heslo si každý mění v **☰ → Nastavení → Změnit heslo** (zadá současné a nové heslo).
 
 Aktualizace funkce: otevřete ji v **Edge Functions**, vložte nový obsah souboru a **Deploy updates**
-(např. po migraci 025 kvůli změně e-mailu a mazání uživatelů; *Verify JWT* nechte vypnuté).
+(např. po migraci 025 kvůli změně e-mailu a mazání uživatelů, nebo kvůli odesílání údajů e-mailem;
+*Verify JWT* nechte vypnuté).
 Kdo používá Supabase CLI: `supabase functions deploy admin-users --no-verify-jwt`.
 
 ## 5b. Upozornění e-mailem (Brevo, zdarma)
