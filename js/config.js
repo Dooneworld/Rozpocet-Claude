@@ -37,7 +37,7 @@
 
     window.APP_CONFIG = Object.assign({ environment: isProd ? "prod" : "test" }, isProd ? PROD : TEST);
 
-    // Testovací prostředí je na první pohled poznat: štítek „TEST“ v rohu a v názvu karty.
+    // Testovací prostředí je na první pohled poznat: štítek „TEST“ nahoře, „TEST ·“ v názvu karty a oranžová ikona karty.
     if (!isProd && typeof document !== "undefined") {
         const mark = function () {
             if (document.getElementById("envBadge")) return;
@@ -50,6 +50,9 @@
                 "padding:3px 10px 4px;border-radius:0 0 6px 6px;pointer-events:none;opacity:.92");
             document.body.appendChild(b);
             if (document.title.indexOf("TEST") !== 0) document.title = "TEST · " + document.title;
+            // oranžová ikona na kartě prohlížeče (ostrá aplikace má dál modrou icon.svg)
+            const icon = document.querySelector('link[rel="icon"]');
+            if (icon) icon.setAttribute("href", "icon-test.svg");
         };
         if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mark);
         else mark();
