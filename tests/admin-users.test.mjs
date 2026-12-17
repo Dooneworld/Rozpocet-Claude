@@ -1,7 +1,10 @@
 // Testy e-mailu s přihlašovacími údaji (supabase/functions/admin-users). Node 22+ (načítá TypeScript bez sestavení).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildCredentialsEmail, sendEmail } from "../supabase/functions/admin-users/index.ts";
+import { register } from "node:module";
+// funkce importuje supabase-js přes „npm:“ (Deno) – v Node ho nahradí prázdný modul
+register("./helpers/npm-stub.mjs", import.meta.url);
+const { buildCredentialsEmail, sendEmail } = await import("../supabase/functions/admin-users/index.ts");
 
 test("e-mail pro nový účet", () => {
     const m = buildCredentialsEmail({ email: "jana@example.cz", password: "Ab3<x>&y", kind: "new", displayName: "Jana", orgName: "ČSMP" },

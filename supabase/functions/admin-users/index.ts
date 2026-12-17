@@ -24,6 +24,8 @@
 //   EMAIL_API_KEY, EMAIL_FROM (povinné), EMAIL_PROVIDER (brevo|resend), EMAIL_FROM_NAME, APP_URL.
 // Odpověď: { ok: true, ... } nebo { error: "česká zpráva" } s chybovým kódem.
 
+import { createClient } from "npm:@supabase/supabase-js@2";
+
 const CORS = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -192,9 +194,8 @@ export async function sendEmail(cfg: EmailConfig, to: { email: string; name: str
 
 // ------------------------------------------------------------------------------------------- server
 
-// supabase-js se načítá jen v Supabase (Deno); testy v Node načtou jen šablonu a odesílání výše.
+// Server běží jen v Supabase (Deno); testy v Node načtou jen šablonu a odesílání výše.
 const runtime = (globalThis as any).Deno;
-const createClient: any = runtime && runtime.serve ? (await import("npm:@supabase/supabase-js@2")).createClient : null;
 
 if (runtime && runtime.serve) runtime.serve(async (req: Request) => {
     if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
