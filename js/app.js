@@ -3570,7 +3570,7 @@
     const HISTORY_FILTER_TITLES = {
         amounts: "Změny částek Alokováno a Vyčerpáno (i čerpání ze zdrojů)",
         structure: "Kapitoly, podkapitoly a položky: přidání, smazání, přesun, přejmenování",
-        other: "Ostatní: poznámky, hodnoty a správa sloupců, uzamčení položek, tisk / PDF a export do Excelu…"
+        other: "Ostatní: poznámky, hodnoty a správa sloupců, uzamčení položek…"
     };
     const historyFilters = tab => prefs.historyFilters[tab] || M.HISTORY_FILTERS.slice();
     const historyFiltered = tab => historyFilters(tab).length < M.HISTORY_FILTERS.length;
@@ -3580,7 +3580,7 @@
     function bellFiltersHtml(tab) {
         if (tab === "users") return "";
         const on = historyFilters(tab);
-        return M.HISTORY_FILTERS.map(f => `<label class="check" title="${esc(HISTORY_FILTER_TITLES[f])}"><input type="checkbox" data-bell-filter="${f}"${on.indexOf(f) >= 0 ? " checked" : ""}> ${HISTORY_FILTER_SHORT[f] ? `<span class="hf-long">${esc(HISTORY_FILTER_LABELS[f])}</span><span class="hf-short">${esc(HISTORY_FILTER_SHORT[f])}</span>` : esc(HISTORY_FILTER_LABELS[f])}</label>`).join("");
+        return M.HISTORY_FILTERS.map(f => `<label class="check" title="${esc(HISTORY_FILTER_TITLES[f] + (f === "other" && store.isAdmin() ? " Tisk / PDF a export do Excelu (vidí jen administrátor)." : ""))}"><input type="checkbox" data-bell-filter="${f}"${on.indexOf(f) >= 0 ? " checked" : ""}> ${HISTORY_FILTER_SHORT[f] ? `<span class="hf-long">${esc(HISTORY_FILTER_LABELS[f])}</span><span class="hf-short">${esc(HISTORY_FILTER_SHORT[f])}</span>` : esc(HISTORY_FILTER_LABELS[f])}</label>`).join("");
     }
 
     function setHistoryFilter(tab, filter, checked) {
