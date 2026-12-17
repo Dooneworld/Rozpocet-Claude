@@ -1495,3 +1495,65 @@ body.view-mode #main { --base: 42px; --ind: 4px; --tgw: 22px; }
 @media (prefers-reduced-transparency: reduce) {
     dialog:not(.sheet) .dialog-actions { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
+
+/* Úvodní obrazovka během načítání (po přihlášení i při otevření přihlášené aplikace): místo poloprázdné stránky
+   se pět dílů znaku svazu („pětka“ = pětiboj) postupně složí v pořadí, jak se píše číslice 5, a pak se vlní,
+   dokud nejsou data. Pak obrazovka zmizí a obsah aplikace plynule najede (js/app.js showSplash / hideSplash). */
+.splash {
+    position: fixed; inset: 0; z-index: 300;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+    background: var(--bg); background-image: var(--wash); background-attachment: fixed;
+    padding-bottom: 6vh;
+    transition: opacity .35s ease, visibility 0s linear .35s;
+}
+.splash[hidden] { display: none; }
+.splash.is-leaving { opacity: 0; visibility: hidden; pointer-events: none; }
+.splash-mark { width: 92px; height: auto; overflow: visible; transition: transform .35s cubic-bezier(.4, 0, .2, 1); }
+.splash.is-leaving .splash-mark { transform: scale(1.12); }
+.splash-mark path {
+    transform-box: fill-box; transform-origin: center;
+    opacity: 0;
+    animation: splash-in .55s cubic-bezier(.2, .9, .3, 1.25) forwards, splash-wave 1.8s ease-in-out infinite;
+}
+.splash-mark .s1, .splash-mark .s4 { fill: #005492; }
+.splash-mark .s2, .splash-mark .s5 { fill: #c5c0b7; }
+.splash-mark .s3 { fill: #e81c24; }
+/* odkud díl přiletí (ven od středu znaku) a pořadí jako při psaní pětky: horní čárka, svislá, oblouk, spodek */
+.splash-mark .s2 { --dx: 14px; --dy: -12px; --d: 0s; }
+.splash-mark .s1 { --dx: -14px; --dy: -12px; --d: .1s; }
+.splash-mark .s3 { --dx: -16px; --dy: 0px; --d: .2s; }
+.splash-mark .s4 { --dx: 14px; --dy: 12px; --d: .3s; }
+.splash-mark .s5 { --dx: -14px; --dy: 12px; --d: .4s; }
+.splash-mark path { animation-delay: var(--d), calc(var(--d) + .9s); }
+@keyframes splash-in {
+    from { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.6) rotate(-8deg); }
+    to { opacity: 1; transform: none; }
+}
+/* vlna: díly se jeden po druhém lehce nadechnou (o 2 px ven a zpět) */
+@keyframes splash-wave {
+    0%, 55%, 100% { transform: none; }
+    25% { transform: translate(calc(var(--dx) / 7), calc(var(--dy) / 7)) scale(1.04); }
+}
+.splash-name {
+    margin-top: 18px; font-size: 20px; font-weight: 650; letter-spacing: .2px; color: var(--text);
+    opacity: 0; animation: splash-fade .5s ease .55s forwards;
+}
+.splash-name span { color: var(--muted); font-weight: 500; }
+/* popisek jen když načítání trvá déle (rychlé otevření ho vůbec neukáže) */
+.splash-note {
+    margin-top: 6px; font-size: 13px; color: var(--muted);
+    opacity: 0; animation: splash-fade .5s ease 1.6s forwards;
+}
+@keyframes splash-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* obsah aplikace po zmizení úvodní obrazovky plynule najede */
+#app.app-enter .topbar { animation: app-enter-top .45s ease both; }
+#app.app-enter #main, #app.app-enter .foot { animation: app-enter .5s cubic-bezier(.2, .8, .2, 1) .06s both; }
+@keyframes app-enter-top { from { opacity: 0; } to { opacity: 1; } }
+@keyframes app-enter { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+    .splash-mark path { animation: splash-fade .3s ease forwards; animation-delay: 0s; }
+    .splash.is-leaving .splash-mark { transform: none; }
+    #app.app-enter .topbar, #app.app-enter #main, #app.app-enter .foot { animation: app-enter-top .3s ease both; }
+}

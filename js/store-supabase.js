@@ -159,7 +159,8 @@
             return { signedIn: true };
         },
 
-        async signIn(email, password) {
+        /** onAuthenticated (nepovinné) se zavolá hned po ověření hesla, ještě před načtením dat. */
+        async signIn(email, password, onAuthenticated) {
             const { data, error } = await this.client.auth.signInWithPassword({ email, password });
             if (error) {
                 if (/invalid login credentials/i.test(error.message)) throw new Error("Neplatný e-mail nebo heslo.");
@@ -167,6 +168,7 @@
                 if (/banned/i.test(error.message)) throw new Error("Účet je zablokovaný. Obraťte se na administrátora.");
                 throw friendlyError(error);
             }
+            if (onAuthenticated) onAuthenticated();
             await this._afterSignIn(data.user);
         },
 
