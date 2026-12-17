@@ -2713,6 +2713,23 @@
         window.addEventListener("beforeunload", e => {
             if (formGuard && formGuard.dirty && $("dialog").open) { e.preventDefault(); e.returnValue = ""; }
         });
+        // Telefon s otevřenou klávesnicí: okno se posune a zmenší do viditelné části nad klávesnicí, takže tlačítka
+        // Uložit / Zrušit (připnutá dole v okně) jsou vidět i u částek, kde číselná klávesnice iPhonu nemá Enter.
+        const vv = window.visualViewport;
+        if (vv && window.matchMedia("(pointer: coarse)").matches) {
+            const fit = () => {
+                const dlg = $("dialog");
+                const kbd = dlg.open && window.innerHeight - vv.height > 120;
+                dlg.classList.toggle("kbd", kbd);
+                if (kbd) {
+                    dlg.style.setProperty("--vvh", vv.height + "px");
+                    dlg.style.setProperty("--vvt", vv.offsetTop + "px");
+                }
+            };
+            vv.addEventListener("resize", fit);
+            vv.addEventListener("scroll", fit);
+            $("dialog").addEventListener("focusin", () => setTimeout(fit, 350));
+        }
         window.addEventListener("offline", () => showOfflineNotice(true));
         window.addEventListener("online", () => showOfflineNotice(false));
         $("dialog").addEventListener("cancel", e => { e.preventDefault(); if (!(dialogResolve && dialogResolve.locked)) closeDialog(null); });
@@ -3003,6 +3020,7 @@
         const attrs = [
             `id="${id}"`, `name="${name}"`, `value="${esc(value)}"`,
             opts.number ? `inputmode="decimal" autocomplete="off"` : "",
+            `enterkeyhint="done"`, // klávesnice telefonu: tlačítko Hotovo potvrdí formulář (číselná klávesnice iPhonu ho nemá)
             opts.type ? "" : "",
             opts.required ? "required" : "",
             opts.maxlength ? `maxlength="${opts.maxlength}"` : "",

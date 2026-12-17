@@ -73,6 +73,47 @@
         return new Error(msg || "Operace se nezdařila.");
     }
 
+    /** Obsah záznamů rozpočtu, který v databázi zvyšuje verzi (bez pořadí) – id → otisk. */
+    function recordSignatures(b) {
+        const m = new Map();
+        const walk = (list, parentId, kind) => (list || []).forEach(ch => {
+            m.set(ch.id, JSON.stringify([ch.name, ch.hue === undefined ? null : ch.hue, !!ch.final, parentId, kind]));
+            (ch.items || []).forEach(it => m.set(it.id, JSON.stringify([it.name, it.allocated, it.spent, it.note, it.extra || {}, !!it.final, ch.id])));
+            walk(ch.children, ch.id, kind);
+        });
+        walk(b.expense, null, "expense");
+        walk(b.income, null, "income");
+        return m;
+    }
+
+    /**
+     * Po změně promítnuté do načtených dat zvýší verzi záznamům, jejichž obsah se změnil – stejně jako
+     * databáze (trigger verze). Další úprava hned po uložení tak nehlásí falešný konflikt.
+     * Záznamy s verzí z řádku vráceného databází si apply nastaví samo (pak se tu už nezmění).
+     */
+    function bumpChangedVersions(b, before) {
+        const after = recordSignatures(b);
+        const byId = new Map();
+        const walk = list => (list || []).forEach(ch => { byId.set(ch.id, ch); (ch.items || []).forEach(it => byId.set(it.id, it)); walk(ch.children); });
+        walk(b.expense); walk(b.income);
+        after.forEach((sig, id) => {
+            const rec = byId.get(id);
+            if (!rec || rec._fresh) { if (rec) delete rec._fresh; return; }
+            if (before.has(id) && before.get(id) !== sig && typeof rec.version === "number") rec.version += 1;
+        });
+    }
+
+    /** Údaje z řádku vráceného databází (id, verze, kdo a kdy) – záznam je pak aktuální. */
+    function stamp(rec, row) {
+        if (!rec || !row || !row.id) return rec;
+        rec.id = row.id;
+        rec.version = row.version;
+        rec.updatedAt = row.updated_at;
+        rec.updatedBy = row.updated_by;
+        rec._fresh = true;
+        return rec;
+    }
+
     function SupabaseStore(config) {
         this.mode = "remote";
         this.config = config;
@@ -88,6 +129,9 @@
         this.histYears = new Set();
         this.lastOpened = null;    // předchozí spuštění aplikace (od té doby jsou „Novinky“)
         this.loadedYear = null;
+        this.targetYear = null;    // rok, který se má zobrazit (poslední vyžádané načtení)
+        this._loadToken = 0;       // pořadí načtení roku: starší odpověď nepřepíše novější
+        this._latestLoad = null;
         this.listeners = [];
         this.channel = null;
         this.lastOwnWrite = 0;
@@ -164,9 +208,7 @@
 
         async _afterSignIn(authUser) {
             this.user = { id: authUser.id, email: authUser.email, isAdmin: false, roleNames: [] };
-            await this._loadMe();
-            await this._loadYears();
-            await this.loadAppSettings();
+            await Promise.all([this._loadMe(), this._loadYears(), this.loadAppSettings()]);
             // adresa serverové funkce pro odesílání upozornění (migrace 038; databáze ji jinak nezná)
             if (this.user.isAdmin) {
                 const endpoint = String(this.config.supabaseUrl || "").replace(/\/+$/, "") + "/functions/v1/notify-send";
@@ -181,42 +223,54 @@
 
         /** Načte role přihlášeného uživatele (administrátor je může kdykoli změnit). */
         async _loadMe() {
-            const [admin, mine, roles] = await Promise.all([
+            // vše nezávislé najednou (dřív dotaz po dotazu – po každém uložení i při spuštění se čekalo na ~10 odpovědí za sebou)
+            const ok = r => (r && !r.error ? r.data : null);
+            const [admin, mine, roles, own, years, hue, mgr] = await Promise.all([
                 this._q(this.client.rpc("is_admin")),
                 this._q(this.client.from("user_roles").select("role_id").eq("user_id", this.user.id)),
-                this._q(this.client.from("roles").select("id, name, position").order("position"))
+                this._q(this.client.from("roles").select("id, name, position").order("position")),
+                this.client.from("app_users").select("display_name, must_change_password, blocked_at, theme, prefs, notify").eq("user_id", this.user.id).maybeSingle(),
+                this.client.rpc("can_manage_years"),     // právo Správa roků (migrace 020; bez ní jen administrátor)
+                this.client.rpc("can_color_chapters"),   // právo Barvy kapitol (migrace 047; bez ní barvu nemění nikdo)
+                this.client.rpc("is_budget_manager"),    // správce rozpočtu smí zakládat rozpočty a roky (migrace 028)
+                this._loadUserNames()
             ]);
             const ids = new Set(mine.map(r => r.role_id));
-            // stav účtu (migrace 017; bez ní sloupce chybí a nic se nevynucuje)
-            const own = await this.client.from("app_users").select("display_name").eq("user_id", this.user.id).maybeSingle();
+            this.user.isAdmin = admin === true;
+            if (own && !own.error) {
+                const d = own.data || {};
+                this.user.displayName = String(d.display_name || "").trim();
+                this.user.mustChangePassword = !!d.must_change_password;
+                this.user.blocked = !!d.blocked_at;
+                this.user.themeReady = true;
+                this.user.theme = d.theme || null;
+                this.user.prefsReady = true;
+                this.user.prefs = d.prefs || {};
+                this.user.notifyReady = true;
+                this.user.notify = d.notify || {};
+            } else {
+                await this._loadMeColumns(); // starší databáze bez některého sloupce: po jednom
+            }
+            if (this.user.displayName) this.userNames.set(this.user.id, this.user.displayName);
+            this.user.canManageYears = this.user.isAdmin || ok(years) === true;
+            this.user.canColorChapters = ok(hue) === true;
+            this.user.isBudgetManager = !this.user.isAdmin && ok(mgr) === true;
+            this.user.roleNames = roles.filter(r => ids.has(r.id)).map(r => r.name);
+        },
+
+        /** Údaje účtu po jednotlivých sloupcích (databáze bez migrací 017, 022, 023 nebo 037). */
+        async _loadMeColumns() {
+            const col = c => this.client.from("app_users").select(c).eq("user_id", this.user.id).maybeSingle();
+            const [own, me, look, own2, nt] = await Promise.all([col("display_name"), col("must_change_password, blocked_at"), col("theme"), col("prefs"), col("notify")]);
             this.user.displayName = !own.error && own.data ? String(own.data.display_name || "").trim() : "";
-            await this._loadUserNames();
-            const me = await this.client.from("app_users").select("must_change_password, blocked_at").eq("user_id", this.user.id).maybeSingle();
             this.user.mustChangePassword = !me.error && !!(me.data && me.data.must_change_password);
             this.user.blocked = !me.error && !!(me.data && me.data.blocked_at);
-            // vzhled uložený u účtu (migrace 022; bez ní se vzhled pamatuje jen v prohlížeči)
-            const look = await this.client.from("app_users").select("theme").eq("user_id", this.user.id).maybeSingle();
             this.user.themeReady = !look.error;
             this.user.theme = !look.error && look.data ? look.data.theme || null : null;
-            // osobní nastavení u účtu (migrace 023; bez ní se pamatují jen v prohlížeči)
-            const own2 = await this.client.from("app_users").select("prefs").eq("user_id", this.user.id).maybeSingle();
             this.user.prefsReady = !own2.error;
             this.user.prefs = !own2.error && own2.data ? own2.data.prefs || {} : null;
-            // upozornění (migrace 037; bez ní se karta v Nastavení nezobrazí)
-            const nt = await this.client.from("app_users").select("notify").eq("user_id", this.user.id).maybeSingle();
             this.user.notifyReady = !nt.error;
             this.user.notify = !nt.error && nt.data ? nt.data.notify || {} : {};
-            this.user.isAdmin = admin === true;
-            // právo Správa roků (migrace 020; bez ní jen administrátor)
-            const years = await this.client.rpc("can_manage_years");
-            this.user.canManageYears = this.user.isAdmin || (!years.error && years.data === true);
-            // právo Barvy kapitol (migrace 047; bez ní barvu nemění nikdo)
-            const hue = await this.client.rpc("can_color_chapters");
-            this.user.canColorChapters = !hue.error && hue.data === true;
-            // správce rozpočtu smí zakládat rozpočty a roky (migrace 028; bez ní jen administrátor)
-            const mgr = this.user.isAdmin ? null : await this.client.rpc("is_budget_manager");
-            this.user.isBudgetManager = !!mgr && !mgr.error && mgr.data === true;
-            this.user.roleNames = roles.filter(r => ids.has(r.id)).map(r => r.name);
         },
 
         /** Zobrazovaná jména všech uživatelů (migrace 018; bez ní jen vlastní). */
@@ -377,10 +431,23 @@
             return rows.length ? { status: "ok", year: rows[0].year, code: rows[0].code } : { status: "missing" };
         },
 
-        /** Načte rozpočty, kapitoly a položky jednoho roku (jen ty, ke kterým má uživatel přístup). */
-        async loadYear(year) {
-            if (year === null || year === undefined) return;
+        /**
+         * Načte rozpočty, kapitoly a položky jednoho roku (jen ty, ke kterým má uživatel přístup).
+         * Platí vždy poslední vyžádané načtení: když mezitím začalo novější (přepnutí roku, obnova po
+         * zápisu), starší odpověď se zahodí a volající počká na to novější.
+         */
+        loadYear(year) {
+            if (year === null || year === undefined) return Promise.resolve();
             year = Number(year);
+            this.targetYear = year;
+            const token = ++this._loadToken;
+            const p = this._loadYearNow(year, token);
+            this._latestLoad = p;
+            const settle = () => (this._latestLoad && this._latestLoad !== p ? this._latestLoad.then(settle, settle) : undefined);
+            return p.then(settle, e => { if (this._latestLoad !== p) return settle(); throw e; });
+        },
+
+        async _loadYearNow(year, token) {
             const budgets = await this._q(this.client.from("budgets").select("id, year, code, name, position, created_at").eq("year", year).order("position").order("created_at"));
             const ids = budgets.map(b => b.id);
             let chapters = [], items = [], access = [], columns = [], rights = [], spending = [];
@@ -396,6 +463,7 @@
                     this._q(this.client.from("item_spending").select("item_id, source_id, amount").in("budget_id", ids).then(r => r.error ? { data: [], error: null } : r))
                 ]);
             }
+            if (token !== this._loadToken) return; // mezitím začalo novější načtení
             this.access = {};
             (access || []).forEach(a => { this.access[a.budget_id] = a.access; });
             this.rights = {};
@@ -472,10 +540,26 @@
 
         async refresh() {
             this.histAccess = {}; this.histRights = {}; this.histYears = new Set();
-            await this.loadAppSettings();
-            await this._loadMe();
-            await this._loadYears();
-            if (this.loadedYear !== null) await this.loadYear(this.loadedYear);
+            await Promise.all([this.loadAppSettings(), this._loadMe(), this._loadYears()]);
+            const year = this.targetYear !== null ? this.targetYear : this.loadedYear;
+            if (year !== null) await this.loadYear(year);
+        },
+
+        /**
+         * Po vlastním zápisu dat roku: dočte jen data roku (nastavení, účet ani seznam roků se zápisem
+         * položky nebo kapitoly nemění) a pak aplikaci překreslí. Běží na pozadí, okno už je zavřené.
+         */
+        _reloadData() {
+            const year = this.targetYear !== null ? this.targetYear : this.loadedYear;
+            if (year === null) return Promise.resolve();
+            this.lastOwnWrite = Date.now();
+            const p = this.loadYear(year).then(() => {
+                this.lastOwnWrite = Date.now();
+                if (this._dataReload === p) this._dataReload = null;
+                this._emit(null);
+            }, () => { if (this._dataReload === p) this._dataReload = null; /* další pokus při příští změně */ });
+            this._dataReload = p;
+            return p;
         },
 
         // ---------------------------------------------------------------- realtime
@@ -485,9 +569,14 @@
                 clearTimeout(this.reloadTimer);
                 this.reloadTimer = setTimeout(async () => {
                     try {
+                        // ozvěna vlastního zápisu: data roku se právě načítají nebo načetla, stačí je dočíst
+                        // (kdyby se mezitím změnilo i něco cizího, načte se tím také)
+                        if (Date.now() - this.lastOwnWrite < 3000) {
+                            if (!this._dataReload) await this._reloadData();
+                            return;
+                        }
                         await this.refresh();
-                        const own = Date.now() - this.lastOwnWrite < 3000;
-                        this._emit(own ? null : "Data aktualizována – změny od jiného uživatele.");
+                        this._emit("Data aktualizována – změny od jiného uživatele.");
                     } catch (e) { /* další pokus při příští změně */ }
                 }, 400);
             };
@@ -520,6 +609,38 @@
             await this.refresh();
             this.lastOwnWrite = Date.now();
             return data;
+        },
+
+        /**
+         * Zápis dat roku (položky, kapitoly): po potvrzení databáze promítne změnu hned do načtených dat
+         * (apply = stejná operace modelu nad aktuálním rozpočtem, s řádkem, který databáze vrátila), takže
+         * okno se zavře a tabulka i součty se překreslí bez čekání. Zbytek dat se dočte na pozadí
+         * (_reloadData) a případné rozdíly srovná. Kontroly i souběžné úpravy dál hlídá databáze.
+         */
+        async _rpcData(name, args, b, apply, noReload) {
+            this.lastOwnWrite = Date.now();
+            const { data, error } = await this.client.rpc(name, args);
+            if (error) throw friendlyError(error);
+            this.lastOwnWrite = Date.now();
+            const live = b && this._liveBudget(b.id);
+            if (live && apply) {
+                const before = recordSignatures(live);
+                try {
+                    apply(live, data);
+                    bumpChangedVersions(live, before);
+                } catch (e) { /* data srovná načtení na pozadí */ }
+            }
+            if (!noReload) this._reloadData();
+            return data;
+        },
+
+        /** Rozpočet s daným id v načtených datech (po obnově na pozadí je to jiný objekt než dřív). */
+        _liveBudget(id) {
+            for (const y of this.state.years) {
+                const b = (y.budgets || []).find(x => x.id === id);
+                if (b) return b;
+            }
+            return null;
         },
 
         async _write(promise) {
@@ -590,8 +711,9 @@
         },
         async deleteYear(year) {
             year = Number(year);
-            const loaded = this.loadedYear;
+            const loaded = this.loadedYear, target = this.targetYear;
             if (loaded === year) this.loadedYear = null;
+            if (target === year) this.targetYear = null;
             try {
                 // funkce delete_year (migrace 020) smí i role se Správou roků; bez ní přímé smazání (admin)
                 const r = await this.client.rpc("delete_year", { p_year: year });
@@ -599,22 +721,23 @@
                 else if (r.error) throw friendlyError(r.error);
                 else { this.lastOwnWrite = Date.now(); await this.refresh(); }
             } catch (e) {
-                this.loadedYear = loaded;
+                this.loadedYear = loaded; this.targetYear = target;
                 throw e;
             }
             if (M.getYear(this.state, year)) {
-                this.loadedYear = loaded;
+                this.loadedYear = loaded; this.targetYear = target;
                 throw new Error("Rok se nepodařilo smazat (nemáte oprávnění Správa roků).");
             }
         },
         async renameYear(year, newYear) {
             year = Number(year); newYear = Number(newYear);
-            const loaded = this.loadedYear;
+            const loaded = this.loadedYear, target = this.targetYear;
             if (loaded === year) this.loadedYear = newYear;
+            if (target === year) this.targetYear = newYear;
             try {
                 await this._rpc("rename_year", { p_old: year, p_new: newYear });
             } catch (e) {
-                this.loadedYear = loaded;
+                this.loadedYear = loaded; this.targetYear = target;
                 throw e;
             }
         },
@@ -711,41 +834,43 @@
 
         // ---------------------------------------------------------------- kapitoly
         async addChapter(b, kind, parentId, data) {
-            await this._rpc("add_chapter", {
+            await this._rpcData("add_chapter", {
                 p_budget: b.id, p_kind: kind || null, p_parent: parentId || null, p_name: data.name
-            });
+            }, b, (live, row) => stamp(M.addChapter(live, kind, parentId, data), row));
         },
         async updateChapter(b, id, data, version) {
             if (data.name !== undefined) {
-                await this._withConflict("chapter", id, () => this._rpc("update_chapter", {
+                await this._withConflict("chapter", id, () => this._rpcData("update_chapter", {
                     p_chapter: id, p_version: version, p_name: data.name
-                }));
+                }, b, (live, row) => stamp(M.updateChapter(live, id, { name: data.name }), row)));
             }
             if (data.hue !== undefined) {
-                await this._rpc("set_chapter_hue", { p_chapter: id, p_hue: M.normalizeHue(data.hue) });
+                await this._rpcData("set_chapter_hue", { p_chapter: id, p_hue: M.normalizeHue(data.hue) },
+                    b, (live, row) => stamp(M.updateChapter(live, id, { hue: data.hue }), row));
             }
         },
         async deleteChapter(b, id, version) {
             this._dry(b, c => M.deleteChapter(c, id));
-            await this._withConflict("chapter", id, () => this._rpc("delete_chapter", { p_chapter: id, p_version: version }));
+            await this._withConflict("chapter", id, () => this._rpcData("delete_chapter", { p_chapter: id, p_version: version },
+                b, live => M.deleteChapter(live, id)));
         },
         async shiftChapter(b, id, delta) {
             const f = M.findChapter(b, id);
             if (!f) return;
             const c = M.deepClone(b);
             if (!M.shiftChapter(c, id, delta)) return;
-            await this._rpc("move_chapter", {
+            await this._rpcData("move_chapter", {
                 p_chapter: id, p_version: null, p_parent: f.parent ? f.parent.id : null, p_kind: f.kind,
                 p_index: this._placed(b, id, x => M.shiftChapter(x, id, delta))
-            });
+            }, b, live => M.shiftChapter(live, id, delta));
         },
         async moveChapter(b, id, target) {
             this._dry(b, c => M.moveChapter(c, id, target));
             const index = target.parentId || typeof target.index === "number"
                 ? this._placed(b, id, x => M.moveChapter(x, id, target)) : null;
-            await this._rpc("move_chapter", {
+            await this._rpcData("move_chapter", {
                 p_chapter: id, p_version: null, p_parent: target.parentId || null, p_kind: target.kind || null, p_index: index
-            });
+            }, b, live => M.moveChapter(live, id, target));
         },
 
         // ---------------------------------------------------------------- položky
@@ -754,35 +879,43 @@
             const index = this._placed(b, null, c => M.addItem(c, chapterId, data, position));
             const sources = M.cleanSources(data.sources);
             const withSources = Object.keys(sources).length > 0;
-            const row = await this._rpc("add_item", {
+            const args = {
                 p_chapter: chapterId, p_index: index, p_name: data.name,
                 p_allocated: M.toAmount(data.allocated), p_spent: withSources ? 0 : M.toAmount(data.spent), p_note: data.note || "",
                 p_extra: data.extra || {}
-            });
+            };
+            // s čerpáním po zdrojích se položka promítne až po druhém zápisu (save_item), aby nebyla chvíli bez čerpání
+            // položka v načtených datech: nová, nebo (kdyby ji mezitím dočetla obnova na pozadí) jen doplněná
+            const apply = (live, r) => stamp(M.findItem(live, r.id) ? M.updateItem(live, r.id, data) : M.addItem(live, chapterId, data, position), r);
+            // s čerpáním po zdrojích se položka promítne a data dočtou až po druhém zápisu (save_item)
+            const row = withSources ? await this._rpcData("add_item", args, null, null, true)
+                : await this._rpcData("add_item", args, b, apply);
             // čerpání po zdrojích se uloží hned po založení položky
             if (withSources && row && row.id) {
-                await this._rpc("save_item", {
+                await this._rpcData("save_item", {
                     p_item: row.id, p_version: row.version, p_name: row.name, p_allocated: Number(row.allocated) || 0,
                     p_spent: M.toAmount(data.spent), p_note: row.note || "", p_extra: row.extra || {}, p_sources: sources
-                });
+                }, b, apply);
             }
         },
         /** data.sources (čerpání po zdrojích) = nahradit rozpad; bez něj se rozpad nemění. */
         /** Uzamčení (konečná položka, jen pro čtení) nebo odemčení. */
         async setItemFinal(b, id, final, version) {
-            await this._withConflict("item", id, () => this._rpc("set_item_final", { p_item: id, p_version: version, p_final: !!final }));
+            await this._withConflict("item", id, () => this._rpcData("set_item_final", { p_item: id, p_version: version, p_final: !!final },
+                b, live => M.setItemFinal(live, id, final)));
         },
         /** Uzamčení kapitoly (vše pod ní jen pro čtení) nebo odemčení. */
         async setChapterFinal(b, id, final, version) {
-            await this._withConflict("chapter", id, () => this._rpc("set_chapter_final", { p_chapter: id, p_version: version, p_final: !!final }));
+            await this._withConflict("chapter", id, () => this._rpcData("set_chapter_final", { p_chapter: id, p_version: version, p_final: !!final },
+                b, live => M.setChapterFinal(live, id, final)));
         },
         /** Vyrovná alokaci položky na vyčerpáno, rozdíl převede na položku otherId stejné kapitoly. */
         async settleItem(b, id, otherId) {
             this._dry(b, c => M.settleItem(c, id, otherId));
             const f = M.findItem(b, id), o = M.findItem(b, otherId);
-            await this._rpc("settle_item", {
+            await this._rpcData("settle_item", {
                 p_item: id, p_version: f ? f.item.version : null, p_other: otherId, p_other_version: o ? o.item.version : null
-            });
+            }, b, live => M.settleItem(live, id, otherId));
         },
         async updateItem(b, id, data, version) {
             const allocated = M.toAmount(data.allocated), spent = M.toAmount(data.spent);
@@ -792,11 +925,12 @@
                 p_item: id, p_version: version, p_name: data.name, p_allocated: allocated, p_spent: spent,
                 p_note: data.note || "", p_extra: data.extra || {}
             };
+            const apply = (live, row) => stamp(M.updateItem(live, id, data), row);
             if (data.sources !== undefined) {
                 args.p_sources = M.cleanSources(data.sources);
-                await this._withConflict("item", id, () => this._rpc("save_item", args));
+                await this._withConflict("item", id, () => this._rpcData("save_item", args, b, apply));
             } else {
-                await this._withConflict("item", id, () => this._rpc("update_item", args));
+                await this._withConflict("item", id, () => this._rpcData("update_item", args, b, apply));
             }
         },
         // ---------------------------------------------------------------- historie změn (migrace 015)
@@ -858,24 +992,25 @@
 
         async deleteItem(b, id, version) {
             this._dry(b, c => { if (M.findItem(c, id)) M.deleteItem(c, id); });
-            await this._withConflict("item", id, () => this._rpc("delete_item", { p_item: id, p_version: version }));
+            await this._withConflict("item", id, () => this._rpcData("delete_item", { p_item: id, p_version: version },
+                b, live => M.deleteItem(live, id)));
         },
         async shiftItem(b, id, delta) {
             const f = M.findItem(b, id);
             if (!f) return;
             const c = M.deepClone(b);
             if (!M.shiftItem(c, id, delta)) return;
-            await this._rpc("move_item", {
+            await this._rpcData("move_item", {
                 p_item: id, p_version: null, p_target: f.chapter.id, p_index: this._placed(b, id, x => M.shiftItem(x, id, delta))
-            });
+            }, b, live => M.shiftItem(live, id, delta));
         },
         /** position = pořadí mezi položkami cíle, mixed = pořadí mezi položkami i podkapitolami cíle (má přednost). */
         async moveItem(b, id, targetChapterId, position, mixed) {
             this._dry(b, c => M.moveItem(c, id, targetChapterId));
-            await this._rpc("move_item", {
+            await this._rpcData("move_item", {
                 p_item: id, p_version: null, p_target: targetChapterId,
                 p_index: this._placed(b, id, c => M.moveItem(c, id, targetChapterId, position, mixed))
-            });
+            }, b, live => M.moveItem(live, id, targetChapterId, position, mixed));
         },
 
         // ---------------------------------------------------------------- vlastní sloupce hlavních kapitol
