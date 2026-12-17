@@ -38,6 +38,20 @@
     window.APP_CONFIG = Object.assign({ environment: isProd ? "prod" : "test" }, isProd ? PROD : TEST);
 
     // Testovací prostředí je na první pohled poznat: štítek „TEST“ nahoře, „TEST ·“ v názvu karty a oranžová ikona karty.
+    function setTestIcon() {
+        const head = document.head;
+        if (!head) return;
+        const current = head.querySelector('link[rel="icon"]');
+        if (current && current.getAttribute("href") === TEST_ICON) return;
+        head.querySelectorAll('link[rel~="icon"]').forEach(function (l) { l.parentNode.removeChild(l); });
+        const link = document.createElement("link");
+        link.rel = "icon";
+        link.type = "image/svg+xml";
+        link.href = TEST_ICON;
+        head.appendChild(link);
+    }
+    const TEST_ICON = "icon-test.svg?v=2";
+
     if (!isProd && typeof document !== "undefined") {
         const mark = function () {
             if (document.getElementById("envBadge")) return;
@@ -51,8 +65,11 @@
             document.body.appendChild(b);
             if (document.title.indexOf("TEST") !== 0) document.title = "TEST · " + document.title;
             // oranžová ikona na kartě prohlížeče (ostrá aplikace má dál modrou icon.svg)
-            const icon = document.querySelector('link[rel="icon"]');
-            if (icon) icon.setAttribute("href", "icon-test.svg");
+            // Prohlížeče si ikonu karty pamatují, proto se starý odkaz nahradí novým prvkem (pouhá změna href
+            // se v některých prohlížečích po obnovení stránky neprojeví).
+            setTestIcon();
+            window.addEventListener("load", setTestIcon);
+            window.addEventListener("pageshow", setTestIcon);
         };
         if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mark);
         else mark();
