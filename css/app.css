@@ -33,6 +33,7 @@
     --amt-tint: rgba(31, 95, 174, .03);
     /* vzhled „Sklo“: matné skleněné plochy (lišta, přehled, hledání) nad jemným barevným podkladem */
     --pane: rgba(255, 255, 255, .55);
+    --overscroll: #edf2fd; /* barva nad záhlavím při přetažení stránky (= vzhled záhlaví) */
     --pane-edge: rgba(255, 255, 255, .85);
     --wash:
         radial-gradient(1100px 600px at 10% -10%, #cfe0fb 0%, transparent 60%),
@@ -80,6 +81,7 @@
         --glass-rim-glow: rgba(255, 255, 255, .06);
         --amt-tint: rgba(255, 255, 255, .02);
         --pane: rgba(20, 28, 44, .5);
+        --overscroll: #16223f;
         --pane-edge: rgba(255, 255, 255, .09);
         --wash:
             radial-gradient(1000px 600px at 5% -10%, rgba(56, 110, 220, .35) 0%, transparent 60%),
@@ -125,6 +127,7 @@
     --glass-rim-glow: rgba(255, 255, 255, .06);
     --amt-tint: rgba(255, 255, 255, .02);
     --pane: rgba(20, 28, 44, .5);
+    --overscroll: #16223f;
     --pane-edge: rgba(255, 255, 255, .09);
     --wash:
         radial-gradient(1000px 600px at 5% -10%, rgba(56, 110, 220, .35) 0%, transparent 60%),
@@ -1101,6 +1104,10 @@ select.acc-mixed { color: var(--muted); font-style: italic; }
    Pravidla jsou záměrně na konci souboru, aby přepsala výchozí rozložení (včetně telefonu). */
 
 body { background: var(--wash); background-attachment: fixed; -webkit-font-smoothing: antialiased; }
+/* Přetažení stránky nahoře (iPhone): Safari tam kreslí pozadí stránky (html), ne obsah. Proto má html barvu
+   záhlaví a podklad (wash) nese jen body – záhlaví pak při přetažení „pokračuje“ nahoru. */
+html { background-color: var(--overscroll); }
+body { min-height: 100vh; min-height: 100dvh; }
 .topbar {
     background: var(--pane); color: var(--text); border-bottom: 1px solid var(--pane-edge);
     box-shadow: 0 1px 0 var(--pane-edge) inset, 0 8px 24px -16px rgba(15, 26, 42, .4);
