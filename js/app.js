@@ -220,6 +220,48 @@
 
     function setBusy(on) { document.body.classList.toggle("busy", !!on); }
 
+    // Úvodní obrazovka se znakem svazu (index.html #splash): je vidět od načtení stránky a znovu po zadání
+    // správného hesla, dokud nejsou data. Pak zmizí a obsah aplikace plynule najede (css: .splash, .app-enter).
+    let splashShownAt = performance.now();
+    let splashTimer = null;
+    let splashClosing = false;
+
+    function showSplash() {
+        const el = $("splash");
+        clearTimeout(splashTimer);
+        splashClosing = false;
+        el.classList.remove("is-leaving");
+        if (!el.hidden) return;
+        el.hidden = false;
+        // animace složení znaku má začít znovu od začátku
+        el.querySelectorAll(".splash-mark path, .splash-name, .splash-note").forEach(n => {
+            n.style.animation = "none";
+            void n.getBoundingClientRect();
+            n.style.animation = "";
+        });
+        splashShownAt = performance.now();
+    }
+
+    /** Skryje úvodní obrazovku. withApp = pod ní je hotová aplikace (počká, až se znak složí, a obsah najede). */
+    function hideSplash(withApp) {
+        const el = $("splash");
+        if (el.hidden || splashClosing) return;
+        splashClosing = true;
+        const wait = withApp ? Math.max(0, 750 - (performance.now() - splashShownAt)) : 0;
+        clearTimeout(splashTimer);
+        splashTimer = setTimeout(() => {
+            el.classList.add("is-leaving");
+            if (withApp && !$("app").hidden) {
+                const app = $("app");
+                app.classList.remove("app-enter");
+                void app.offsetWidth;
+                app.classList.add("app-enter");
+                setTimeout(() => app.classList.remove("app-enter"), 700);
+            }
+            splashTimer = setTimeout(() => { el.hidden = true; el.classList.remove("is-leaving"); splashClosing = false; }, 380);
+        }, wait);
+    }
+
     // ------------------------------------------------------------ provádění změn
 
     /** Provede operaci úložiště, překreslí a ukáže potvrzení. Chyby propadají volajícímu. */
@@ -2569,6 +2611,7 @@
         }
         $("app").hidden = true;
         $("authView").hidden = false;
+        hideSplash();
         renderLoginInfo(cachedAppSettings);
         if (store && store.loadLoginSettings) store.loadLoginSettings().then(s => {
             if (!s) return;
@@ -2588,11 +2631,13 @@
         btn.disabled = true;
         $("authError").hidden = true;
         try {
-            await store.signIn(email, password);
+            // úvodní obrazovka až po ověření hesla (špatné heslo ji neukáže), data se načítají pod ní
+            await store.signIn(email, password, showSplash);
             $("authPassword").value = "";
             noteActivity(true);
             await afterSignedIn();
         } catch (err) {
+            hideSplash();
             $("authError").textContent = err.message;
             $("authError").hidden = false;
         } finally {
@@ -2624,6 +2669,7 @@
         starting = false;
         saveUi();
         render();
+        hideSplash(true);
         // stránka otevřená odkazem (e-mail, push oznámení, odkaz od kolegy): přejít na jeho cíl
         const link = recoveryLink ? null : M.parseLink(location.hash);
         urlReady = true;
@@ -5460,6 +5506,7 @@
 
         if (remote && !window.supabase) {
             showBanner("Nepodařilo se načíst knihovnu Supabase (js/vendor). Aplikace nemůže pracovat se sdílenými daty.");
+            hideSplash();
             return;
         }
         // odkaz pro obnovu hesla z e-mailu (Supabase přidá #…type=recovery; knihovna ho po přečtení smaže)
@@ -5484,6 +5531,7 @@
             else showBanner(e.message);
         } finally {
             setBusy(false);
+            hideSplash(true); // pojistka (např. chyba místního úložiště); jinak už je skrytá
         }
 
         if ("serviceWorker" in navigator && location.protocol === "https:") {
