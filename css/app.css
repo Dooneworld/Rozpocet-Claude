@@ -1172,6 +1172,8 @@ dialog .btn-ghost:hover, .settings .btn-ghost:hover, .admin .btn-ghost:hover { b
 .year-menu .ctx-sep { background: var(--border); }
 .year-menu .ctx-item.active, .year-menu .ctx-item:hover:not(:disabled), .year-menu .ctx-item:focus-visible { background: var(--surface-2); color: inherit; }
 .year-menu .ctx-tray { background: var(--surface-2); background-image: none; }
+/* režim zobrazení: v nabídce jsou jen roky (bez ikon a „Nový rok…“) → úzká, jen na šířku tlačítka roku */
+.ctx-menu.year-menu.year-view { min-width: 0; }
 dialog { border-radius: 20px; }
 
 @media (max-width: 640px) {
