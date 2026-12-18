@@ -56,6 +56,11 @@
             text: "Ikona ukazuje, v jakém režimu jste. <b>Oko</b> znamená, že si rozpočet jen prohlížíte. Klepnutím na něj přepnete do <b>režimu úprav</b> – ikona se změní na <b>tužku</b> a objeví se tlačítka <b>+ Kapitola</b>, <b>+ Položka</b> a úchyty pro přesouvání. Dalším klepnutím se vrátíte k zobrazení. Po každém přihlášení začínáte v režimu zobrazení."
         },
         {
+            id: "overspent", view: "budget", needs: "allocation", target: ".item-row.is-over .settle-btn, .item-row.is-over, .settle-btn",
+            title: "Přečerpaná alokace",
+            text: "Když je u položky <b>vyčerpáno víc, než bylo alokováno</b>, celý řádek zčervená. Co s tím: klepněte na zvýrazněnou částku ve sloupci <b>Alokováno</b> a v okně <b>Vyrovnat alokaci</b> vyberte kteroukoli jinou výdajovou položku rozpočtu – chybějící částka se vezme z její nevyčerpané alokace. Když nestačí, zbytek vezmete z další položky. Alokaci přečerpané položky lze jen navýšit. Pokud v rozpočtu nic nezbývá, domluvte se se správcem rozpočtu."
+        },
+        {
             id: "link", view: "budget", needs: "budget", target: ".item-row .more, .tab-budget.active",
             title: "Kopírovat odkaz",
             text: "Tři tečky <b>⋯</b> na konci řádku položky nebo kapitoly nabízejí <b>Kopírovat odkaz</b> (na telefonu stačí řádek podržet). Odkaz pošlete kolegovi e-mailem nebo zprávou a otevře se mu přímo na tomto místě, pokud má k rozpočtu přístup. Odkaz na celý rozpočet je v nabídce záložky."
@@ -133,6 +138,12 @@
                     id: "cervena",
                     q: "Proč je řádek červený?",
                     a: "Položka je <b>přečerpaná</b> – vyčerpáno je víc, než bylo alokováno. Pruhy čerpání mění barvu podle toho, kolik procent je vyčerpáno (od nastavené hranice oranžová, nad 100 % červená)."
+                },
+                {
+                    id: "vyrovnat",
+                    needs: "allocation",
+                    q: "Jak vyrovnat přečerpanou položku?",
+                    a: "Klepněte na zvýrazněnou částku ve sloupci <b>Alokováno</b>. V okně <b>Vyrovnat alokaci</b> vyberte kteroukoli jinou výdajovou položku rozpočtu (nabízejí se jen kapitoly, kde smíte měnit alokace). Chybějící částka se vezme z její nevyčerpané alokace, aby se nepřečerpala ona. Když nestačí, zbytek vezmete z další položky. Alokaci přečerpané položky lze jen navýšit."
                 },
                 {
                     id: "odkaz",

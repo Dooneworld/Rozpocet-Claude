@@ -3,10 +3,12 @@ const assert = require("node:assert/strict");
 const H = require("../js/help.js");
 
 test("průvodce: kroky podle toho, co uživatel má", () => {
-    const all = H.tourSteps({ year: true, budget: true, editMode: true, history: true, notify: true }).map(s => s.id);
-    assert.deepEqual(all, ["welcome", "overview", "tabs", "year", "history", "notify", "search", "mode", "link", "help"]);
+    const all = H.tourSteps({ year: true, budget: true, editMode: true, allocation: true, history: true, notify: true }).map(s => s.id);
+    assert.deepEqual(all, ["welcome", "overview", "tabs", "year", "history", "notify", "search", "mode", "overspent", "link", "help"]);
+    assert.equal(all.indexOf("overspent"), 8, "přečerpaná alokace je 9. krok");
     const reader = H.tourSteps({ year: true, budget: true, history: true, notify: true }).map(s => s.id);
     assert.ok(reader.indexOf("mode") < 0, "bez práva měnit strukturu se režim úprav nevysvětluje");
+    assert.ok(reader.indexOf("overspent") < 0, "kdo nemění alokace, krok o přečerpání nevidí");
     assert.deepEqual(H.tourSteps({}).map(s => s.id), ["welcome", "help"], "bez rozpočtů jen úvod a nápověda");
     H.TOUR.forEach(s => { assert.ok(s.title && s.text, s.id); });
 });
@@ -38,4 +40,9 @@ test("nápověda podle práv: čtenář nevidí dotazy k úpravám, správce za�
     assert.ok(ids({}).indexOf("notifikace") < 0, "bez notifikací ani dotaz na ně");
     assert.ok(!H.searchFaq("presouvat", { structure: false }).some(i => i.id === "presouvani"), "hledání respektuje práva");
     H.faqFor({}).forEach(g => assert.ok(g.items.length, "prázdná skupina se nevykreslí"));
+});
+
+test("nápověda: vyrovnání přečerpané položky jen pro ty, kdo mění alokace", () => {
+    assert.ok(!H.faqItems({ edit: true }).some(i => i.id === "vyrovnat"));
+    assert.ok(H.faqItems({ allocation: true }).some(i => i.id === "vyrovnat"));
 });

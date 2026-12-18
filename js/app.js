@@ -1165,8 +1165,8 @@
         // settle = { id, diff }: alokace se dá vyrovnat s vyčerpáním → částka je tlačítko
         const alloc = settle
             ? `<button type="button" class="settle-btn" data-action="settle-item" data-id="${esc(settle.id)}" title="${esc(settle.diff > 0
-                ? "Vyrovnat: nevyčerpaných " + money(settle.diff) + " převést do jiné položky kapitoly"
-                : "Vyrovnat: navýšit alokaci o " + money(-settle.diff) + " z jiné položky kapitoly")}">${amtCol(allocated)}</button>`
+                ? "Vyrovnat: nevyčerpaných " + money(settle.diff) + " převést do jiné položky"
+                : "Vyrovnat: navýšit alokaci o " + money(-settle.diff) + " z jiné položky")}">${amtCol(allocated)}</button>`
             : amtCol(allocated);
         const cell = {
             allocated: `<span class="c-amt num${done}${settle ? " c-settle" : ""}" data-label="${AMOUNT_LABEL[kind].allocated}${CUR}">${alloc}</span>`,
@@ -1398,12 +1398,19 @@
     const tour = { steps: [], i: 0, root: null, target: null, prev: null, frame: 0 };
 
     /** Co uživatel v otevřeném roce má – podle toho se ukazují dotazy v Nápovědě (js/help.js faqFor). */
+    /** Smí uživatel v některém rozpočtu roku měnit alokace výdajů (a tedy vyrovnávat přečerpané položky)? */
+    function canSettle(y) {
+        return !!(y && y.budgets.some(b => store.canEdit(b)
+            && b.expense.some(r => !M.isChapterFinal(r) && store.chapterRights(b, r.id).allocated)));
+    }
+
     function helpContext() {
         const y = currentYear();
         const list = y ? y.budgets : [];
         return {
             edit: list.some(b => store.canEdit(b)),
             structure: list.some(b => canAddStructure(b)),
+            allocation: canSettle(y),
             incomeReadOnly: list.some(b => !store.managesBudget(b)),
             history: hasHistory(),
             notify: store.mode === "remote" && !!(store.user && store.user.notifyReady)
@@ -1416,6 +1423,7 @@
             year: !!y,
             budget: !!(y && y.budgets.length),
             editMode: !!(y && y.budgets.length && canAddStructure()),
+            allocation: canSettle(y),
             history: hasHistory(),
             notify: store.mode === "remote" && !!(store.user && store.user.notifyReady)
         };
@@ -4171,20 +4179,34 @@
         const L = AMOUNT_LABEL[kind];
         const num = M.itemNumber(f.chapterInfo, f.chapter, f.index);
         const label = (n, name) => n + " " + (name || "(bez názvu)");
-        const targets = M.settleTargets(b, itemId);
+        // výdaje: z kterékoli výdajové položky rozpočtu, ale jen z kapitol, kde smí uživatel měnit alokaci
+        const targets = M.settleTargets(b, itemId).filter(t => t.same || store.chapterRights(b, t.root.id).allocated);
         const usable = targets.filter(t => t.ok);
+        const where = kind === "expense" ? "jiné výdajové položky rozpočtu" : "jiné položky kapitoly";
         const head = `<p>Položka <b>${esc(label(num, f.item.name))}</b>: ${esc(L.allocated.toLowerCase())} ${esc(money(f.item.allocated))}, ${esc(L.spent.toLowerCase())} ${esc(money(f.item.spent))}.</p>`;
         const plus = diff > 0;
         const intro = plus
-            ? `<p>Nevyčerpaných <b>${esc(money(diff))}</b> převést do jiné položky kapitoly. Alokace této položky se sníží na ${esc(money(f.item.spent))}.</p>`
-            : `<p>Položka je přečerpaná o <b>${esc(money(-diff))}</b>. Alokace se navýší o částku vzatou z vybrané položky téže kapitoly – nejvýš o její nevyčerpanou část, aby se nepřečerpala. Když nestačí, zbytek vezmete z další položky.</p>`;
-        const opts = targets.map(t => `<option value="${esc(t.item.id)}"${t.ok ? "" : " disabled"}>${esc(label(t.number, t.item.name))} (${plus
+            ? `<p>Nevyčerpaných <b>${esc(money(diff))}</b> převést do ${esc(where)}. Alokace této položky se sníží na ${esc(money(f.item.spent))}.</p>`
+            : `<p>Položka je přečerpaná o <b>${esc(money(-diff))}</b>. Alokace se navýší o částku vzatou z vybrané položky ${kind === "expense" ? "rozpočtu" : "téže kapitoly"} – nejvýš o její nevyčerpanou část, aby se nepřečerpala. Když nestačí, zbytek vezmete z další položky.</p>`;
+        const optOf = t => `<option value="${esc(t.item.id)}"${t.ok ? "" : " disabled"}>${esc(label(t.number, t.item.name))} (${plus
             ? esc(money(t.item.allocated) + " → " + money(t.item.allocated + diff))
-            : esc(t.ok ? "převede se " + money(t.take) + (t.take < -diff - 1e-9 ? ", zbude doplnit " + money(-diff - t.take) : "") : "nic volného")})</option>`).join("");
+            : esc(t.ok ? "převede se " + money(t.take) + (t.take < -diff - 1e-9 ? ", zbude doplnit " + money(-diff - t.take) : "") : "nic volného")})</option>`;
+        // po kapitolách (vlastní kapitola první); z ostatních kapitol jen položky, ze kterých jde něco vzít
+        const groups = [];
+        targets.filter(t => t.same || t.ok).forEach(t => {
+            let g = groups.find(x => x.chapter === t.chapter);
+            if (!g) groups.push(g = { chapter: t.chapter, same: t.same, list: [] });
+            g.list.push(t);
+        });
+        groups.sort((x, y) => (y.same ? 1 : 0) - (x.same ? 1 : 0));
+        const chNum = t => t.number.slice(0, t.number.lastIndexOf("."));
+        const opts = groups.length > 1
+            ? groups.map(g => `<optgroup label="${esc(chNum(g.list[0]) + " " + (g.chapter.name || "(bez názvu)"))}">${g.list.map(optOf).join("")}</optgroup>`).join("")
+            : groups.map(g => g.list.map(optOf).join("")).join("");
         const none = !usable.length
             ? `<p class="form-error">${targets.length
-                ? "Žádná jiná položka této kapitoly nemá nevyčerpanou alokaci. Nejdřív ji navyšte nebo uvolněte jinde."
-                : "V kapitole není jiná upravitelná položka, se kterou by šlo alokaci vyrovnat. Přidejte položku, nebo odemkněte jinou položku."}</p>`
+                ? (kind === "expense" ? "Žádná jiná výdajová položka rozpočtu, kterou smíte upravit," : "Žádná jiná položka této kapitoly") + " nemá nevyčerpanou alokaci. Nejdřív ji navyšte nebo uvolněte jinde."
+                : (kind === "expense" ? "V rozpočtu" : "V kapitole") + " není jiná upravitelná položka, se kterou by šlo alokaci vyrovnat. Přidejte položku, nebo odemkněte jinou položku."}</p>`
             : "";
         await openDialog({
             title: "Vyrovnat alokaci",
