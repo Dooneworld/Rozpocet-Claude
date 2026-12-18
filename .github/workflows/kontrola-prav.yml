@@ -1,0 +1,50 @@
+# Kontrola oprávnění (RLS a triggery práv) na TESTOVACÍ databázi Supabase.
+#
+# Spustí se po každém sloučení do větve test (po doběhnutí migrací) a u každého PR do main
+# (vydání test → main), takže výsledek je vidět u PR ještě před schválením do produkce.
+# Ručně: Actions → Kontrola oprávnění → Run workflow.
+#
+# Sada supabase/tests/kontrola-prav.sql si založí vlastní zkušební uživatele, role, roky a rozpočty
+# a ověří, že čtenář nesmí zapisovat, uzavřený rok a zamčená kapitola nejdou změnit, uživatel bez
+# přístupu nevidí cizí rozpočet a podrobná práva po kapitolách platí. Celá běží v jedné transakci
+# zakončené ROLLBACK – v testovací databázi nic nezůstane. Ostrou databázi nepoužívá nikdy.
+#
+# Tajná hodnota: SUPABASE_DB_URL_TEST (stejná jako pro migrace do testu).
+# Stejná sada běží i v čistém PostgreSQL u každého PR (workflow Testy, supabase/tests/run.sh).
+name: Kontrola oprávnění
+
+on:
+  push:
+    branches: [test]
+  pull_request:
+    branches: [main]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kontrola-prav-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kontrola:
+    name: Kontrola oprávnění (testovací databáze)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Kontrola nastavení
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL_TEST }}
+        run: |
+          if [ -z "$DB_URL" ]; then
+            echo "::error::Chybí tajná hodnota SUPABASE_DB_URL_TEST (viz docs/TESTOVACI-PROSTREDI.md)."
+            exit 1
+          fi
+
+      - name: Kontrola oprávnění
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL_TEST }}
+        run: supabase/tests/kontrola-prav.sh

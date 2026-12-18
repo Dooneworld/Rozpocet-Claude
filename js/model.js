@@ -2612,6 +2612,56 @@
         return earlier.length ? Math.max.apply(null, earlier) : null;
     }
 
+    // ------------------------------------------------------------ hledání napříč rozpočty („Hledat všude“)
+
+    /**
+     * Najde v rozpočtech položky (název, poznámka, vlastní sloupce) a kapitoly (název) podle textu.
+     * budgets = rozpočty, které uživatel vidí (databáze jiné nevydá). opts.hiddenOf(budget, rootId) → Set
+     * skrytých sloupců podle práv ("allocated", "spent", "note", id sloupce): ve skrytém se nehledá
+     * a skrytá částka se ve výsledku nevrací. opts.limit = nejvýš tolik výsledků (total = kolik jich bylo).
+     * Výsledek: { results: [{ budget, type: "item"|"chapter", id, kind, number, name, note, path,
+     *   allocated, spent, over }], total }. allocated/spent = null, když je uživatel nevidí.
+     */
+    function searchBudgets(budgets, query, opts) {
+        opts = opts || {};
+        const q = String(query || "").trim().toLowerCase();
+        const out = { results: [], total: 0 };
+        if (!q) return out;
+        const limit = opts.limit > 0 ? opts.limit : Infinity;
+        const has = v => v !== null && v !== undefined && String(v).toLowerCase().indexOf(q) >= 0;
+        // data a termíny se hledají i v zobrazené podobě („1. 3. 2026“), stejně jako v hledání v rozpočtu
+        const shown = v => splitRange(v) ? formatRange(v) : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? formatDate(v) : "";
+        const push = r => { out.total++; if (out.results.length < limit) out.results.push(r); };
+        (budgets || []).forEach(budget => {
+            const paths = {};
+            walkChapters(budget, (ch, info) => {
+                const path = info.parent ? paths[info.parent.id].concat(info.parent.name) : [];
+                paths[ch.id] = path;
+                const hidden = (opts.hiddenOf && opts.hiddenOf(budget, info.root.id)) || new Set();
+                const amounts = (a, s) => ({
+                    allocated: hidden.has("allocated") ? null : a,
+                    spent: hidden.has("spent") ? null : s,
+                    over: !hidden.has("allocated") && !hidden.has("spent") && isOverspent(info.kind, a, s)
+                });
+                if (has(ch.name)) {
+                    const t = chapterTotals(ch);
+                    push(Object.assign({ budget, type: "chapter", id: ch.id, kind: info.kind, number: info.number,
+                        name: ch.name, note: "", path }, amounts(t.allocated, t.spent)));
+                }
+                ch.items.forEach((it, index) => {
+                    const extra = it.extra || {};
+                    const hit = has(it.name) || (!hidden.has("note") && has(it.note))
+                        || Object.keys(extra).some(k => !hidden.has(k) && (has(extra[k]) || has(shown(extra[k]))));
+                    if (!hit) return;
+                    push(Object.assign({ budget, type: "item", id: it.id, kind: info.kind, number: itemNumber(info, ch, index),
+                        name: it.name, note: hidden.has("note") ? "" : it.note || "", path: path.concat(ch.name) },
+                        amounts(Number(it.allocated) || 0, Number(it.spent) || 0)));
+                });
+            });
+        });
+        return out;
+    }
+
     // ------------------------------------------------------------ odkazy (adresa stránky)
 
     /**
@@ -2662,6 +2712,7 @@
     }
 
     const api = {
+        searchBudgets,
         SCHEMA_VERSION, KIND, COLUMN_TYPES, CURRENCIES, columnType, columnKind, isNoYearRange, columnCurrency, isSumColumn,
         parseDate, formatDate, parseRange, splitRange, formatRange, formatRangeShort, checkRangeYear, formatCurrency, formatColumnValue, normalizeColumnValue,
         AMOUNT_COLUMNS, RIGHT_KEYS, SPENDING_LEVELS, FULL_RIGHTS, NO_RIGHTS, canEditAnyField, canViewSpending,
