@@ -28,22 +28,12 @@
         {
             id: "tabs", view: "budget", needs: "budget", target: ".tab-budget.active, .tab-budget",
             title: "Záložky rozpočtů",
-            text: "Každá záložka je jeden rozpočet. Vidíte jen ty, ke kterým máte přístup. Rok přepnete tlačítkem s letopočtem. Pravým tlačítkem myši (na telefonu podržením prstu) na záložce otevřete nabídku rozpočtu."
+            text: "Každá záložka je jeden rozpočet. Vidíte jen ty, ke kterým máte přístup. Pravým tlačítkem myši (na telefonu podržením prstu) na záložce otevřete nabídku rozpočtu."
         },
         {
-            id: "mode", view: "budget", needs: "editMode", target: "#editModeBtn",
-            title: "Režim zobrazení a úprav",
-            text: "Ikona ukazuje, v jakém režimu jste. <b>Oko</b> znamená, že si rozpočet jen prohlížíte. Klepnutím na něj přepnete do <b>režimu úprav</b> – ikona se změní na <b>tužku</b> a objeví se tlačítka <b>+ Kapitola</b>, <b>+ Položka</b> a úchyty pro přesouvání. Dalším klepnutím se vrátíte k zobrazení. Po každém přihlášení začínáte v režimu zobrazení."
-        },
-        {
-            id: "search", view: "budget", needs: "budget", target: "#searchInput",
-            title: "Hledání",
-            text: "Napište část názvu položky nebo poznámky a rozpočet se zúží jen na shody. Vedle jsou tlačítka <b>Rozbalit vše</b> a <b>Sbalit vše</b> pro kapitoly."
-        },
-        {
-            id: "link", view: "budget", needs: "budget", target: ".item-row .more, .tab-budget.active",
-            title: "Kopírovat odkaz",
-            text: "Tři tečky <b>⋯</b> na konci řádku položky nebo kapitoly nabízejí <b>Kopírovat odkaz</b> (na telefonu stačí řádek podržet). Odkaz pošlete kolegovi e-mailem nebo zprávou a otevře se mu přímo na tomto místě, pokud má k rozpočtu přístup. Odkaz na celý rozpočet je v nabídce záložky."
+            id: "year", needs: "year", target: "#yearBtn",
+            title: "Výběr roku",
+            text: "Tlačítkem s letopočtem přepnete rok, jehož rozpočty vidíte. Zámek u letopočtu znamená, že je rok uzavřený a jde jen prohlížet."
         },
         {
             id: "history", needs: "history", target: ".tab-bell",
@@ -54,6 +44,21 @@
             id: "notify", needs: "notify", target: "#menuBtn",
             title: "Notifikace",
             text: "V nabídce <b>☰ → Nastavení → Notifikace</b> si vyberete, o čem chcete dostávat upozornění (změny ve sledovaných rozpočtech, čerpání přes práh, nový rok) a zda e-mailem, push oznámením, nebo obojím."
+        },
+        {
+            id: "search", view: "budget", needs: "budget", target: "#searchInput",
+            title: "Hledání",
+            text: "Napište část názvu položky nebo poznámky a rozpočet se zúží jen na shody. Vedle jsou tlačítka <b>Rozbalit vše</b> a <b>Sbalit vše</b> pro kapitoly."
+        },
+        {
+            id: "mode", view: "budget", needs: "editMode", target: "#editModeBtn",
+            title: "Režim zobrazení a úprav",
+            text: "Ikona ukazuje, v jakém režimu jste. <b>Oko</b> znamená, že si rozpočet jen prohlížíte. Klepnutím na něj přepnete do <b>režimu úprav</b> – ikona se změní na <b>tužku</b> a objeví se tlačítka <b>+ Kapitola</b>, <b>+ Položka</b> a úchyty pro přesouvání. Dalším klepnutím se vrátíte k zobrazení. Po každém přihlášení začínáte v režimu zobrazení."
+        },
+        {
+            id: "link", view: "budget", needs: "budget", target: ".item-row .more, .tab-budget.active",
+            title: "Kopírovat odkaz",
+            text: "Tři tečky <b>⋯</b> na konci řádku položky nebo kapitoly nabízejí <b>Kopírovat odkaz</b> (na telefonu stačí řádek podržet). Odkaz pošlete kolegovi e-mailem nebo zprávou a otevře se mu přímo na tomto místě, pokud má k rozpočtu přístup. Odkaz na celý rozpočet je v nabídce záložky."
         },
         {
             id: "help", target: "#menuBtn",
