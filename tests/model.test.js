@@ -588,6 +588,9 @@ test("osobní nastavení: normalizace, start, výchozí sbalení", () => {
     // režim zobrazení / úprav: výchozí zobrazení, úpravy jen při výslovném true
     assert.equal(M.normalizePrefs({}).editMode, false);
     assert.equal(M.normalizePrefs({ editMode: true }).editMode, true);
+    assert.equal(M.normalizePrefs({}).tourDone, false, "úvodní průvodce zatím neproběhl");
+    assert.equal(M.normalizePrefs({ tourDone: true }).tourDone, true);
+    assert.equal(M.normalizePrefs({ tourDone: "ano" }).tourDone, false);
     assert.equal(M.normalizePrefs({ editMode: "ano" }).editMode, false);
     assert.deepEqual(M.startTarget(p, 2027), { view: "budget", year: 2027, budget: "SVAZ" });
     // výchozí start = Přehled aktuálního roku; když rok ještě není, nejnovější
@@ -739,6 +742,29 @@ test("částky s haléři: zaokrouhlení na haléře, součty bez chyb plovoucí
     assert.match(M.formatCurrency(5, "CZK").replace(/\s/g, " "), /^5,00 Kč$/);
 });
 
+test("vyrovnání přečerpané položky z kterékoli výdajové položky rozpočtu, zdroje jen v kapitole", () => {
+    const { b, c1, a } = fixture();
+    const c2 = b.expense[1];
+    const sub = M.addChapter(b, "expense", c2.id, { name: "Podkapitola" });
+    const x = M.addItem(b, sub.id, { name: "Strava", allocated: 100, spent: 0 });
+    const fin = M.addItem(b, c2.id, { name: "Hotovo", allocated: 0, spent: 0 });
+    M.setItemFinal(b, fin.id, true);
+    const o = M.addItem(b, c1.id, { name: "Přečerpaná", allocated: 100, spent: 160 });
+    const t = M.settleTargets(b, o.id);
+    assert.ok(t.some(z => z.item.id === x.id && z.ok && z.take === 60 && z.root.id === c2.id && !z.same), "nabízí položku z jiné kapitoly");
+    assert.ok(!t.some(z => z.item.id === fin.id), "konečnou ne");
+    assert.ok(t.some(z => z.item.id === a.id && z.same));
+    assert.ok(!t.some(z => b.income.some(r => r.items.includes(z.item))), "zdroje ne");
+    M.settleItem(b, o.id, x.id);
+    assert.equal(o.allocated, 160);
+    assert.equal(x.allocated, 40);
+    // zamčená kapitola cíle se nenabízí ani nemění
+    const o2 = M.addItem(b, c1.id, { name: "Přečerpaná 2", allocated: 0, spent: 10 });
+    M.setChapterFinal(b, sub.id, true);
+    assert.ok(!M.settleTargets(b, o2.id).some(z => z.item.id === x.id));
+    assert.throws(() => M.settleItem(b, o2.id, x.id), /uzamčen|zamčen/);
+});
+
 test("konečná položka je jen pro čtení, vyrovnání alokace v kapitole", () => {
     const { s, b, c1, a, bb } = fixture();
     // Mzdy 1000/400, Odvody 300/100; konečné Mzdy → přebytek 600 do Odvodů
@@ -753,7 +779,7 @@ test("konečná položka je jen pro čtení, vyrovnání alokace v kapitole", ()
     assert.ok(M.isFinal(a));
     M.shiftItem(b, a.id, 1);
     assert.equal(M.settleDiff("expense", a), 600);
-    assert.deepEqual(M.settleTargets(b, a.id).map(t => [t.item.id, t.ok]), [[bb.id, true]]);
+    assert.deepEqual(M.settleTargets(b, a.id).filter(t => t.same).map(t => [t.item.id, t.ok]), [[bb.id, true]]);
     M.settleItem(b, a.id, bb.id);
     assert.equal(a.allocated, 400);
     assert.equal(bb.allocated, 900);
@@ -764,12 +790,12 @@ test("konečná položka je jen pro čtení, vyrovnání alokace v kapitole", ()
     assert.equal(M.settleDiff("expense", o), -900);
     assert.throws(() => M.updateItem(b, o.id, { allocated: 50 }), /jen zvýšit/); // přečerpaná: alokace jen nahoru
     assert.throws(() => M.settleItem(b, o.id, a.id), /konečná/);
-    assert.deepEqual(M.settleTargets(b, o.id).map(t => [t.ok, t.take]), [[true, 800]]); // Odvody: volné jen 800 z 900
+    assert.deepEqual(M.settleTargets(b, o.id).filter(t => t.same).map(t => [t.ok, t.take]), [[true, 800]]); // Odvody: volné jen 800 z 900
     M.settleItem(b, o.id, bb.id); // převede se jen 800, deficit se zmenší na 100
     assert.equal(o.allocated, 900);
     assert.equal(bb.allocated, 100);
     assert.equal(M.settleDiff("expense", o), -100);
-    assert.deepEqual(M.settleTargets(b, o.id).map(t => t.ok), [false]);
+    assert.deepEqual(M.settleTargets(b, o.id).filter(t => t.same).map(t => t.ok), [false]);
     assert.throws(() => M.settleItem(b, o.id, bb.id), /nevyčerpan/);
     const z = M.addItem(b, c1.id, { name: "Rezerva", allocated: 100, spent: 0 });
     M.settleItem(b, o.id, z.id);
@@ -906,6 +932,7 @@ test("odkaz v adrese: rok, rozpočet, položka, kapitola a zpět", () => {
         [{ view: "budget", year: 2026, budget: null }, "#/2026"],
         [{ view: "settings" }, "#/nastaveni"],
         [{ view: "admin" }, "#/administrace"],
+        [{ view: "help" }, "#/napoveda"],
         [{ view: "budget", year: 2026, budget: "a b/č" }, "#/2026/a%20b%2F%C4%8D"]
     ];
     cases.forEach(([t, h]) => {

@@ -12,6 +12,7 @@
     const M = window.BudgetModel;
     const D = window.BudgetDrafts;
     const V = window.BudgetVersion;
+    const H = window.BudgetHelp;
     const UI_KEY = "rozpocet-csmp:ui:v1";
     const META_KEY = "rozpocet-csmp:meta:v1";
     const SETTINGS_KEY = "rozpocet-csmp:settings:v1";
@@ -19,6 +20,7 @@
     const ANNOUNCE_KEY = "rozpocet-csmp:announcement-hidden:v1"; // skryté oznámení (čas jeho poslední změny)
     const ACTIVITY_KEY = "rozpocet-csmp:activity:v1"; // poslední aktivita uživatele (sdílená mezi okny)
     const RELOAD_KEY = "rozpocet-csmp:version-reload"; // čas posledního automatického obnovení (sessionStorage)
+    const EDIT_SESSION_KEY = "rozpocet-csmp:edit-mode"; // režim úprav v této kartě (sessionStorage, do zavření karty)
     const PREFS_KEY = "rozpocet-csmp:prefs:v1"; // kopie osobního nastavení (u účtu od migrace 023) + userId, komu patří
     const THEMES = [
         { value: "system", label: "Podle systému", hint: "Řídí se nastavením telefonu nebo počítače." },
@@ -50,6 +52,7 @@
     let prefsOwner = (readJsonSafe(PREFS_KEY) || {}).userId || null;
     let prefsTimer = null;
     let recoveryLink = false; // aplikace otevřená z odkazu pro obnovu hesla (e-mail)
+    let newcomer = false; // první přihlášení (dočasné heslo nebo zatím prázdné nastavení u účtu) → úvodní průvodce
     let starting = true; // během otevírání po přihlášení se „naposledy otevřený rozpočet“ nepřepisuje
     let prefsBudget = null; // rozpočet zvolený v Nastavení → Skryté sloupce
     let meta = { lastExport: null, changesSinceExport: 0 };
@@ -72,6 +75,11 @@
         } catch (e) {
             return null;
         }
+    }
+
+    function sessionGet(key) { try { return sessionStorage.getItem(key); } catch (e) { return null; } }
+    function sessionSet(key, value) {
+        try { if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, value); } catch (e) { /* nevadí */ }
     }
 
     function writeJson(key, value) {
@@ -120,6 +128,7 @@
         const user = store.mode === "remote" ? store.user : null;
         if (!user || !user.prefsReady) return;
         const fromDb = user.prefs && typeof user.prefs === "object" ? user.prefs : {};
+        newcomer = !!user.mustChangePassword || !Object.keys(fromDb).length;
         let upload = false;
         if (Object.keys(fromDb).length) prefs = M.normalizePrefs(fromDb);
         else if (prefsOwner && prefsOwner !== user.id) prefs = M.normalizePrefs(null);
@@ -131,9 +140,9 @@
     }
 
     /**
-     * Režim zobrazení / úprav (prefs.editMode, pamatuje se u účtu). V režimu zobrazení jsou skrytá tlačítka
+     * Režim zobrazení / úprav (prefs.editMode; po přihlášení a otevření aplikace vždy zobrazení, viz afterSignedIn). V režimu zobrazení jsou skrytá tlačítka
      * „+ Kapitola“, „+ Položka“ a „+ Podkapitola“ i celé řádky s nimi a úchyty pro přesouvání (move v renderChapter/renderItem). Tlačítko ukazuje, kam se přepne:
-     * tužka = teď zobrazení (klik → úpravy), oko = teď úpravy (klik → zobrazení).
+     * Ikona ukazuje AKTIVNÍ režim (uživatel 2026-12-18): oko = teď zobrazení (klik → úpravy), tužka = teď úpravy (klik → zobrazení).
      */
     function renderEditMode() {
         const btn = $("editModeBtn");
@@ -143,17 +152,17 @@
         document.body.classList.toggle("view-mode", !prefs.editMode || !can);
         const edit = !!prefs.editMode;
         const label = edit ? "Režim úprav – přepnout na zobrazení" : "Režim zobrazení – přepnout na úpravy";
-        btn.innerHTML = lineIcon(edit ? "eye" : "pencil");
+        btn.innerHTML = lineIcon(edit ? "pencil" : "eye");
         btn.title = label;
         btn.setAttribute("aria-label", label);
         btn.setAttribute("aria-pressed", String(edit));
     }
 
     /** Smí uživatel v aktuálním rozpočtu přidávat kapitoly, podkapitoly nebo položky (aspoň někde)? */
-    function canAddStructure() {
-        const b = currentBudget();
-        if (!b || !canEdit()) return false;
-        if (canManageBudget()) return true;
+    function canAddStructure(budget) {
+        const b = budget || currentBudget();
+        if (!b || !store.canEdit(b)) return false;
+        if (store.canManageBudget(b)) return true;
         return b.expense.concat(b.income).some(r => !M.isChapterFinal(r) && store.chapterRights(b, r.id).structure);
     }
 
@@ -219,6 +228,48 @@
     }
 
     function setBusy(on) { document.body.classList.toggle("busy", !!on); }
+
+    // Úvodní obrazovka se znakem svazu (index.html #splash): je vidět od načtení stránky a znovu po zadání
+    // správného hesla, dokud nejsou data. Pak zmizí a obsah aplikace plynule najede (css: .splash, .app-enter).
+    let splashShownAt = performance.now();
+    let splashTimer = null;
+    let splashClosing = false;
+
+    function showSplash() {
+        const el = $("splash");
+        clearTimeout(splashTimer);
+        splashClosing = false;
+        el.classList.remove("is-leaving");
+        if (!el.hidden) return;
+        el.hidden = false;
+        // animace složení znaku má začít znovu od začátku
+        el.querySelectorAll(".splash-mark path, .splash-name, .splash-note").forEach(n => {
+            n.style.animation = "none";
+            void n.getBoundingClientRect();
+            n.style.animation = "";
+        });
+        splashShownAt = performance.now();
+    }
+
+    /** Skryje úvodní obrazovku. withApp = pod ní je hotová aplikace (počká, až se znak složí, a obsah najede). */
+    function hideSplash(withApp) {
+        const el = $("splash");
+        if (el.hidden || splashClosing) return;
+        splashClosing = true;
+        const wait = withApp ? Math.max(0, 750 - (performance.now() - splashShownAt)) : 0;
+        clearTimeout(splashTimer);
+        splashTimer = setTimeout(() => {
+            el.classList.add("is-leaving");
+            if (withApp && !$("app").hidden) {
+                const app = $("app");
+                app.classList.remove("app-enter");
+                void app.offsetWidth;
+                app.classList.add("app-enter");
+                setTimeout(() => app.classList.remove("app-enter"), 700);
+            }
+            splashTimer = setTimeout(() => { el.hidden = true; el.classList.remove("is-leaving"); splashClosing = false; }, 380);
+        }, wait);
+    }
 
     // ------------------------------------------------------------ provádění změn
 
@@ -333,7 +384,7 @@
     }
 
     function currentTarget() {
-        if (ui.view === "settings" || ui.view === "admin") return { view: ui.view };
+        if (ui.view === "settings" || ui.view === "admin" || ui.view === "help") return { view: ui.view };
         if (ui.view === "overview") return { view: "overview", year: ui.year };
         const ref = budgetRef(currentBudget());
         if (linkFocus && linkFocus.budget !== ref) linkFocus = null;
@@ -397,7 +448,7 @@
         if ($("dialog").open) closeDialog(null); // rozepsaný formulář zůstane jako koncept
         urlReplace = true;
         linkFocus = null;
-        if (t.view === "settings") { ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); return; }
+        if (t.view === "settings" || t.view === "help") { ui.view = t.view; saveUi(); render(); window.scrollTo({ top: 0 }); return; }
         if (t.view === "admin") {
             ui.view = store.mode === "remote" && store.isAdmin() ? "admin" : ui.view;
             saveUi(); render(); window.scrollTo({ top: 0 });
@@ -511,23 +562,25 @@
         if (ui.view === "admin" && !(store.mode === "remote" && store.isAdmin())) ui.view = "budget";
         const inAdmin = ui.view === "admin";
         const inSettings = ui.view === "settings";
+        const inHelp = ui.view === "help";
         if (ui.view === "overview" && !currentYear()) ui.view = "budget";
         const inOverview = ui.view === "overview";
         $("settingsView").hidden = !inSettings;
+        $("helpView").hidden = !inHelp;
         $("adminView").hidden = !inAdmin;
         $("overviewView").hidden = !inOverview;
-        document.body.classList.toggle("read-only", !inSettings && !inAdmin && !inOverview && !canEdit());
+        document.body.classList.toggle("read-only", !inSettings && !inAdmin && !inOverview && !inHelp && !canEdit());
         document.body.classList.toggle("no-root-edit", !canManageBudget());
         renderEditMode();
         $("undoBtn").hidden = store.mode !== "local";
         $("undoBtn").disabled = !store.canUndo;
         $("undoBtn").title = store.canUndo ? "Zpět: " + store.undoLabel : "Zpět";
         renderFooter();
-        if (inSettings || inAdmin || inOverview) {
+        if (inSettings || inAdmin || inOverview || inHelp) {
             document.querySelectorAll(".kind-section, .summary, .toolbar").forEach(el => { el.hidden = true; });
             $("emptyState").hidden = true;
             layoutColumns(null);
-            if (inSettings) renderSettings(); else if (inAdmin) renderAdmin(); else renderOverview();
+            if (inSettings) renderSettings(); else if (inAdmin) renderAdmin(); else if (inHelp) renderHelp(); else renderOverview();
             updateSummaryCompact();
             return;
         }
@@ -552,11 +605,8 @@
             layoutColumns(b);
             renderSummary(b);
             renderTree(b, "expense", $("expenseTree"));
+            // Zdroje mění jen správce rozpočtu a administrátor; ostatní je vidí stejně jako výdaje, jen bez úprav
             renderTree(b, "income", $("incomeTree"));
-            // zdroje mění jen správce rozpočtu a administrátor – ostatním je sekce zašedlá (jen ke čtení)
-            const incMuted = !store.managesBudget(b);
-            $("incomeTree").closest(".kind-section").classList.toggle("is-muted", incMuted);
-            $("incRo").hidden = !incMuted;
         }
     }
 
@@ -632,7 +682,7 @@
         const inSettings = ui.view === "settings";
         const inAdmin = ui.view === "admin";
         const inOverview = ui.view === "overview";
-        const onBudget = !inSettings && !inAdmin && !inOverview;
+        const onBudget = !inSettings && !inAdmin && !inOverview && ui.view !== "help";
         const showAdmin = store.mode === "remote" && store.isAdmin();
         // pořadí záložek mění přetažením administrátor a správce rozpočtu (u rozpočtů, které spravuje)
         const reorder = y && y.budgets.length > 1 && y.budgets.some(b => store.canManageBudget(b));
@@ -1115,8 +1165,8 @@
         // settle = { id, diff }: alokace se dá vyrovnat s vyčerpáním → částka je tlačítko
         const alloc = settle
             ? `<button type="button" class="settle-btn" data-action="settle-item" data-id="${esc(settle.id)}" title="${esc(settle.diff > 0
-                ? "Vyrovnat: nevyčerpaných " + money(settle.diff) + " převést do jiné položky kapitoly"
-                : "Vyrovnat: navýšit alokaci o " + money(-settle.diff) + " z jiné položky kapitoly")}">${amtCol(allocated)}</button>`
+                ? "Vyrovnat: nevyčerpaných " + money(settle.diff) + " převést do jiné položky"
+                : "Vyrovnat: navýšit alokaci o " + money(-settle.diff) + " z jiné položky")}">${amtCol(allocated)}</button>`
             : amtCol(allocated);
         const cell = {
             allocated: `<span class="c-amt num${done}${settle ? " c-settle" : ""}" data-label="${AMOUNT_LABEL[kind].allocated}${CUR}">${alloc}</span>`,
@@ -1236,19 +1286,18 @@
         const account = remoteMode ? `
             <div class="card settings-card">
                 <div class="settings-group">
-                    <div class="legend">Účet – ${store.user.roleNames.length ? esc(store.user.roleNames.join(", ")) : "bez role"}</div>
-                    <div class="account-grid">
-                        <div>
-                            <p class="settings-line">${store.user.displayName ? `<b>${esc(store.user.displayName)}</b><br>${esc(store.user.email)}` : `<b>${esc(store.user.email)}</b>`}${store.user.roleNames.length ? "" : `<br><span class="muted">Požádejte administrátora o přidělení role.</span>`}</p>
-                            <div class="settings-actions">
-                                <button type="button" class="btn btn-ghost" data-action="change-password">Změnit heslo</button>
-                            </div>
-                        </div>
-                        ${currentYear() ? `<div class="account-rights">
-                            <p class="settings-line">Pro vybraný rok mám tato oprávnění:</p>
-                            ${store.isAdmin() ? `<p class="settings-line muted">Všechny rozpočty: administrátor, vidí a upravuje vše</p>`
-                                : `<ul class="role-list">${currentYear().budgets.map(b => `<li>${esc(b.name)}: ${esc(store.roleLabel(b))}</li>`).join("")}</ul>`}
-                        </div>` : ""}
+                    <div class="account-name">${esc(store.user.displayName || store.user.email)}</div>
+                    ${store.user.displayName ? `<div class="account-email">${esc(store.user.email)}</div>` : ""}
+                    <div class="account-role">${store.user.roleNames.length ? esc(store.user.roleNames.join(", ")) : "bez role"}</div>
+                    ${store.user.roleNames.length ? "" : `<p class="settings-line muted">Požádejte administrátora o přidělení role.</p>`}
+                    ${currentYear() ? `<div class="account-rights">
+                        <p class="settings-line">Pro vybraný rok mám tato oprávnění:</p>
+                        ${store.isAdmin() ? `<ul class="role-list"><li>Všechny rozpočty: administrátor, vidí a upravuje vše</li></ul>`
+                            : currentYear().budgets.length ? `<ul class="role-list">${currentYear().budgets.map(b => `<li>${esc(b.name)}: ${esc(store.roleLabel(b))}</li>`).join("")}</ul>`
+                            : `<p class="settings-line muted">Žádné rozpočty.</p>`}
+                    </div>` : ""}
+                    <div class="settings-actions account-actions">
+                        <button type="button" class="btn btn-ghost" data-action="change-password">Změnit heslo</button>
                     </div>
                 </div>
             </div>` : `
@@ -1294,6 +1343,243 @@
         { id: "display", label: "Zobrazení", icon: "eye" },
         { id: "notify", label: "Notifikace", icon: "bell" }
     ];
+
+    // ------------------------------------------------------------ nápověda (☰ → Nápověda, #/napoveda)
+
+    function openHelp() { ui.view = "help"; saveUi(); render(); window.scrollTo({ top: 0 }); }
+
+    /** Stránka Nápověda: průvodce znovu, hledání a časté dotazy po skupinách (obsah v js/help.js). */
+    function renderHelp() {
+        const contact = (appSettings() || {}).adminContact;
+        const groups = H.faqFor(helpContext()).map(g => `
+            <section class="card help-group" data-help-group>
+                <h3>${esc(g.title)}</h3>
+                ${g.items.map(it => `
+                <details class="help-item" id="faq-${esc(it.id)}" data-faq="${esc(it.id)}">
+                    <summary>${esc(it.q)}</summary>
+                    <div class="help-answer">${it.a}</div>
+                </details>`).join("")}
+            </section>`).join("");
+        $("helpView").innerHTML = `
+            <h2>Nápověda</h2>
+            <div class="card help-intro">
+                <div class="help-intro-row">
+                    <input type="search" id="helpSearch" class="help-search" placeholder="Hledat v nápovědě…" aria-label="Hledat v nápovědě" autocomplete="off">
+                    <button type="button" class="btn btn-primary help-tour-top" data-action="start-tour">${lineIcon("play")}<span>Spustit úvodního průvodce</span></button>
+                </div>
+            </div>
+            <div class="help-groups">${groups}</div>
+            <div class="help-tour-bottom"><button type="button" class="btn btn-primary" data-action="start-tour">${lineIcon("play")}<span>Spustit úvodního průvodce</span></button></div>
+            <p class="help-empty muted" id="helpEmpty" hidden>Nic jsme nenašli. Zkuste jiné slovo${contact ? " nebo se obraťte na administrátora" : ""}.</p>
+            <p class="help-contact muted">${contact
+                ? `Nenašli jste odpověď? Obraťte se na administrátora: ${contactHtml(contact)}`
+                : "Nenašli jste odpověď? Obraťte se na administrátora."}</p>`;
+    }
+
+    /** Hledání v nápovědě: skryje nesouvisející dotazy; při pár výsledcích je rovnou rozbalí. */
+    function filterHelp(query) {
+        const view = $("helpView");
+        const q = String(query || "").trim();
+        const hits = new Set(H.searchFaq(q, helpContext()).map(it => it.id));
+        view.querySelectorAll("[data-faq]").forEach(el => {
+            const on = hits.has(el.getAttribute("data-faq"));
+            el.hidden = !on;
+            if (q) el.open = on && hits.size <= 3;
+        });
+        view.querySelectorAll("[data-help-group]").forEach(g => { g.hidden = !g.querySelector("[data-faq]:not([hidden])"); });
+        $("helpEmpty").hidden = hits.size > 0;
+    }
+
+    // ------------------------------------------------------------ úvodní průvodce (po prvním přihlášení)
+    // Karta s popisem ukazuje postupně na prvky stránky (kroky a texty v js/help.js). Proběhne jednou:
+    // po dokončení nebo přeskočení se uloží prefs.tourDone k účtu; znovu ho spustí Nápověda.
+
+    const tour = { steps: [], i: 0, root: null, target: null, prev: null, frame: 0 };
+
+    /** Co uživatel v otevřeném roce má – podle toho se ukazují dotazy v Nápovědě (js/help.js faqFor). */
+    /** Smí uživatel v některém rozpočtu roku měnit alokace výdajů (a tedy vyrovnávat přečerpané položky)? */
+    function canSettle(y) {
+        return !!(y && y.budgets.some(b => store.canEdit(b)
+            && b.expense.some(r => !M.isChapterFinal(r) && store.chapterRights(b, r.id).allocated)));
+    }
+
+    function helpContext() {
+        const y = currentYear();
+        const list = y ? y.budgets : [];
+        return {
+            edit: list.some(b => store.canEdit(b)),
+            structure: list.some(b => canAddStructure(b)),
+            allocation: canSettle(y),
+            incomeReadOnly: list.some(b => !store.managesBudget(b)),
+            history: hasHistory(),
+            notify: store.mode === "remote" && !!(store.user && store.user.notifyReady)
+        };
+    }
+
+    function tourContext() {
+        const y = currentYear();
+        return {
+            year: !!y,
+            budget: !!(y && y.budgets.length),
+            editMode: !!(y && y.budgets.length && canAddStructure()),
+            allocation: canSettle(y),
+            history: hasHistory(),
+            notify: store.mode === "remote" && !!(store.user && store.user.notifyReady)
+        };
+    }
+
+    /** Nového uživatele provede aplikací (jen poprvé, ne když se otevřel odkazem nebo nad otevřeným oknem). */
+    function maybeStartTour() {
+        if (prefs.tourDone || !newcomer || tour.root || $("dialog").open) return;
+        startTour();
+    }
+
+    function startTour() {
+        if (tour.root) return;
+        if (bell.open) closeBell();
+        if (closeMenu) closeMenu(null);
+        if (ui.view !== "budget" && ui.view !== "overview") {
+            tour.prev = ui.view; // spuštěno z Nápovědy (nebo Nastavení): po skončení se tam vrátit
+        } else tour.prev = null;
+        tour.steps = H.tourSteps(tourContext());
+        tour.i = 0;
+        const root = document.createElement("div");
+        root.className = "tour";
+        root.setAttribute("role", "dialog");
+        root.setAttribute("aria-modal", "true");
+        root.setAttribute("aria-labelledby", "tourTitle");
+        root.innerHTML = `
+            <div class="tour-spot" aria-hidden="true"></div>
+            <div class="tour-card">
+                <div class="tour-count" id="tourCount"></div>
+                <h3 id="tourTitle"></h3>
+                <p id="tourText"></p>
+                <div class="tour-dots" id="tourDots" aria-hidden="true"></div>
+                <div class="tour-actions">
+                    <button type="button" class="btn btn-ghost btn-sm tour-skip" data-tour="skip">Přeskočit</button>
+                    <span class="tour-gap"></span>
+                    <button type="button" class="btn btn-ghost btn-sm" data-tour="back">Zpět</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-tour="next">Další</button>
+                </div>
+            </div>`;
+        root.addEventListener("click", e => {
+            const b = e.target.closest("[data-tour]");
+            if (!b) return;
+            const what = b.getAttribute("data-tour");
+            if (what === "skip") endTour();
+            else if (what === "back") showTourStep(tour.i - 1);
+            else if (tour.i >= tour.steps.length - 1) endTour();
+            else showTourStep(tour.i + 1);
+        });
+        document.body.appendChild(root);
+        document.body.classList.add("touring");
+        tour.root = root;
+        document.addEventListener("keydown", onTourKey, true);
+        window.addEventListener("resize", queueTourLayout);
+        window.addEventListener("scroll", queueTourLayout, { passive: true });
+        showTourStep(0);
+    }
+
+    function onTourKey(e) {
+        if (!tour.root || $("dialog").open) return;
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); endTour(); }
+        else if (e.key === "ArrowRight") { e.preventDefault(); if (tour.i < tour.steps.length - 1) showTourStep(tour.i + 1); }
+        else if (e.key === "ArrowLeft") { e.preventDefault(); if (tour.i > 0) showTourStep(tour.i - 1); }
+        else if (e.key === "Tab") {
+            // fokus zůstává v kartě průvodce
+            const btns = [...tour.root.querySelectorAll("button")].filter(b => !b.hidden);
+            const i = btns.indexOf(document.activeElement);
+            e.preventDefault();
+            btns[(i + (e.shiftKey ? -1 : 1) + btns.length) % btns.length].focus();
+        }
+    }
+
+    /** Je prvek opravdu vidět (ne skrytý, ne nulové velikosti)? */
+    function visibleEl(el) {
+        if (!el || el.closest("[hidden]")) return false;
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+    }
+
+    function showTourStep(i) {
+        if (!tour.root || i < 0 || i >= tour.steps.length) return;
+        tour.i = i;
+        const step = tour.steps[i];
+        // otevřít pohled, ve kterém je prvek kroku (Přehled roku / rozpočet)
+        if (step.view && ui.view !== step.view) {
+            const y = currentYear();
+            if (step.view === "overview" && y) { ui.view = "overview"; urlReplace = true; saveUi(); render(); }
+            else if (step.view === "budget" && y && y.budgets.length) { ensureSelection(); ui.view = "budget"; urlReplace = true; saveUi(); render(); }
+        }
+        let target = null;
+        if (step.target) target = step.target.split(",").map(sel => document.querySelector(sel.trim())).find(visibleEl) || null;
+        tour.target = target;
+        if (target) target.scrollIntoView({ block: "center", inline: "nearest" });
+        $("tourCount").textContent = "Krok " + (i + 1) + " z " + tour.steps.length;
+        $("tourTitle").textContent = step.title;
+        $("tourText").innerHTML = step.text; // texty jsou pevné v js/help.js
+        $("tourDots").innerHTML = tour.steps.map((_, k) => `<span${k === i ? ` class="on"` : ""}></span>`).join("");
+        const back = tour.root.querySelector('[data-tour="back"]');
+        back.hidden = i === 0;
+        const next = tour.root.querySelector('[data-tour="next"]');
+        next.textContent = i === 0 ? "Začít" : i === tour.steps.length - 1 ? "Hotovo" : "Další";
+        tour.root.querySelector('[data-tour="skip"]').hidden = i === tour.steps.length - 1;
+        layoutTour();
+        next.focus({ preventScroll: true });
+    }
+
+    function queueTourLayout() {
+        if (!tour.root || tour.frame) return;
+        tour.frame = requestAnimationFrame(() => { tour.frame = 0; layoutTour(); });
+    }
+
+    /** Rozmístí zvýraznění a kartu: pod prvek, když se nevejde, nad něj; bez prvku doprostřed. */
+    function layoutTour() {
+        if (!tour.root) return;
+        const spot = tour.root.querySelector(".tour-spot");
+        const card = tour.root.querySelector(".tour-card");
+        const vw = document.documentElement.clientWidth, vh = window.innerHeight;
+        const t = tour.target && visibleEl(tour.target) ? tour.target.getBoundingClientRect() : null;
+        tour.root.classList.toggle("no-target", !t);
+        card.style.left = card.style.top = "";
+        card.classList.remove("at-top", "at-bottom");
+        if (!t) { spot.hidden = true; return; }
+        const pad = 6;
+        spot.hidden = false;
+        Object.assign(spot.style, {
+            left: (t.left - pad) + "px", top: (t.top - pad) + "px",
+            width: (t.width + pad * 2) + "px", height: (t.height + pad * 2) + "px"
+        });
+        const ch = card.offsetHeight, cw = card.offsetWidth, gap = 14;
+        if (vw <= 640) {
+            // telefon: karta přes celou šířku dole, nebo nahoře, když je prvek v dolní polovině
+            card.classList.add(t.top + t.height / 2 > vh / 2 ? "at-top" : "at-bottom");
+            return;
+        }
+        let top = t.bottom + pad + gap;
+        if (top + ch > vh - 12 && t.top - pad - gap - ch >= 12) top = t.top - pad - gap - ch;
+        top = Math.max(12, Math.min(top, vh - ch - 12));
+        const left = Math.max(12, Math.min(t.left + t.width / 2 - cw / 2, vw - cw - 12));
+        card.style.left = left + "px";
+        card.style.top = top + "px";
+    }
+
+    function endTour() {
+        if (!tour.root) return;
+        document.removeEventListener("keydown", onTourKey, true);
+        window.removeEventListener("resize", queueTourLayout);
+        window.removeEventListener("scroll", queueTourLayout);
+        if (tour.frame) cancelAnimationFrame(tour.frame);
+        tour.frame = 0;
+        tour.root.remove();
+        tour.root = null;
+        tour.target = null;
+        document.body.classList.remove("touring");
+        newcomer = false;
+        if (!prefs.tourDone) { prefs.tourDone = true; savePrefs(); }
+        if (tour.prev) { ui.view = tour.prev; tour.prev = null; urlReplace = true; saveUi(); render(); }
+        window.scrollTo({ top: 0 });
+    }
 
     // ------------------------------------------------------------ nastavení upozornění (migrace 037)
 
@@ -1882,7 +2168,7 @@
             ${managed ? `
             <div class="card admin-card">
                 <h3>Nový uživatel</h3>
-                <p class="muted small">Účet se založí hned, bez potvrzovacího e-mailu. Uživateli předejte e-mail a dočasné heslo; po prvním přihlášení si zvolí vlastní.</p>
+                <p class="muted small">Účet se založí hned, bez potvrzovacího e-mailu. Uživateli předejte e-mail a dočasné heslo (nebo mu je po založení odešlete e-mailem); po prvním přihlášení si zvolí vlastní.</p>
                 <form id="userAddForm" class="user-add" autocomplete="off">
                     <label class="field"><span>E-mail</span><input type="email" name="email" required maxlength="200" autocomplete="off" placeholder="jmeno@example.cz"></label>
                     <label class="field"><span>Jméno (nepovinné)</span><input type="text" name="name" maxlength="100" autocomplete="off"></label>
@@ -1989,15 +2275,19 @@
         return chars.join("");
     }
 
-    /** Ukáže přihlašovací údaje k předání uživateli (s tlačítkem Kopírovat). */
-    function showCredentials(title, email, password, warning) {
+    /** Ukáže přihlašovací údaje k předání uživateli (s tlačítky Kopírovat a Odeslat e-mailem).
+     *  userId + kind ("new" = nový účet, "reset" = nové dočasné heslo) povolí odeslání údajů na e-mail uživatele. */
+    function showCredentials(title, email, password, warning, userId, kind) {
+        const canSend = !!(userId && typeof store.sendCredentials === "function");
         const text = `${M.appTitle(appSettings())}: ${location.origin}${location.pathname}\nE-mail: ${email}\nDočasné heslo: ${password}\nPo prvním přihlášení si zvolíte vlastní heslo.`;
         openDialog({
             title,
             body: (warning ? `<p class="form-error">${esc(warning)}</p>` : "")
                 + `<p class="muted small">Předejte uživateli tyto údaje (heslo se už nikde dál nezobrazí):</p>
                 <textarea class="cred-text" id="credText" rows="4" readonly>${esc(text)}</textarea>
-                <p><button type="button" class="btn btn-ghost btn-sm" id="credCopy">Kopírovat</button></p>`,
+                <p class="cred-actions"><button type="button" class="btn btn-ghost btn-sm" id="credCopy">Kopírovat</button>${canSend
+                    ? ` <button type="button" class="btn btn-ghost btn-sm" id="credSend" title="Pošle tyto údaje na ${esc(email)}">Odeslat údaje e-mailem</button>` : ""}</p>
+                <p class="muted small" id="credSent" hidden></p>`,
             actions: [{ label: "Hotovo", value: "cancel", cls: "btn-primary" }]
         });
         const ta = $("credText");
@@ -2006,6 +2296,24 @@
             const done = () => toast("Zkopírováno");
             if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => { ta.select(); document.execCommand("copy"); done(); });
             else { ta.select(); document.execCommand("copy"); done(); }
+        });
+        const sendBtn = $("credSend");
+        if (sendBtn) sendBtn.addEventListener("click", async () => {
+            sendBtn.disabled = true;
+            sendBtn.textContent = "Odesílám…";
+            try {
+                const to = await store.sendCredentials(userId, password, kind || "new");
+                sendBtn.textContent = "Odesláno ✓";
+                const note = $("credSent");
+                if (note) { note.hidden = false; note.textContent = `Údaje odeslány na ${to || email}.`; }
+                toast("Údaje odeslány e-mailem");
+            } catch (e) {
+                sendBtn.disabled = false;
+                sendBtn.textContent = "Odeslat údaje e-mailem";
+                toast(/Neznámá akce/.test(e.message)
+                    ? "Odesílání údajů potřebuje novou verzi serverové funkce admin-users (docs/NASAZENI.md, krok 5a)."
+                    : e.message);
+            }
         });
     }
 
@@ -2018,7 +2326,7 @@
         setBusy(true);
         try {
             const res = await store.manageUser("create", { email, password, displayName: String(v.get("name") || "").trim(), roles: v.getAll("role") });
-            showCredentials("Účet založen", email, password, res.warning);
+            showCredentials("Účet založen", email, password, res.warning, res.userId, "new");
         } catch (e) {
             toast(e.message);
             return;
@@ -2050,7 +2358,7 @@
                     const password = String(new FormData(form).get("password") || "");
                     if (password.length < 8) throw new Error("Heslo musí mít alespoň 8 znaků.");
                     await store.manageUser("set-password", { userId: u.user_id, password });
-                    setTimeout(() => { showCredentials("Dočasné heslo nastaveno", u.email, password); render(); }, 0);
+                    setTimeout(() => { showCredentials("Dočasné heslo nastaveno", u.email, password, "", u.user_id, "reset"); render(); }, 0);
                 }
             });
         } else if (choice === "block") {
@@ -2517,17 +2825,38 @@
         return last;
     }
 
+    /** Odkaz „Aktuální verze X“ v zápatí (otevře přehled verzí a změn). */
+    function versionLink() {
+        const v = window.BudgetChangelog && window.BudgetChangelog.current();
+        return v ? `<button type="button" class="link-btn foot-version" data-action="app-versions">Aktuální verze ${esc(v.version)}</button>` : "";
+    }
+
+    /** Okno uprostřed obrazovky: vydané verze a jejich změny, nejnovější nahoře. */
+    function versionsDialog() {
+        const C = window.BudgetChangelog;
+        if (!C) return;
+        const body = `<div class="versions">` + C.VERSIONS.map((v, i) => {
+            const date = C.fmtDate(v.date);
+            return `<section class="version-entry">
+                <h4>Verze ${esc(v.version)}${i === 0 ? ` <span class="version-current">aktuální</span>` : ""}${date ? ` <span class="muted">· ${esc(date)}</span>` : ""}</h4>
+                <ul>${v.changes.map(c => `<li>${esc(c)}</li>`).join("")}</ul>
+            </section>`;
+        }).join("") + `</div>`;
+        openDialog({ title: "Verze aplikace a změny", body });
+    }
+
     function renderFooter() {
         const el = $("lastBackup");
         if (store.mode === "remote") {
             const last = lastChange(currentBudget());
             $("footNote").innerHTML = `Přihlášen: <b>${esc(store.user.displayName || store.user.email)}</b> · data jsou sdílená v databázi, změny ostatních se zobrazují automaticky.`
                 + (last ? ` · Poslední změna rozpočtu: ${esc(fmtTime(last))}` : "")
-                + (currentBudget() && hasHistory() ? ` · <button type="button" class="link-btn" data-action="budget-history">Historie změn</button>` : "");
+                + " · " + versionLink();
             el.textContent = "";
             return;
         }
-        $("footNote").innerHTML = `Data jsou uložena jen v tomto prohlížeči. Pravidelně si je zálohujte přes <strong>☰ → Exportovat zálohu</strong>.`;
+        $("footNote").innerHTML = `Data jsou uložena jen v tomto prohlížeči. Pravidelně si je zálohujte přes <strong>☰ → Exportovat zálohu</strong>.`
+            + " · " + versionLink();
         if (meta.lastExport) {
             const d = new Date(meta.lastExport);
             el.textContent = "Poslední záloha: " + d.toLocaleString("cs-CZ") + (meta.changesSinceExport ? " · od té doby " + meta.changesSinceExport + " změn" : "");
@@ -2547,6 +2876,7 @@
         }
         $("app").hidden = true;
         $("authView").hidden = false;
+        hideSplash();
         renderLoginInfo(cachedAppSettings);
         if (store && store.loadLoginSettings) store.loadLoginSettings().then(s => {
             if (!s) return;
@@ -2566,11 +2896,14 @@
         btn.disabled = true;
         $("authError").hidden = true;
         try {
-            await store.signIn(email, password);
+            // úvodní obrazovka až po ověření hesla (špatné heslo ji neukáže), data se načítají pod ní
+            await store.signIn(email, password, showSplash);
+            sessionSet(EDIT_SESSION_KEY, null); // nové přihlášení začíná v režimu zobrazení
             $("authPassword").value = "";
             noteActivity(true);
             await afterSignedIn();
         } catch (err) {
+            hideSplash();
             $("authError").textContent = err.message;
             $("authError").hidden = false;
         } finally {
@@ -2589,6 +2922,9 @@
         sessionCollapsed = {};
         syncUserTheme();
         syncUserPrefs();
+        // po přihlášení a každém otevření aplikace vždy režim zobrazení (uživatel 2026-12-18); režim úprav vydrží
+        // jen obnovení stránky ve stejné kartě (např. automatické načtení nové verze)
+        prefs.editMode = sessionGet(EDIT_SESSION_KEY) === "1";
         // co otevřít (Nastavení → Zobrazení): Přehled aktuálního roku (výchozí), poslední, nebo pevně zvolený rok
         // a rozpočet; odkaz v adrese má přednost (níže openLink)
         const start = M.startTarget(prefs, new Date().getFullYear(), state().years.map(x => x.year));
@@ -2602,6 +2938,7 @@
         starting = false;
         saveUi();
         render();
+        hideSplash(true);
         // stránka otevřená odkazem (e-mail, push oznámení, odkaz od kolegy): přejít na jeho cíl
         const link = recoveryLink ? null : M.parseLink(location.hash);
         urlReady = true;
@@ -2611,7 +2948,10 @@
         if (hasHistory()) loadBellTab("new", true); // počet novinek na zvonečku
         pushOnSignIn();
         if (recoveryLink) { recoveryLink = false; changePasswordDialog("recovery"); }
-        else if (store.user && store.user.mustChangePassword) changePasswordDialog(true);
+        else if (store.user && store.user.mustChangePassword) {
+            // nový uživatel s dočasným heslem: nejdřív vlastní heslo, potom krátký úvodní průvodce
+            changePasswordDialog(true).then(v => { if (v === "ok") maybeStartTour(); });
+        } else if (!link) maybeStartTour();
         noteActivity(true);
     }
 
@@ -2691,6 +3031,23 @@
         window.addEventListener("beforeunload", e => {
             if (formGuard && formGuard.dirty && $("dialog").open) { e.preventDefault(); e.returnValue = ""; }
         });
+        // Telefon s otevřenou klávesnicí: okno se posune a zmenší do viditelné části nad klávesnicí, takže tlačítka
+        // Uložit / Zrušit (připnutá dole v okně) jsou vidět i u částek, kde číselná klávesnice iPhonu nemá Enter.
+        const vv = window.visualViewport;
+        if (vv && window.matchMedia("(pointer: coarse)").matches) {
+            const fit = () => {
+                const dlg = $("dialog");
+                const kbd = dlg.open && window.innerHeight - vv.height > 120;
+                dlg.classList.toggle("kbd", kbd);
+                if (kbd) {
+                    dlg.style.setProperty("--vvh", vv.height + "px");
+                    dlg.style.setProperty("--vvt", vv.offsetTop + "px");
+                }
+            };
+            vv.addEventListener("resize", fit);
+            vv.addEventListener("scroll", fit);
+            $("dialog").addEventListener("focusin", () => setTimeout(fit, 350));
+        }
         window.addEventListener("offline", () => showOfflineNotice(true));
         window.addEventListener("online", () => showOfflineNotice(false));
         $("dialog").addEventListener("cancel", e => { e.preventDefault(); if (!(dialogResolve && dialogResolve.locked)) closeDialog(null); });
@@ -2825,7 +3182,8 @@
         bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
         lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
         more: '<path d="m14 7-5 5 5 5"/>',
-        unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/>'
+        unlock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/>',
+        help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.3-2.5 3.9"/><path d="M12 17h.01"/>'
     };
     let closeMenu = null; // zavře právě otevřenou plovoucí nabídku
     // tlačítko, jehož stisknutí právě zavřelo jeho nabídku – následné kliknutí ji pak znovu neotevře (přepínač)
@@ -2861,7 +3219,10 @@
                 + `<button type="button" role="menuitem" class="ctx-item ctx-more" aria-haspopup="true" aria-expanded="false" title="Akce: ${esc(en.label)}" aria-label="Akce: ${esc(en.label)}">${svg("more")}</button>`
                 + `<div class="ctx-tray" role="group" aria-label="Akce: ${esc(en.label)}">${acts.map(actHtml).join("")}</div></div>`;
         };
-        menu.innerHTML = entries.map(en => en.sep ? `<div class="ctx-sep" role="separator"></div>`
+        // opts.header = { title, subtitle }: záhlaví nabídky (např. přihlášený uživatel a jeho role), nedá se vybrat
+        const headHtml = opts.header ? `<div class="ctx-head" role="presentation"><div class="ctx-head-title">${esc(opts.header.title)}</div>`
+            + (opts.header.subtitle ? `<div class="ctx-head-sub">${esc(opts.header.subtitle)}</div>` : "") + `</div>` : "";
+        menu.innerHTML = headHtml + entries.map(en => en.sep ? `<div class="ctx-sep" role="separator"></div>`
             : en.actions && en.actions.length ? rowHtml(en)
             : itemHtml(en)).join("");
         document.body.appendChild(menu);
@@ -2981,6 +3342,7 @@
         const attrs = [
             `id="${id}"`, `name="${name}"`, `value="${esc(value)}"`,
             opts.number ? `inputmode="decimal" autocomplete="off"` : "",
+            `enterkeyhint="done"`, // klávesnice telefonu: tlačítko Hotovo potvrdí formulář (číselná klávesnice iPhonu ho nemá)
             opts.type ? "" : "",
             opts.required ? "required" : "",
             opts.maxlength ? `maxlength="${opts.maxlength}"` : "",
@@ -3439,7 +3801,9 @@
         lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
         pencil: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
         unfold: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
-        fold: '<path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/>'
+        fold: '<path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/>',
+        help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.3-2.5 3.9"/><path d="M12 17h.01"/>',
+        play: '<circle cx="12" cy="12" r="9"/><path d="m10 8.5 5 3.5-5 3.5z"/>'
     };
     const lineIcon = (name, cls) => `<svg class="${cls || "line-icon"}" viewBox="0 0 24 24" aria-hidden="true">${LINE_ICONS[name]}</svg>`;
     // stav panelu; Novinky jsou připravené i pro pozdější upozornění (jiný zdroj záznamů, stejný seznam)
@@ -3548,7 +3912,7 @@
     const HISTORY_FILTER_TITLES = {
         amounts: "Změny částek Alokováno a Vyčerpáno (i čerpání ze zdrojů)",
         structure: "Kapitoly, podkapitoly a položky: přidání, smazání, přesun, přejmenování",
-        other: "Ostatní: poznámky, hodnoty a správa sloupců, uzamčení položek, tisk / PDF a export do Excelu…"
+        other: "Ostatní: poznámky, hodnoty a správa sloupců, uzamčení položek…"
     };
     const historyFilters = tab => prefs.historyFilters[tab] || M.HISTORY_FILTERS.slice();
     const historyFiltered = tab => historyFilters(tab).length < M.HISTORY_FILTERS.length;
@@ -3558,7 +3922,7 @@
     function bellFiltersHtml(tab) {
         if (tab === "users") return "";
         const on = historyFilters(tab);
-        return M.HISTORY_FILTERS.map(f => `<label class="check" title="${esc(HISTORY_FILTER_TITLES[f])}"><input type="checkbox" data-bell-filter="${f}"${on.indexOf(f) >= 0 ? " checked" : ""}> ${HISTORY_FILTER_SHORT[f] ? `<span class="hf-long">${esc(HISTORY_FILTER_LABELS[f])}</span><span class="hf-short">${esc(HISTORY_FILTER_SHORT[f])}</span>` : esc(HISTORY_FILTER_LABELS[f])}</label>`).join("");
+        return M.HISTORY_FILTERS.map(f => `<label class="check" title="${esc(HISTORY_FILTER_TITLES[f] + (f === "other" && store.isAdmin() ? " Tisk / PDF a export do Excelu (vidí jen administrátor)." : ""))}"><input type="checkbox" data-bell-filter="${f}"${on.indexOf(f) >= 0 ? " checked" : ""}> ${HISTORY_FILTER_SHORT[f] ? `<span class="hf-long">${esc(HISTORY_FILTER_LABELS[f])}</span><span class="hf-short">${esc(HISTORY_FILTER_SHORT[f])}</span>` : esc(HISTORY_FILTER_LABELS[f])}</label>`).join("");
     }
 
     function setHistoryFilter(tab, filter, checked) {
@@ -3814,20 +4178,34 @@
         const L = AMOUNT_LABEL[kind];
         const num = M.itemNumber(f.chapterInfo, f.chapter, f.index);
         const label = (n, name) => n + " " + (name || "(bez názvu)");
-        const targets = M.settleTargets(b, itemId);
+        // výdaje: z kterékoli výdajové položky rozpočtu, ale jen z kapitol, kde smí uživatel měnit alokaci
+        const targets = M.settleTargets(b, itemId).filter(t => t.same || store.chapterRights(b, t.root.id).allocated);
         const usable = targets.filter(t => t.ok);
+        const where = kind === "expense" ? "jiné výdajové položky rozpočtu" : "jiné položky kapitoly";
         const head = `<p>Položka <b>${esc(label(num, f.item.name))}</b>: ${esc(L.allocated.toLowerCase())} ${esc(money(f.item.allocated))}, ${esc(L.spent.toLowerCase())} ${esc(money(f.item.spent))}.</p>`;
         const plus = diff > 0;
         const intro = plus
-            ? `<p>Nevyčerpaných <b>${esc(money(diff))}</b> převést do jiné položky kapitoly. Alokace této položky se sníží na ${esc(money(f.item.spent))}.</p>`
-            : `<p>Položka je přečerpaná o <b>${esc(money(-diff))}</b>. Alokace se navýší o částku vzatou z vybrané položky téže kapitoly – nejvýš o její nevyčerpanou část, aby se nepřečerpala. Když nestačí, zbytek vezmete z další položky.</p>`;
-        const opts = targets.map(t => `<option value="${esc(t.item.id)}"${t.ok ? "" : " disabled"}>${esc(label(t.number, t.item.name))} (${plus
+            ? `<p>Nevyčerpaných <b>${esc(money(diff))}</b> převést do ${esc(where)}. Alokace této položky se sníží na ${esc(money(f.item.spent))}.</p>`
+            : `<p>Položka je přečerpaná o <b>${esc(money(-diff))}</b>. Alokace se navýší o částku vzatou z vybrané položky ${kind === "expense" ? "rozpočtu" : "téže kapitoly"} – nejvýš o její nevyčerpanou část, aby se nepřečerpala. Když nestačí, zbytek vezmete z další položky.</p>`;
+        const optOf = t => `<option value="${esc(t.item.id)}"${t.ok ? "" : " disabled"}>${esc(label(t.number, t.item.name))} (${plus
             ? esc(money(t.item.allocated) + " → " + money(t.item.allocated + diff))
-            : esc(t.ok ? "převede se " + money(t.take) + (t.take < -diff - 1e-9 ? ", zbude doplnit " + money(-diff - t.take) : "") : "nic volného")})</option>`).join("");
+            : esc(t.ok ? "převede se " + money(t.take) + (t.take < -diff - 1e-9 ? ", zbude doplnit " + money(-diff - t.take) : "") : "nic volného")})</option>`;
+        // po kapitolách (vlastní kapitola první); z ostatních kapitol jen položky, ze kterých jde něco vzít
+        const groups = [];
+        targets.filter(t => t.same || t.ok).forEach(t => {
+            let g = groups.find(x => x.chapter === t.chapter);
+            if (!g) groups.push(g = { chapter: t.chapter, same: t.same, list: [] });
+            g.list.push(t);
+        });
+        groups.sort((x, y) => (y.same ? 1 : 0) - (x.same ? 1 : 0));
+        const chNum = t => t.number.slice(0, t.number.lastIndexOf("."));
+        const opts = groups.length > 1
+            ? groups.map(g => `<optgroup label="${esc(chNum(g.list[0]) + " " + (g.chapter.name || "(bez názvu)"))}">${g.list.map(optOf).join("")}</optgroup>`).join("")
+            : groups.map(g => g.list.map(optOf).join("")).join("");
         const none = !usable.length
             ? `<p class="form-error">${targets.length
-                ? "Žádná jiná položka této kapitoly nemá nevyčerpanou alokaci. Nejdřív ji navyšte nebo uvolněte jinde."
-                : "V kapitole není jiná upravitelná položka, se kterou by šlo alokaci vyrovnat. Přidejte položku, nebo odemkněte jinou položku."}</p>`
+                ? (kind === "expense" ? "Žádná jiná výdajová položka rozpočtu, kterou smíte upravit," : "Žádná jiná položka této kapitoly") + " nemá nevyčerpanou alokaci. Nejdřív ji navyšte nebo uvolněte jinde."
+                : (kind === "expense" ? "V rozpočtu" : "V kapitole") + " není jiná upravitelná položka, se kterou by šlo alokaci vyrovnat. Přidejte položku, nebo odemkněte jinou položku."}</p>`
             : "";
         await openDialog({
             title: "Vyrovnat alokaci",
@@ -4709,22 +5087,30 @@
             { label: "Exportovat rok" + yl + " do Excelu", value: "xlsx", icon: "sheet", disabled: !y || !y.budgets.length },
             { label: "Tisk / PDF – celý rok" + yl, value: "print", icon: "print", disabled: !y || !y.budgets.length }
         );
-        if (!local) entries.push({ label: "Načíst znovu ze serveru", value: "refresh", icon: "refresh" });
+        // ruční načtení ze serveru je jen pomůcka pro administrátora (data se jinak obnovují sama)
+        if (!local && store.isAdmin()) entries.push({ label: "Načíst znovu ze serveru", value: "refresh", icon: "refresh" });
         if (local) {
             entries.push({ sep: true },
                 { label: "Importovat zálohu…", value: "import", icon: "upload" },
                 { label: "Obnovit ukázková data…", value: "reset", icon: "trash", danger: true });
         }
-        entries.push({ sep: true }, { label: "Nastavení", value: "settings", icon: "settings" });
+        entries.push({ sep: true }, { label: "Nápověda", value: "help", icon: "help" }, { label: "Nastavení", value: "settings", icon: "settings" });
         if (!local) entries.push({ sep: true }, { label: "Odhlásit se", value: "signout", icon: "logout" });
         const r = $("menuBtn").getBoundingClientRect();
-        const choice = await popupMenu(entries, { x: r.right, y: r.bottom + 4, alignRight: true, returnFocus: $("menuBtn") });
+        // záhlaví: přihlášený uživatel (tučně) a jeho role (šedě)
+        const u = !local && store.user;
+        const header = u ? {
+            title: u.displayName || u.email || "",
+            subtitle: u.roleNames && u.roleNames.length ? u.roleNames.join(", ") : (u.isAdmin ? "Administrátor" : "bez role")
+        } : null;
+        const choice = await popupMenu(entries, { x: r.right, y: r.bottom + 4, alignRight: true, returnFocus: $("menuBtn"), header });
         if (choice === "export" && store.isAdmin()) exportJson();
         else if (choice === "xlsx") exportYearXlsx();
         else if (choice === "print") printYear();
-        else if (choice === "refresh") runSafe("Načteno ze serveru", () => store.refresh());
+        else if (choice === "refresh" && store.isAdmin()) runSafe("Načteno ze serveru", () => store.refresh());
         else if (choice === "import") $("importFile").click();
         else if (choice === "settings") { ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); }
+        else if (choice === "help") openHelp();
         else if (choice === "signout") pushOnSignOut().then(() => store.signOut()).then(() => showLogin(""));
         else if (choice === "reset") {
             if (await confirmDialog("Obnovit ukázková data?", "Všechna data v tomto prohlížeči se nahradí ukázkovými. Doporučujeme nejdřív exportovat zálohu.", "Nahradit", true)) {
@@ -4854,7 +5240,7 @@
      *  "recovery" = po kliknutí na odkaz pro obnovu hesla z e-mailu. */
     function changePasswordDialog(forced) {
         const recovery = forced === "recovery";
-        openDialog({
+        return openDialog({
             title: recovery ? "Nastavte si nové heslo" : forced ? "Zvolte si vlastní heslo" : "Změnit heslo",
             locked: !!forced,
             body: (recovery
@@ -4877,6 +5263,7 @@
             }
         }).then(v => {
             if (forced && v === null) store.signOut().then(() => showLogin(""));
+            return v;
         });
     }
 
@@ -4931,8 +5318,8 @@
     /** Sešit Excel: u více rozpočtů úvodní list Přehled, pak list za každý rozpočet (vzorce, formátování, bez maker). */
     function exportXlsx(budgets, filename, scope) {
         const s = appSettings();
-        // sekce Zdroje zašedlá jako v aplikaci, pokud uživatel rozpočet nespravuje
-        const views = budgets.map(b => Object.assign(exportView(b), { mutedIncome: !store.managesBudget(b) }));
+        // Zdroje vypadají stejně jako výdaje (jako v aplikaci), i když je uživatel nemůže měnit
+        const views = budgets.map(exportView);
         const sheets = M.workbookSheets(views, ui.year, window.XlsxWriter.sheetNames,
             { title: M.appTitle(s), warnPercent: s && s.warnPercent, date: new Date(), author: exportAuthor() });
         const bytes = window.XlsxWriter.build(sheets);
@@ -5275,6 +5662,7 @@
             case "delete-role": deleteRole(id); break;
             case "admin-tab": ui.adminTab = id; saveUi(); drawAdmin(); break;
             case "settings-tab": ui.settingsTab = id; saveUi(); renderSettings(); break;
+            case "start-tour": startTour(); break;
             case "user-menu": userMenu(id); break;
             case "gen-password": { const inp = el.closest("form").querySelector("input[name=password]"); if (inp) inp.value = tempPassword(); break; }
             case "rights-reset": {
@@ -5289,6 +5677,7 @@
             case "add-item": addItemDialog(id); break;
             case "edit-item": editItemDialog(id); break;
             case "budget-history": openBell("budget", null); break;
+            case "app-versions": versionsDialog(); break;
             case "open-bell": if (bell.open) closeBell(); else openBell(null); break;
             case "item-menu": itemMenu(id); break;
             case "settle-item": settleDialog(id); break;
@@ -5384,6 +5773,7 @@
         document.querySelectorAll(".toolbar [data-icon]").forEach(el => { el.innerHTML = lineIcon(el.getAttribute("data-icon")); });
         $("editModeBtn").addEventListener("click", () => {
             prefs.editMode = !prefs.editMode;
+            sessionSet(EDIT_SESSION_KEY, prefs.editMode ? "1" : null);
             savePrefs();
             render(); // úchyty pro přesouvání se kreslí jen v režimu úprav
         });
@@ -5399,6 +5789,7 @@
             if (file) importJson(file);
             e.target.value = "";
         });
+        $("helpView").addEventListener("input", e => { if (e.target.id === "helpSearch") filterHelp(e.target.value); });
         $("settingsView").addEventListener("change", e => {
             if (e.target.name === "theme") {
                 setTheme(e.target.value);
@@ -5420,6 +5811,7 @@
 
         if (remote && !window.supabase) {
             showBanner("Nepodařilo se načíst knihovnu Supabase (js/vendor). Aplikace nemůže pracovat se sdílenými daty.");
+            hideSplash();
             return;
         }
         // odkaz pro obnovu hesla z e-mailu (Supabase přidá #…type=recovery; knihovna ho po přečtení smaže)
@@ -5444,12 +5836,60 @@
             else showBanner(e.message);
         } finally {
             setBusy(false);
+            hideSplash(true); // pojistka (např. chyba místního úložiště); jinak už je skrytá
         }
 
         if ("serviceWorker" in navigator && location.protocol === "https:") {
             navigator.serviceWorker.register("sw.js").catch(() => { /* offline režim není nutný */ });
         }
     }
+
+    /* Přetažení stránky na telefonu za horní / dolní okraj: Safari má „gumu“ vypnutou (CSS overscroll-behavior),
+       místo ní se natahuje záhlaví nebo zápatí (--pull-t / --pull-b), takže pozadí za stránkou není nikdy vidět. */
+    function setupPullStretch() {
+        if (!window.matchMedia || !matchMedia("(pointer: coarse)").matches) return;
+        const root = document.documentElement;
+        const MAX = 150;
+        const rubber = d => MAX * (1 - Math.exp(-d / 260));
+        let active = false, mode = null, y0 = 0;
+        const reset = () => {
+            if (mode) {
+                root.classList.add("pull-back");
+                root.style.setProperty("--pull-t", "0px");
+                root.style.setProperty("--pull-b", "0px");
+            }
+            active = false; mode = null;
+        };
+        addEventListener("touchstart", e => {
+            active = e.touches.length === 1 && !document.querySelector("dialog[open]") && !document.body.classList.contains("bell-open");
+            mode = null;
+        }, { passive: true });
+        addEventListener("touchmove", e => {
+            if (!active) return;
+            if (e.touches.length !== 1) { reset(); return; }
+            const y = e.touches[0].clientY;
+            const se = document.scrollingElement || document.documentElement;
+            if (!mode) {
+                if (se.scrollTop <= 0) mode = "top";
+                else if (se.scrollTop + window.innerHeight >= se.scrollHeight - 1) mode = "bottom";
+                else return;
+                y0 = y;
+                root.classList.remove("pull-back");
+            }
+            const dy = y - y0;
+            if (mode === "top") {
+                if (dy < 0 && se.scrollTop > 0) { reset(); return; }
+                root.style.setProperty("--pull-t", Math.max(0, rubber(dy)).toFixed(1) + "px");
+            } else {
+                if (dy > 0 && se.scrollTop + window.innerHeight < se.scrollHeight - 1) { reset(); return; }
+                root.style.setProperty("--pull-b", Math.max(0, rubber(-dy)).toFixed(1) + "px");
+                se.scrollTop = se.scrollHeight;
+            }
+        }, { passive: true });
+        addEventListener("touchend", e => { if (!e.touches.length) reset(); }, { passive: true });
+        addEventListener("touchcancel", reset, { passive: true });
+    }
+    setupPullStretch();
 
     init();
 })();

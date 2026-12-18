@@ -577,31 +577,48 @@
     }
 
     /**
-     * Položky stejné kapitoly, mezi které lze rozdíl převést: { item, number, free, ok }.
-     * Konečné položky se nenabízejí. Při chybějící částce lze vzít jen nevyčerpanou část (take), aby se
-     * druhá položka nepřečerpala; deficit se pak zmenší a zbytek lze vzít z další položky.
+     * Položky, mezi které lze rozdíl převést: { item, number, free, take, ok, chapter, root, chapterName }.
+     * Výdaje: kterákoli výdajová položka téhož rozpočtu (uživatel 2026-12-18); zdroje jen v rámci kapitoly.
+     * Konečné položky a položky v zamčených kapitolách se nenabízejí. Při chybějící částce lze vzít jen
+     * nevyčerpanou část (take), aby se druhá položka nepřečerpala; deficit se pak zmenší a zbytek lze vzít z další.
+     * Práva k jiným kapitolám model nezná – filtruje je aplikace podle root.
      */
     function settleTargets(budget, itemId) {
         const f = findItem(budget, itemId);
         if (!f) return [];
         const diff = settleDiff(f.chapterInfo.kind, f.item);
-        return f.chapter.items.map((it, i) => ({ it, i })).filter(x => x.it.id !== itemId && !isFinal(x.it)).map(x => {
-            const free = round2(x.it.allocated - x.it.spent);
-            const take = diff > 0 ? diff : round2(Math.max(0, Math.min(free, -diff)));
-            return { item: x.it, number: itemNumber(f.chapterInfo, f.chapter, x.i), free, take, ok: take > 0 };
+        const out = [];
+        walkChapters(budget, (ch, info) => {
+            if (info.kind !== f.chapterInfo.kind) return;
+            if (f.chapterInfo.kind !== KIND.EXPENSE && ch.id !== f.chapter.id) return;
+            if (ch.id !== f.chapter.id && chapterLock(budget, ch.id)) return;
+            ch.items.forEach((it, i) => {
+                if (it.id === itemId || isFinal(it)) return;
+                const free = round2(it.allocated - it.spent);
+                const take = diff > 0 ? diff : round2(Math.max(0, Math.min(free, -diff)));
+                out.push({ item: it, number: itemNumber(info, ch, i), free, take, ok: take > 0,
+                    chapter: ch, root: info.root, chapterName: ch.name, same: ch.id === f.chapter.id });
+            });
         });
+        return out;
     }
 
-    /** Vyrovná alokaci položky na vyčerpáno a rozdíl převede na položku otherId ze stejné kapitoly. */
+    /**
+     * Vyrovná alokaci položky na vyčerpáno a rozdíl převede na položku otherId: u výdajů z kterékoli
+     * výdajové položky téhož rozpočtu, u zdrojů jen ze stejné kapitoly.
+     */
     function settleItem(budget, itemId, otherId) {
         const f = findItem(budget, itemId);
         if (!f) throw new Error("Položka neexistuje.");
         checkChapterUnlocked(budget, f.chapter.id);
         const diff = settleDiff(f.chapterInfo.kind, f.item);
         if (!diff) throw new Error("Položku není potřeba vyrovnat.");
-        const o = f.chapter.items.find(it => it.id === otherId && it.id !== itemId);
-        if (!o) throw new Error("Alokaci lze převést jen mezi položkami stejné kapitoly.");
+        const g = otherId !== itemId ? findItem(budget, otherId) : null;
+        const fits = g && (g.chapter.id === f.chapter.id || (f.chapterInfo.kind === KIND.EXPENSE && g.chapterInfo.kind === KIND.EXPENSE));
+        if (!fits) throw new Error("Alokaci lze převést jen mezi výdajovými položkami rozpočtu (u zdrojů jen v rámci kapitoly).");
+        const o = g.item;
         if (isFinal(o)) throw new Error("Položka „" + o.name + "“ je konečná – její alokaci nelze měnit.");
+        checkChapterUnlocked(budget, g.chapter.id);
         // chybějící částka: jen nevyčerpaná část druhé položky (deficit se zmenší, zbytek z další položky)
         const move = diff > 0 ? diff : -Math.min(-diff, round2(o.allocated - o.spent));
         if (diff < 0 && move >= 0) throw new Error("Položka „" + o.name + "“ nemá žádnou nevyčerpanou alokaci.");
@@ -2351,7 +2368,7 @@
     const PREF_HIDDEN_KEYS = ["allocated", "spent", "remaining", "note"]; // + "col:<název sloupce>"
     const PREFS_DEFAULTS = Object.freeze({
         start: "overview", startV: 2, startYear: null, startBudget: null, lastYear: null, lastBudget: null,
-        expand: "last", density: "normal", editMode: false, collapsed: {}, hidden: {}, historyFilters: {}
+        expand: "last", density: "normal", editMode: false, tourDone: false, collapsed: {}, hidden: {}, historyFilters: {}
     });
     const PREFS_MAX_BUDGETS = 60; // kolik rozpočtů si pamatuje sbalení kapitol (nejstarší se zapomínají)
 
@@ -2394,6 +2411,7 @@
             expand: r.expand === "main" || r.expand === "all" ? r.expand : d.expand,
             density: PREF_DENSITIES.indexOf(r.density) >= 0 ? r.density : d.density,
             editMode: r.editMode === true,
+            tourDone: r.tourDone === true, // úvodní průvodce už proběhl (nebo ho uživatel přeskočil)
             collapsed, hidden, historyFilters
         };
     }
@@ -2607,6 +2625,7 @@
         if (!t) return "";
         if (t.view === "settings") return "#/nastaveni";
         if (t.view === "admin") return "#/administrace";
+        if (t.view === "help") return "#/napoveda";
         const year = t.year === null || t.year === undefined || t.year === "" ? NaN : Number(t.year);
         if (!Number.isInteger(year) || year < 1000 || year > 9999) return "";
         if (t.view === "overview") return "#/" + year + "/prehled";
@@ -2629,6 +2648,7 @@
         }
         if (parts[0] === "nastaveni" && parts.length === 1) return { view: "settings" };
         if (parts[0] === "administrace" && parts.length === 1) return { view: "admin" };
+        if (parts[0] === "napoveda" && parts.length === 1) return { view: "help" };
         if (!/^\d{4}$/.test(parts[0] || "")) return null;
         const year = Number(parts[0]);
         if (parts.length === 1) return { view: "budget", year, budget: null };

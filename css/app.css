@@ -33,6 +33,7 @@
     --amt-tint: rgba(31, 95, 174, .03);
     /* vzhled „Sklo“: matné skleněné plochy (lišta, přehled, hledání) nad jemným barevným podkladem */
     --pane: rgba(255, 255, 255, .55);
+    --overscroll: #e8f1ff; /* barva nad záhlavím při přetažení stránky (= vzhled záhlaví) */
     --pane-edge: rgba(255, 255, 255, .85);
     --wash:
         radial-gradient(1100px 600px at 10% -10%, #cfe0fb 0%, transparent 60%),
@@ -80,6 +81,7 @@
         --glass-rim-glow: rgba(255, 255, 255, .06);
         --amt-tint: rgba(255, 255, 255, .02);
         --pane: rgba(20, 28, 44, .5);
+        --overscroll: #152255;
         --pane-edge: rgba(255, 255, 255, .09);
         --wash:
             radial-gradient(1000px 600px at 5% -10%, rgba(56, 110, 220, .35) 0%, transparent 60%),
@@ -125,6 +127,7 @@
     --glass-rim-glow: rgba(255, 255, 255, .06);
     --amt-tint: rgba(255, 255, 255, .02);
     --pane: rgba(20, 28, 44, .5);
+    --overscroll: #152255;
     --pane-edge: rgba(255, 255, 255, .09);
     --wash:
         radial-gradient(1000px 600px at 5% -10%, rgba(56, 110, 220, .35) 0%, transparent 60%),
@@ -296,17 +299,6 @@ main { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 16px; }
 .kind-section { margin-bottom: 24px; }
 .kind-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; }
 .kind-head h2 { font-size: 18px; margin: 0; }
-/* sekce Zdroje pro ty, kdo ji nespravují (jen ke čtení): zašedlá, bez barevných záhlaví */
-.kind-head .ro-badge { font-size: 12px; font-weight: 500; color: var(--muted); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; margin-left: 8px; vertical-align: middle; }
-.kind-section.is-muted {
-    --text: var(--muted); --chap-text: var(--muted); --sub-text: var(--muted);
-    --head-1: var(--surface-2); --head-2: var(--surface-2); --head-3: var(--surface-2); --head-4: var(--surface-2);
-    --surface: var(--bg); --amt-tint: transparent;
-}
-.kind-section.is-muted .kind-head h2 { color: var(--muted); }
-.kind-section.is-muted .tree { opacity: .8; }
-.kind-section.is-muted .bar span { background: var(--muted) !important; }
-.kind-section.is-muted .c-amt.done { color: inherit; }
 
 /* Řádky: číslo | název | [vlastní sloupce] | oddělovač (+) | naplánováno | čerpáno | zbývá | akce
    Odsazení postupně podle úrovně: podkapitola o krok (--ind) vpravo od nadřazené kapitoly. Šipka sbalení (a úchyt
@@ -516,10 +508,12 @@ body.no-root-edit .kind-head .add-root { display: none; }
 .radio-row { display: flex; flex-wrap: wrap; column-gap: 48px; border-top: 1px solid var(--border); }
 .radio-row:first-of-type { border-top: 0; }
 .radio-row .radio { border-top: 0; }
-/* Účet: jméno a e-mail vlevo, oprávnění pro vybraný rok vpravo */
-.account-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 32px; }
-.account-grid .role-list { margin-bottom: 0; }
-@media (max-width: 640px) { .account-grid { grid-template-columns: 1fr; } }
+/* Účet: jméno, e-mail, role, oprávnění pro vybraný rok, Změnit heslo */
+.account-name { font-weight: 650; font-size: 1.15em; margin-bottom: 2px; }
+.account-email { color: var(--muted); overflow-wrap: anywhere; }
+.account-role { color: var(--muted); margin-bottom: 24px; }
+.account-rights .role-list { margin-bottom: 0; }
+.account-actions { margin: 28px 0 4px 20px; }
 .pref-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
 .pref-indent { padding-left: 32px; }
 .pref-line select.acc { max-width: 100%; }
@@ -639,6 +633,14 @@ dialog::backdrop { background: rgba(10, 15, 25, .45); }
 dialog form { padding: 18px; }
 dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+/* Uložit / Zrušit zůstanou vidět i v dlouhém formuláři (okno se posouvá, tlačítka zůstanou dole) */
+dialog:not(.sheet) .dialog-actions {
+    position: sticky; bottom: 0; z-index: 2;
+    margin: 16px -18px -18px; padding: 12px 18px 18px;
+    background: var(--surface);
+}
+/* telefon s otevřenou klávesnicí: okno jen ve viditelné části nad klávesnicí (proměnné nastaví app.js) */
+dialog.kbd:not(.sheet) { margin: 0 auto; top: calc(var(--vvt, 0px) + 8px); bottom: auto; max-height: calc(var(--vvh, 100vh) - 16px); }
 
 .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; flex: 1; min-width: 0; }
 .field span { font-size: 13px; color: var(--muted); font-weight: 600; }
@@ -787,6 +789,10 @@ dialog h3 { margin: 0 0 12px; font-size: 18px; overflow-wrap: anywhere; }
 
 @media (min-width: 641px) {
     .tree { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    /* Posuvník (overflow) ořízne vše, co přesahuje okraj seznamu – i stín karet kapitol. Ve výřezu za zaoblenými
+       rohy pak zůstával kus stínu jako šedý obdélník s ostrou hranou. Seznam proto má kolem karet místo na stín
+       (odsazení) a stejně velký záporný okraj, takže se rozložení stránky nemění. Do stran 16 px = odsazení main. */
+    .tree { padding: 8px 16px 40px; margin: -8px -16px -40px; }
     /* stejná minimální šířka pro všechny kapitoly, aby sloupce zůstaly pod sebou */
     .tree > .chapter { min-width: calc(var(--numw) + var(--name-min, 240px) + var(--xarea, 0px) + var(--sep) + 3 * var(--amt) + var(--act) + 200px); }
     .c-name .name {
@@ -874,6 +880,10 @@ dialog { max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-are
 .ctx-item.danger.active, .ctx-item.danger:hover:not(:disabled), .ctx-item.danger:focus-visible { background: var(--danger); color: var(--primary-text); }
 .ctx-icon { flex: 0 0 16px; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
 .ctx-sep { height: 1px; margin: 4px 6px; background: var(--border); }
+/* záhlaví nabídky ☰: jméno přihlášeného uživatele a role, na střed; pod ním větší mezera */
+.ctx-head { padding: 8px 12px 14px; text-align: center; overflow-wrap: anywhere; }
+.ctx-head-title { font-weight: 700; color: var(--text); }
+.ctx-head-sub { margin-top: 2px; font-weight: 400; font-size: .92em; color: var(--muted); }
 /* řádek nabídky s ikonovými tlačítky na konci (výběr roku: tužka, koš) */
 .ctx-row { display: flex; align-items: center; gap: 2px; }
 .ctx-row > .ctx-item:first-child { flex: 1; min-width: 0; }
@@ -1001,6 +1011,14 @@ dialog { max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-are
 .history-text { grid-column: 1; }
 .history-items li .btn { grid-column: 2; grid-row: 1 / span 2; }
 .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
+/* Aktuální verze v zápatí: podtržený odkaz ve stejné barvě jako ostatní text zápatí (ne modře) */
+.link-btn.foot-version { color: inherit; text-underline-offset: 2px; }
+/* Okno Verze aplikace a změny */
+.versions .version-entry + .version-entry { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.versions h4 { margin: 0 0 6px; font-size: 15px; }
+.versions ul { margin: 0; padding-left: 20px; }
+.versions li { margin: 3px 0; line-height: 1.45; }
+.version-current { display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--surface-2); color: var(--muted); vertical-align: 1px; }
 body.bell-open { overflow: hidden; }
 @media print { .bell-panel, .bell-backdrop, .tab-bell, .link-btn { display: none !important; } }
 
@@ -1099,6 +1117,7 @@ body { background: var(--wash); background-attachment: fixed; -webkit-font-smoot
     -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
 }
 .brand span { color: var(--muted); opacity: 1; }
+.topbar { box-shadow: 0 8px 24px -16px rgba(15, 26, 42, .4); }
 .year-picker { background: var(--pane); border: 1px solid var(--pane-edge); border-radius: 999px; padding: 4px 10px 4px 14px; box-shadow: 0 1px 0 rgba(255, 255, 255, .5) inset; }
 .year-picker:hover { background: var(--surface); }
 .topbar .icon-btn { border-radius: 999px; color: var(--muted); }
@@ -1393,24 +1412,31 @@ body.view-mode .kind-head .add-root, body.view-mode .add-row { display: none !im
 /* ---------------------------------------------------------------- vlastní barva kapitol (migrace 047)
    Kapitola s vlastní barvou má v atributu style barvy pro světlý (--hl*) i tmavý (--hd*) vzhled, spočítané
    v js/model.js (chapterPalette) se stejnou světlostí a sytostí jako výchozí modrá. Podkapitoly bez vlastní
-   barvy dědí proměnné --head-* a písmo od nadřazené kapitoly. Zašedlé Zdroje (jen ke čtení) zůstávají šedé. */
-.kind-section:not(.is-muted) .chapter.has-hue {
+   barvy dědí proměnné --head-* a písmo od nadřazené kapitoly. */
+.kind-section .chapter.has-hue {
     --head-1: var(--hl1); --head-2: var(--hl2); --head-3: var(--hl3); --head-4: var(--hl4);
     --chap-text: var(--hlc); --sub-text: var(--hls);
     --chap-shadow: 0 1px 1px rgba(15, 26, 42, .04), 0 10px 30px -8px var(--hlsh);
 }
-:root[data-theme="dark"] .kind-section:not(.is-muted) .chapter.has-hue {
+:root[data-theme="dark"] .kind-section .chapter.has-hue {
     --head-1: var(--hd1); --head-2: var(--hd2); --head-3: var(--hd3); --head-4: var(--hd4);
     --chap-text: var(--hdc); --sub-text: var(--hds); --chap-shadow: 0 10px 30px -10px rgba(0, 0, 0, .6);
 }
 @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) .kind-section:not(.is-muted) .chapter.has-hue {
+    :root:not([data-theme="light"]) .kind-section .chapter.has-hue {
         --head-1: var(--hd1); --head-2: var(--hd2); --head-3: var(--hd3); --head-4: var(--hd4);
         --chap-text: var(--hdc); --sub-text: var(--hds); --chap-shadow: 0 10px 30px -10px rgba(0, 0, 0, .6);
     }
 }
 /* volba barvy v okně kapitoly: vzorek = řádek kapitoly (podkapitoly: jemný pruh se světlejším písmem) */
 .hue-pick { border: 0; padding: 0; margin: 4px 0 0; min-width: 0; }
+/* Zdroje: řádek hlavní kapitoly zeleně (odstín 155 z chapterPalette v js/model.js, stejné tóny jako modrá výdajů).
+   Jen řádek s názvem hlavní kapitoly; podkapitoly a položky beze změny. Vlastní barva kapitoly má přednost. */
+#incomeTree > .chapter:not(.has-hue) > .chapter-row { --head-1: #e7f3ea; --chap-text: #034b28; }
+:root[data-theme="dark"] #incomeTree > .chapter:not(.has-hue) > .chapter-row { --head-1: #0e2919; --chap-text: #84d1a0; }
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) #incomeTree > .chapter:not(.has-hue) > .chapter-row { --head-1: #0e2919; --chap-text: #84d1a0; }
+}
 .hue-pick legend { font-size: 13px; color: var(--muted); padding: 0; margin-bottom: 6px; }
 .hue-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin-bottom: 8px; }
 .hue-opt { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 4px; cursor: pointer; font-size: 12px; text-align: center; color: var(--muted); }
@@ -1464,3 +1490,176 @@ body.view-mode #main { --base: 42px; --ind: 4px; --tgw: 22px; }
 @media (max-width: 640px) and (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) .foot-org span { color: #8fb3e6; }
 }
+
+/* Lišta Uložit / Zrušit v okně na telefonu: sklo – obsah okna, který pod ní projíždí, prosvítá rozmazaně
+   (stejné sklo jako zasunutý přehled). Bez ostré hrany: sklo nahoře plynule vybledne do obsahu (maska).
+   Okno se na telefonu neposouvá do stran, takže lišta nikde „nekončí“. */
+@media (max-width: 640px), (pointer: coarse) {
+    dialog:not(.sheet) { overflow-x: hidden; overscroll-behavior-x: none; touch-action: pan-y; }
+    dialog:not(.sheet) .dialog-actions {
+        padding-top: 30px; margin-top: 0;
+        background: var(--glass-bg);
+        -webkit-backdrop-filter: blur(16px) saturate(170%); backdrop-filter: blur(16px) saturate(170%);
+        -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 26px);
+        mask-image: linear-gradient(to bottom, transparent 0, #000 26px);
+    }
+}
+@media (prefers-reduced-transparency: reduce) {
+    dialog:not(.sheet) .dialog-actions { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Úvodní obrazovka během načítání (po přihlášení i při otevření přihlášené aplikace): místo poloprázdné stránky
+   se pět dílů znaku svazu („pětka“ = pětiboj) postupně složí v pořadí, jak se píše číslice 5, a pak se vlní,
+   dokud nejsou data. Pak obrazovka zmizí a obsah aplikace plynule najede (js/app.js showSplash / hideSplash). */
+.splash {
+    position: fixed; inset: 0; z-index: 300;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+    background: var(--bg); background-image: var(--wash); background-attachment: fixed;
+    padding-bottom: 6vh;
+    transition: opacity .35s ease, visibility 0s linear .35s;
+}
+.splash[hidden] { display: none; }
+.splash.is-leaving { opacity: 0; visibility: hidden; pointer-events: none; }
+.splash-mark { width: 92px; height: auto; overflow: visible; transition: transform .35s cubic-bezier(.4, 0, .2, 1); }
+.splash.is-leaving .splash-mark { transform: scale(1.12); }
+.splash-mark path {
+    transform-box: fill-box; transform-origin: center;
+    opacity: 0;
+    animation: splash-in .55s cubic-bezier(.2, .9, .3, 1.25) forwards, splash-wave 1.8s ease-in-out infinite;
+}
+.splash-mark .s1, .splash-mark .s4 { fill: #005492; }
+.splash-mark .s2, .splash-mark .s5 { fill: #c5c0b7; }
+.splash-mark .s3 { fill: #e81c24; }
+/* odkud díl přiletí (ven od středu znaku) a pořadí jako při psaní pětky: horní čárka, svislá, oblouk, spodek */
+.splash-mark .s2 { --dx: 14px; --dy: -12px; --d: 0s; }
+.splash-mark .s1 { --dx: -14px; --dy: -12px; --d: .1s; }
+.splash-mark .s3 { --dx: -16px; --dy: 0px; --d: .2s; }
+.splash-mark .s4 { --dx: 14px; --dy: 12px; --d: .3s; }
+.splash-mark .s5 { --dx: -14px; --dy: 12px; --d: .4s; }
+.splash-mark path { animation-delay: var(--d), calc(var(--d) + .9s); }
+@keyframes splash-in {
+    from { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(.6) rotate(-8deg); }
+    to { opacity: 1; transform: none; }
+}
+/* vlna: díly se jeden po druhém lehce nadechnou (o 2 px ven a zpět) */
+@keyframes splash-wave {
+    0%, 55%, 100% { transform: none; }
+    25% { transform: translate(calc(var(--dx) / 7), calc(var(--dy) / 7)) scale(1.04); }
+}
+.splash-name {
+    margin-top: 18px; font-size: 20px; font-weight: 650; letter-spacing: .2px; color: var(--text);
+    opacity: 0; animation: splash-fade .5s ease .55s forwards;
+}
+.splash-name span { color: var(--muted); font-weight: 500; }
+/* popisek jen když načítání trvá déle (rychlé otevření ho vůbec neukáže) */
+.splash-note {
+    margin-top: 6px; font-size: 13px; color: var(--muted);
+    opacity: 0; animation: splash-fade .5s ease 1.6s forwards;
+}
+@keyframes splash-fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+/* obsah aplikace po zmizení úvodní obrazovky plynule najede */
+#app.app-enter .topbar { animation: app-enter-top .45s ease both; }
+#app.app-enter #main, #app.app-enter .foot { animation: app-enter .5s cubic-bezier(.2, .8, .2, 1) .06s both; }
+@keyframes app-enter-top { from { opacity: 0; } to { opacity: 1; } }
+@keyframes app-enter { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+    .splash-mark path { animation: splash-fade .3s ease forwards; animation-delay: 0s; }
+    .splash.is-leaving .splash-mark { transform: none; }
+    #app.app-enter .topbar, #app.app-enter #main, #app.app-enter .foot { animation: app-enter-top .3s ease both; }
+}
+
+/* Přetažení stránky na telefonu: místo „gumového“ posunu Safari (ukázal by pozadí za stránkou) se natahuje
+   samo záhlaví (nahoře) nebo zápatí (dole) – sklo záhlaví roste, obsah jede s prstem. Řídí app.js
+   (setupPullStretch: --pull-t / --pull-b), po puštění se plynule vrátí (třída pull-back). */
+@media (pointer: coarse) {
+    html, body { overscroll-behavior-y: none; }
+}
+.topbar { border-top: var(--pull-t, 0px) solid transparent; }
+.foot { border-bottom: var(--pull-b, 0px) solid transparent; }
+:root.pull-back .topbar { transition: border-top-width .4s cubic-bezier(.2, .8, .2, 1), background-color .2s ease, border-color .2s ease, box-shadow .2s ease; }
+:root.pull-back .foot { transition: border-bottom-width .4s cubic-bezier(.2, .8, .2, 1); }
+
+/* ------------------------------------------------------------ Nápověda (☰ → Nápověda) */
+.help-intro { padding: 12px 16px; }
+.help-intro-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.help-intro-row .btn { flex: none; margin-left: auto; }
+.help-intro-row .btn { display: inline-flex; align-items: center; gap: 6px; }
+.help-intro-row .line-icon { width: 18px; height: 18px; }
+.help-intro-row .help-search {
+    flex: 1 1 220px; min-width: 0; min-height: var(--tap); padding: 8px 12px 8px 42px; font: inherit; font-size: 16px;
+    border: 1px solid var(--border); border-radius: 999px; color: var(--text);
+    background: var(--pane, var(--surface)) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e9ab0' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 14px 50% / 18px;
+}
+.help-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 12px; margin-top: 12px; align-items: start; }
+.help-group { padding: 6px 16px 8px; }
+.help-group h3 { font-size: 15px; margin: 8px 0 4px; color: var(--chap-text, var(--text)); }
+.help-item { border-top: 1px solid var(--border); }
+.help-item:first-of-type { border-top: 0; }
+.help-item summary { cursor: pointer; padding: 10px 0 10px 22px; position: relative; font-weight: 550; list-style: none; }
+.help-item summary::-webkit-details-marker { display: none; }
+.help-item summary::before {
+    content: ""; position: absolute; left: 4px; top: 50%; width: 7px; height: 7px; margin-top: -5px;
+    border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s ease;
+}
+.help-item[open] summary::before { transform: rotate(45deg); }
+.help-item summary:hover { color: var(--accent); }
+.help-answer { padding: 0 0 12px 22px; line-height: 1.5; }
+.help-empty, .help-contact { margin: 12px 4px; }
+/* telefon: tlačítko průvodce až pod dotazy, uprostřed (nahoře zůstane jen hledání) */
+.help-tour-bottom { display: none; justify-content: center; margin: 16px 0 4px; }
+.help-tour-bottom .btn { display: inline-flex; align-items: center; gap: 6px; }
+.help-tour-bottom .line-icon { width: 18px; height: 18px; }
+@media (max-width: 640px) {
+    .help-intro-row .help-tour-top { display: none; }
+    .help-tour-bottom { display: flex; }
+}
+
+/* ------------------------------------------------------------ úvodní průvodce */
+.tour { position: fixed; inset: 0; z-index: 900; }
+.tour.no-target { background: rgba(10, 15, 25, .45); }
+.tour-spot {
+    position: fixed; border-radius: 12px; pointer-events: none;
+    box-shadow: 0 0 0 3px var(--accent), 0 0 0 9999px rgba(10, 15, 25, .45);
+    transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease;
+}
+.tour-card {
+    position: fixed; width: min(380px, calc(100vw - 24px)); padding: 16px 18px 12px;
+    background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 16px;
+    box-shadow: 0 18px 50px -12px rgba(0, 0, 0, .45);
+}
+.tour.no-target .tour-card { left: 50% !important; top: 50% !important; transform: translate(-50%, -50%); }
+.tour-card.at-bottom, .tour-card.at-top { left: 12px !important; right: 12px; width: auto; }
+.tour-card.at-bottom { top: auto !important; bottom: calc(12px + env(safe-area-inset-bottom)); }
+.tour-card.at-top { top: calc(12px + env(safe-area-inset-top)) !important; }
+.tour-count { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.tour-card h3 { margin: 0 0 6px; font-size: 17px; }
+.tour-card p { margin: 0 0 10px; line-height: 1.5; }
+.tour-dots { display: flex; gap: 5px; margin: 0 0 10px; }
+.tour-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
+.tour-dots span.on { background: var(--accent); width: 16px; border-radius: 3px; }
+.tour-actions { display: flex; align-items: center; gap: 8px; }
+.tour-gap { flex: 1; }
+.tour-actions [hidden] { display: none; }
+.tour .tour-skip { background: transparent; color: var(--muted); padding-left: 0; }
+@media (prefers-reduced-motion: reduce) { .tour-spot { transition: none; } }
+@media print { .tour { display: none !important; } }
+
+/* Sklo záhlaví nese pseudo-prvek, který sahá i nad horní okraj obrazovky: Safari rozmazává okraj skla
+   (backdrop-filter) – takhle je ten okraj mimo obrazovku a při natažení záhlaví není vidět rozmazaná hrana. */
+.topbar::before {
+    content: ""; position: absolute; z-index: -1; pointer-events: none;
+    left: 0; right: 0; bottom: 0; top: calc(-120px - var(--pull-t, 0px));
+    background: var(--pane);
+    -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+    transition: opacity .2s ease;
+}
+:root:not(.summary-docked) .topbar { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root.summary-docked .topbar::before { opacity: 0; }
+@media (prefers-reduced-transparency: reduce) {
+    .topbar::before { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+/* štítek TEST jede při natažení záhlaví dolů spolu s ním */
+#envBadge { top: var(--pull-t, 0px) !important; }
+:root.pull-back #envBadge { transition: top .4s cubic-bezier(.2, .8, .2, 1); }

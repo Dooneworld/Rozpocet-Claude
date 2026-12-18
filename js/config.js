@@ -37,7 +37,44 @@
 
     window.APP_CONFIG = Object.assign({ environment: isProd ? "prod" : "test" }, isProd ? PROD : TEST);
 
-    // Testovací prostředí je na první pohled poznat: štítek „TEST“ v rohu a v názvu karty.
+    // Testovací prostředí je na první pohled poznat: štítek „TEST“ nahoře, „TEST ·“ v názvu karty a oranžová ikona karty.
+    function setTestIcon() {
+        const head = document.head;
+        if (!head) return;
+        const current = head.querySelector('link[rel="icon"]');
+        if (current && current.getAttribute("href") === TEST_ICON) return;
+        head.querySelectorAll('link[rel~="icon"]').forEach(function (l) { l.parentNode.removeChild(l); });
+        const link = document.createElement("link");
+        link.rel = "icon";
+        link.type = "image/svg+xml";
+        link.href = TEST_ICON;
+        head.appendChild(link);
+    }
+    const TEST_ICON = "icon-test.svg?v=2";
+
+    // Ikona a manifest pro „Přidat na plochu“ (iPhone/iPad bere apple-touch-icon, Android manifest).
+    // Prohlížeč si je přečte až ve chvíli přidání na plochu, proto stačí odkazy v hlavičce vyměnit hned
+    // při načtení. Testovací soubory mají jiné názvy, takže se nemíchají s mezipamětí ostré ikony.
+    // V ostré aplikaci (isProd) se nic nemění – zůstává modrá apple-touch-icon.png a manifest.webmanifest.
+    const TEST_TOUCH_ICON = "apple-touch-icon-test.png";
+    const TEST_MANIFEST = "manifest-test.webmanifest";
+    function setTestHomeScreen() {
+        const head = document.head;
+        if (!head) return;
+        head.querySelectorAll('link[rel="apple-touch-icon"], link[rel="apple-touch-icon-precomposed"]').forEach(function (l) {
+            if (l.getAttribute("href") !== TEST_TOUCH_ICON) l.setAttribute("href", TEST_TOUCH_ICON);
+        });
+        if (!head.querySelector('link[rel="apple-touch-icon"]')) {
+            const t = document.createElement("link");
+            t.rel = "apple-touch-icon";
+            t.href = TEST_TOUCH_ICON;
+            head.appendChild(t);
+        }
+        const m = head.querySelector('link[rel="manifest"]');
+        if (m && m.getAttribute("href") !== TEST_MANIFEST) m.setAttribute("href", TEST_MANIFEST);
+    }
+    if (!isProd && typeof document !== "undefined") setTestHomeScreen();
+
     if (!isProd && typeof document !== "undefined") {
         const mark = function () {
             if (document.getElementById("envBadge")) return;
@@ -50,6 +87,13 @@
                 "padding:3px 10px 4px;border-radius:0 0 6px 6px;pointer-events:none;opacity:.92");
             document.body.appendChild(b);
             if (document.title.indexOf("TEST") !== 0) document.title = "TEST · " + document.title;
+            // oranžová ikona na kartě prohlížeče (ostrá aplikace má dál modrou icon.svg)
+            // Prohlížeče si ikonu karty pamatují, proto se starý odkaz nahradí novým prvkem (pouhá změna href
+            // se v některých prohlížečích po obnovení stránky neprojeví).
+            setTestIcon();
+            setTestHomeScreen();
+            window.addEventListener("load", setTestIcon);
+            window.addEventListener("pageshow", setTestIcon);
         };
         if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", mark);
         else mark();
