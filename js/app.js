@@ -3212,7 +3212,10 @@
                 + `<button type="button" role="menuitem" class="ctx-item ctx-more" aria-haspopup="true" aria-expanded="false" title="Akce: ${esc(en.label)}" aria-label="Akce: ${esc(en.label)}">${svg("more")}</button>`
                 + `<div class="ctx-tray" role="group" aria-label="Akce: ${esc(en.label)}">${acts.map(actHtml).join("")}</div></div>`;
         };
-        menu.innerHTML = entries.map(en => en.sep ? `<div class="ctx-sep" role="separator"></div>`
+        // opts.header = { title, subtitle }: záhlaví nabídky (např. přihlášený uživatel a jeho role), nedá se vybrat
+        const headHtml = opts.header ? `<div class="ctx-head" role="presentation"><div class="ctx-head-title">${esc(opts.header.title)}</div>`
+            + (opts.header.subtitle ? `<div class="ctx-head-sub">${esc(opts.header.subtitle)}</div>` : "") + `</div>` : "";
+        menu.innerHTML = headHtml + entries.map(en => en.sep ? `<div class="ctx-sep" role="separator"></div>`
             : en.actions && en.actions.length ? rowHtml(en)
             : itemHtml(en)).join("");
         document.body.appendChild(menu);
@@ -5063,7 +5066,8 @@
             { label: "Exportovat rok" + yl + " do Excelu", value: "xlsx", icon: "sheet", disabled: !y || !y.budgets.length },
             { label: "Tisk / PDF – celý rok" + yl, value: "print", icon: "print", disabled: !y || !y.budgets.length }
         );
-        if (!local) entries.push({ label: "Načíst znovu ze serveru", value: "refresh", icon: "refresh" });
+        // ruční načtení ze serveru je jen pomůcka pro administrátora (data se jinak obnovují sama)
+        if (!local && store.isAdmin()) entries.push({ label: "Načíst znovu ze serveru", value: "refresh", icon: "refresh" });
         if (local) {
             entries.push({ sep: true },
                 { label: "Importovat zálohu…", value: "import", icon: "upload" },
@@ -5072,11 +5076,17 @@
         entries.push({ sep: true }, { label: "Nápověda", value: "help", icon: "help" }, { label: "Nastavení", value: "settings", icon: "settings" });
         if (!local) entries.push({ sep: true }, { label: "Odhlásit se", value: "signout", icon: "logout" });
         const r = $("menuBtn").getBoundingClientRect();
-        const choice = await popupMenu(entries, { x: r.right, y: r.bottom + 4, alignRight: true, returnFocus: $("menuBtn") });
+        // záhlaví: přihlášený uživatel (tučně) a jeho role (šedě)
+        const u = !local && store.user;
+        const header = u ? {
+            title: u.displayName || u.email || "",
+            subtitle: u.roleNames && u.roleNames.length ? u.roleNames.join(", ") : (u.isAdmin ? "Administrátor" : "bez role")
+        } : null;
+        const choice = await popupMenu(entries, { x: r.right, y: r.bottom + 4, alignRight: true, returnFocus: $("menuBtn"), header });
         if (choice === "export" && store.isAdmin()) exportJson();
         else if (choice === "xlsx") exportYearXlsx();
         else if (choice === "print") printYear();
-        else if (choice === "refresh") runSafe("Načteno ze serveru", () => store.refresh());
+        else if (choice === "refresh" && store.isAdmin()) runSafe("Načteno ze serveru", () => store.refresh());
         else if (choice === "import") $("importFile").click();
         else if (choice === "settings") { ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); }
         else if (choice === "help") openHelp();
