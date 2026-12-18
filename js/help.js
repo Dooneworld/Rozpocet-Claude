@@ -28,7 +28,7 @@
         {
             id: "tabs", view: "budget", needs: "budget", target: ".tab-budget.active, .tab-budget",
             title: "Záložky rozpočtů",
-            text: "Každá záložka je jeden rozpočet. Vidíte jen ty, ke kterým vám administrátor přidělil přístup. Rok přepnete tlačítkem s letopočtem. Pravým tlačítkem myši (na telefonu podržením prstu) na záložce otevřete nabídku rozpočtu."
+            text: "Každá záložka je jeden rozpočet. Vidíte jen ty, ke kterým máte přístup. Rok přepnete tlačítkem s letopočtem. Pravým tlačítkem myši (na telefonu podržením prstu) na záložce otevřete nabídku rozpočtu."
         },
         {
             id: "mode", view: "budget", needs: "editMode", target: "#editModeBtn",
