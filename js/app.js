@@ -2818,17 +2818,38 @@
         return last;
     }
 
+    /** Odkaz „Aktuální verze X“ v zápatí (otevře přehled verzí a změn). */
+    function versionLink() {
+        const v = window.BudgetChangelog && window.BudgetChangelog.current();
+        return v ? `<button type="button" class="link-btn foot-version" data-action="app-versions">Aktuální verze ${esc(v.version)}</button>` : "";
+    }
+
+    /** Okno uprostřed obrazovky: vydané verze a jejich změny, nejnovější nahoře. */
+    function versionsDialog() {
+        const C = window.BudgetChangelog;
+        if (!C) return;
+        const body = `<div class="versions">` + C.VERSIONS.map((v, i) => {
+            const date = C.fmtDate(v.date);
+            return `<section class="version-entry">
+                <h4>Verze ${esc(v.version)}${i === 0 ? ` <span class="version-current">aktuální</span>` : ""}${date ? ` <span class="muted">· ${esc(date)}</span>` : ""}</h4>
+                <ul>${v.changes.map(c => `<li>${esc(c)}</li>`).join("")}</ul>
+            </section>`;
+        }).join("") + `</div>`;
+        openDialog({ title: "Verze aplikace a změny", body });
+    }
+
     function renderFooter() {
         const el = $("lastBackup");
         if (store.mode === "remote") {
             const last = lastChange(currentBudget());
             $("footNote").innerHTML = `Přihlášen: <b>${esc(store.user.displayName || store.user.email)}</b> · data jsou sdílená v databázi, změny ostatních se zobrazují automaticky.`
                 + (last ? ` · Poslední změna rozpočtu: ${esc(fmtTime(last))}` : "")
-                + (currentBudget() && hasHistory() ? ` · <button type="button" class="link-btn" data-action="budget-history">Historie změn</button>` : "");
+                + " · " + versionLink();
             el.textContent = "";
             return;
         }
-        $("footNote").innerHTML = `Data jsou uložena jen v tomto prohlížeči. Pravidelně si je zálohujte přes <strong>☰ → Exportovat zálohu</strong>.`;
+        $("footNote").innerHTML = `Data jsou uložena jen v tomto prohlížeči. Pravidelně si je zálohujte přes <strong>☰ → Exportovat zálohu</strong>.`
+            + " · " + versionLink();
         if (meta.lastExport) {
             const d = new Date(meta.lastExport);
             el.textContent = "Poslední záloha: " + d.toLocaleString("cs-CZ") + (meta.changesSinceExport ? " · od té doby " + meta.changesSinceExport + " změn" : "");
@@ -5625,6 +5646,7 @@
             case "add-item": addItemDialog(id); break;
             case "edit-item": editItemDialog(id); break;
             case "budget-history": openBell("budget", null); break;
+            case "app-versions": versionsDialog(); break;
             case "open-bell": if (bell.open) closeBell(); else openBell(null); break;
             case "item-menu": itemMenu(id); break;
             case "settle-item": settleDialog(id); break;
