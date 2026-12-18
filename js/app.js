@@ -5539,5 +5539,52 @@
         }
     }
 
+    /* Přetažení stránky na telefonu za horní / dolní okraj: Safari má „gumu“ vypnutou (CSS overscroll-behavior),
+       místo ní se natahuje záhlaví nebo zápatí (--pull-t / --pull-b), takže pozadí za stránkou není nikdy vidět. */
+    function setupPullStretch() {
+        if (!window.matchMedia || !matchMedia("(pointer: coarse)").matches) return;
+        const root = document.documentElement;
+        const MAX = 150;
+        const rubber = d => MAX * (1 - Math.exp(-d / 260));
+        let active = false, mode = null, y0 = 0;
+        const reset = () => {
+            if (mode) {
+                root.classList.add("pull-back");
+                root.style.setProperty("--pull-t", "0px");
+                root.style.setProperty("--pull-b", "0px");
+            }
+            active = false; mode = null;
+        };
+        addEventListener("touchstart", e => {
+            active = e.touches.length === 1 && !document.querySelector("dialog[open]") && !document.body.classList.contains("bell-open");
+            mode = null;
+        }, { passive: true });
+        addEventListener("touchmove", e => {
+            if (!active) return;
+            if (e.touches.length !== 1) { reset(); return; }
+            const y = e.touches[0].clientY;
+            const se = document.scrollingElement || document.documentElement;
+            if (!mode) {
+                if (se.scrollTop <= 0) mode = "top";
+                else if (se.scrollTop + window.innerHeight >= se.scrollHeight - 1) mode = "bottom";
+                else return;
+                y0 = y;
+                root.classList.remove("pull-back");
+            }
+            const dy = y - y0;
+            if (mode === "top") {
+                if (dy < 0 && se.scrollTop > 0) { reset(); return; }
+                root.style.setProperty("--pull-t", Math.max(0, rubber(dy)).toFixed(1) + "px");
+            } else {
+                if (dy > 0 && se.scrollTop + window.innerHeight < se.scrollHeight - 1) { reset(); return; }
+                root.style.setProperty("--pull-b", Math.max(0, rubber(-dy)).toFixed(1) + "px");
+                se.scrollTop = se.scrollHeight;
+            }
+        }, { passive: true });
+        addEventListener("touchend", e => { if (!e.touches.length) reset(); }, { passive: true });
+        addEventListener("touchcancel", reset, { passive: true });
+    }
+    setupPullStretch();
+
     init();
 })();
