@@ -2422,7 +2422,8 @@
         { key: "changes", label: "Změny ve sledovaných rozpočtech a kapitolách" },
         { key: "spending", label: "Čerpání položky nebo zdroje přes práh" },
         { key: "new", label: "Nový rok nebo rozpočet" },
-        { key: "backup", label: "Neúspěšná noční záloha", admin: true }
+        { key: "backup", label: "Neúspěšná noční záloha", admin: true },
+        { key: "integrity", label: "Nový nález noční kontroly dat", admin: true }
     ];
     const NOTIFY_CHANNELS = ["email", "push"];
     const NOTIFY_DAYS = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"]; // 1 = pondělí (ISO)

@@ -351,6 +351,12 @@
             if (error) throw friendlyError(error);
             return data || 0;
         },
+        /** Spustí kontrolu konzistence dat hned (migrace 054); vrací { at, count, new_count }. */
+        async integrityRun() {
+            const { data, error } = await this.client.rpc("integrity_run");
+            if (error) throw friendlyError(error);
+            return data || { count: 0 };
+        },
         /** Jméno uživatele pro výpisy, nebo "" (pak se použije e-mail). */
         userName(userId) { return (userId && this.userNames && this.userNames.get(userId)) || ""; },
 

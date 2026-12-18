@@ -23,6 +23,10 @@ test("texty změn a událostí", () => {
     assert.equal(entryText({ t: "rights", what: "role_added", role: "Trenér" }), "Byla vám přidána role „Trenér“");
     assert.equal(entryText({ t: "new_year", year: 2027 }), "Založen rok 2027");
     assert.match(entryText({ t: "backup", detail: "https://x" }), /nepodařila.*https:\/\/x/);
+    assert.equal(entryText({ t: "integrity", count: 3, new_count: 1, samples: ["Kontrola 2026: Alokace výdajů přesahuje zdroje."] }),
+        "Noční kontrola dat: 1 nový nález (celkem 3). Kontrola 2026: Alokace výdajů přesahuje zdroje.");
+    assert.match(entryText({ t: "integrity", count: 5, new_count: 5, samples: ["a", "b", "c"] }),
+        /^Noční kontrola dat: 5 nových nálezů\. a · b · c Všechny nálezy: Nastavení → Notifikace → Stav odesílání\.$/);
 });
 
 test("čerpání ze zdroje bez duplicitního Vyčerpáno", () => {
