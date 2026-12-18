@@ -58,7 +58,7 @@
         {
             id: "overspent", view: "budget", needs: "allocation", target: ".item-row.is-over .settle-btn, .item-row.is-over, .settle-btn",
             title: "Přečerpaná alokace",
-            text: "Když je u položky <b>vyčerpáno víc, než bylo alokováno</b>, celý řádek zčervená. Co s tím: klepněte na zvýrazněnou částku ve sloupci <b>Alokováno</b> a v okně <b>Vyrovnat alokaci</b> vyberte jinou položku téže kapitoly – chybějící částka se vezme z její nevyčerpané alokace. Když nestačí, zbytek vezmete z další položky. Alokaci přečerpané položky lze jen navýšit. Pokud v kapitole nic nezbývá, domluvte se se správcem rozpočtu."
+            text: "Když je u položky <b>vyčerpáno víc, než bylo alokováno</b>, celý řádek zčervená. Co s tím: klepněte na zvýrazněnou částku ve sloupci <b>Alokováno</b> a v okně <b>Vyrovnat alokaci</b> vyberte kteroukoli jinou výdajovou položku rozpočtu – chybějící částka se vezme z její nevyčerpané alokace. Když nestačí, zbytek vezmete z další položky. Alokaci přečerpané položky lze jen navýšit. Pokud v rozpočtu nic nezbývá, domluvte se se správcem rozpočtu."
         },
         {
             id: "link", view: "budget", needs: "budget", target: ".item-row .more, .tab-budget.active",
@@ -138,6 +138,12 @@
                     id: "cervena",
                     q: "Proč je řádek červený?",
                     a: "Položka je <b>přečerpaná</b> – vyčerpáno je víc, než bylo alokováno. Pruhy čerpání mění barvu podle toho, kolik procent je vyčerpáno (od nastavené hranice oranžová, nad 100 % červená)."
+                },
+                {
+                    id: "vyrovnat",
+                    needs: "allocation",
+                    q: "Jak vyrovnat přečerpanou položku?",
+                    a: "Klepněte na zvýrazněnou částku ve sloupci <b>Alokováno</b>. V okně <b>Vyrovnat alokaci</b> vyberte kteroukoli jinou výdajovou položku rozpočtu (nabízejí se jen kapitoly, kde smíte měnit alokace). Chybějící částka se vezme z její nevyčerpané alokace, aby se nepřečerpala ona. Když nestačí, zbytek vezmete z další položky. Alokaci přečerpané položky lze jen navýšit."
                 },
                 {
                     id: "odkaz",

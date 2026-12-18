@@ -41,3 +41,8 @@ test("nápověda podle práv: čtenář nevidí dotazy k úpravám, správce za�
     assert.ok(!H.searchFaq("presouvat", { structure: false }).some(i => i.id === "presouvani"), "hledání respektuje práva");
     H.faqFor({}).forEach(g => assert.ok(g.items.length, "prázdná skupina se nevykreslí"));
 });
+
+test("nápověda: vyrovnání přečerpané položky jen pro ty, kdo mění alokace", () => {
+    assert.ok(!H.faqItems({ edit: true }).some(i => i.id === "vyrovnat"));
+    assert.ok(H.faqItems({ allocation: true }).some(i => i.id === "vyrovnat"));
+});

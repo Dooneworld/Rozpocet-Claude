@@ -911,7 +911,7 @@
             await this._withConflict("chapter", id, () => this._rpcData("set_chapter_final", { p_chapter: id, p_version: version, p_final: !!final },
                 b, live => M.setChapterFinal(live, id, final)));
         },
-        /** Vyrovná alokaci položky na vyčerpáno, rozdíl převede na položku otherId stejné kapitoly. */
+        /** Vyrovná alokaci položky na vyčerpáno, rozdíl převede na položku otherId (výdaje: z celého rozpočtu, zdroje: ze stejné kapitoly). */
         async settleItem(b, id, otherId) {
             this._dry(b, c => M.settleItem(c, id, otherId));
             const f = M.findItem(b, id), o = M.findItem(b, otherId);

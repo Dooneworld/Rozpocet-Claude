@@ -1560,7 +1560,7 @@ begin
     assert (select count(*) from change_log where entity_id in (a, bb) and field = 'allocated') = 2, 'historie vyrovnání';
     perform expect_error(format('select settle_item(%L, null, %L, null)', a, bb), 'RB400'); -- už vyrovnaná
     perform expect_error(format('select settle_item(%L, null, %L, null)', bb, a), 'RB400'); -- ani konečná, ani přečerpaná
-    perform expect_error(format('select settle_item(%L, null, %L, null)', c, x), 'RB400'); -- jiná kapitola
+    -- z jiné výdajové kapitoly téhož rozpočtu lze (053) – testy v 30_vyrovnani_z_rozpoctu.sql
     perform expect_error(format('select settle_item(%L, null, %L, null)', c, c), 'RB400');
     perform expect_error(format('select settle_item(%L, 999, %L, null)', c, bb), 'RB409');
     -- konečná C: přebytek 50 do B
