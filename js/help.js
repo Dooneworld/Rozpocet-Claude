@@ -33,7 +33,7 @@
         {
             id: "mode", view: "budget", needs: "editMode", target: "#editModeBtn",
             title: "Režim zobrazení a úprav",
-            text: "Ikona ukazuje, v jakém režimu jste. <b>Oko</b> znamená, že si rozpočet jen prohlížíte. Klepnutím na něj přepnete do <b>režimu úprav</b> – ikona se změní na <b>tužku</b> a objeví se tlačítka <b>+ Kapitola</b>, <b>+ Položka</b> a úchyty pro přesouvání. Dalším klepnutím se vrátíte k zobrazení. Volba se pamatuje u vašeho účtu."
+            text: "Ikona ukazuje, v jakém režimu jste. <b>Oko</b> znamená, že si rozpočet jen prohlížíte. Klepnutím na něj přepnete do <b>režimu úprav</b> – ikona se změní na <b>tužku</b> a objeví se tlačítka <b>+ Kapitola</b>, <b>+ Položka</b> a úchyty pro přesouvání. Dalším klepnutím se vrátíte k zobrazení. Po každém přihlášení začínáte v režimu zobrazení."
         },
         {
             id: "search", view: "budget", needs: "budget", target: "#searchInput",

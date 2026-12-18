@@ -20,6 +20,7 @@
     const ANNOUNCE_KEY = "rozpocet-csmp:announcement-hidden:v1"; // skryté oznámení (čas jeho poslední změny)
     const ACTIVITY_KEY = "rozpocet-csmp:activity:v1"; // poslední aktivita uživatele (sdílená mezi okny)
     const RELOAD_KEY = "rozpocet-csmp:version-reload"; // čas posledního automatického obnovení (sessionStorage)
+    const EDIT_SESSION_KEY = "rozpocet-csmp:edit-mode"; // režim úprav v této kartě (sessionStorage, do zavření karty)
     const PREFS_KEY = "rozpocet-csmp:prefs:v1"; // kopie osobního nastavení (u účtu od migrace 023) + userId, komu patří
     const THEMES = [
         { value: "system", label: "Podle systému", hint: "Řídí se nastavením telefonu nebo počítače." },
@@ -74,6 +75,11 @@
         } catch (e) {
             return null;
         }
+    }
+
+    function sessionGet(key) { try { return sessionStorage.getItem(key); } catch (e) { return null; } }
+    function sessionSet(key, value) {
+        try { if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, value); } catch (e) { /* nevadí */ }
     }
 
     function writeJson(key, value) {
@@ -134,7 +140,7 @@
     }
 
     /**
-     * Režim zobrazení / úprav (prefs.editMode, pamatuje se u účtu). V režimu zobrazení jsou skrytá tlačítka
+     * Režim zobrazení / úprav (prefs.editMode; po přihlášení a otevření aplikace vždy zobrazení, viz afterSignedIn). V režimu zobrazení jsou skrytá tlačítka
      * „+ Kapitola“, „+ Položka“ a „+ Podkapitola“ i celé řádky s nimi a úchyty pro přesouvání (move v renderChapter/renderItem). Tlačítko ukazuje, kam se přepne:
      * Ikona ukazuje AKTIVNÍ režim (uživatel 2026-12-18): oko = teď zobrazení (klik → úpravy), tužka = teď úpravy (klik → zobrazení).
      */
@@ -2854,6 +2860,7 @@
         try {
             // úvodní obrazovka až po ověření hesla (špatné heslo ji neukáže), data se načítají pod ní
             await store.signIn(email, password, showSplash);
+            sessionSet(EDIT_SESSION_KEY, null); // nové přihlášení začíná v režimu zobrazení
             $("authPassword").value = "";
             noteActivity(true);
             await afterSignedIn();
@@ -2877,6 +2884,9 @@
         sessionCollapsed = {};
         syncUserTheme();
         syncUserPrefs();
+        // po přihlášení a každém otevření aplikace vždy režim zobrazení (uživatel 2026-12-18); režim úprav vydrží
+        // jen obnovení stránky ve stejné kartě (např. automatické načtení nové verze)
+        prefs.editMode = sessionGet(EDIT_SESSION_KEY) === "1";
         // co otevřít (Nastavení → Zobrazení): Přehled aktuálního roku (výchozí), poslední, nebo pevně zvolený rok
         // a rozpočet; odkaz v adrese má přednost (níže openLink)
         const start = M.startTarget(prefs, new Date().getFullYear(), state().years.map(x => x.year));
@@ -5700,6 +5710,7 @@
         document.querySelectorAll(".toolbar [data-icon]").forEach(el => { el.innerHTML = lineIcon(el.getAttribute("data-icon")); });
         $("editModeBtn").addEventListener("click", () => {
             prefs.editMode = !prefs.editMode;
+            sessionSet(EDIT_SESSION_KEY, prefs.editMode ? "1" : null);
             savePrefs();
             render(); // úchyty pro přesouvání se kreslí jen v režimu úprav
         });
