@@ -73,7 +73,7 @@
 
     /**
      * Časté dotazy po skupinách. id slouží jako kotva. needs = dotaz se ukáže jen tomu, kdo danou věc má (faqFor):
-     * edit = smí něco měnit, structure = smí měnit strukturu (tlačítko režimu úprav), mutedIncome = vidí zašedlé Zdroje,
+     * edit = smí něco měnit, structure = smí měnit strukturu (tlačítko režimu úprav), incomeReadOnly = nesmí měnit Zdroje,
      * history / notify = má historii / notifikace.
      */
     const FAQ = [
@@ -96,10 +96,10 @@
                     a: "Okno položky se otevře jen tomu, kdo v ní smí něco změnit. Možné důvody: máte k rozpočtu jen <b>čtení</b>, v této kapitole vám role nedovoluje měnit částky, položka je zamčená, nebo je rok uzavřený. O změnu práv požádejte správce rozpočtu nebo administrátora."
                 },
                 {
-                    id: "zasedly-zdroj",
-                    needs: "mutedIncome",
-                    q: "Co znamená zašedlá část Zdroje se štítkem „jen ke čtení“?",
-                    a: "Zdroje (odkud jsou peníze) mění jen <b>správce rozpočtu</b> a <b>administrátor</b>. Ostatní je vidí zašedlé, aby bylo jasné, že je nemohou upravit. Kolik se ze zdrojů čerpá, se počítá samo z výdajových položek."
+                    id: "zdroje-bez-uprav",
+                    needs: "incomeReadOnly",
+                    q: "Proč nemůžu upravit Zdroje?",
+                    a: "Zdroje (odkud jsou peníze) mění jen <b>správce rozpočtu</b> a <b>administrátor</b>. Ostatní je vidí stejně jako výdaje, jen v nich nic nezmění. Kolik se ze zdrojů čerpá, se počítá samo z výdajových položek."
                 },
                 {
                     id: "chybi-pole",

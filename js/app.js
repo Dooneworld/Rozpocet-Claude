@@ -605,11 +605,8 @@
             layoutColumns(b);
             renderSummary(b);
             renderTree(b, "expense", $("expenseTree"));
+            // Zdroje mění jen správce rozpočtu a administrátor; ostatní je vidí stejně jako výdaje, jen bez úprav
             renderTree(b, "income", $("incomeTree"));
-            // zdroje mění jen správce rozpočtu a administrátor – ostatním je sekce zašedlá (jen ke čtení)
-            const incMuted = !store.managesBudget(b);
-            $("incomeTree").closest(".kind-section").classList.toggle("is-muted", incMuted);
-            $("incRo").hidden = !incMuted;
         }
     }
 
@@ -1407,7 +1404,7 @@
         return {
             edit: list.some(b => store.canEdit(b)),
             structure: list.some(b => canAddStructure(b)),
-            mutedIncome: list.some(b => !store.managesBudget(b)),
+            incomeReadOnly: list.some(b => !store.managesBudget(b)),
             history: hasHistory(),
             notify: store.mode === "remote" && !!(store.user && store.user.notifyReady)
         };
@@ -5269,8 +5266,8 @@
     /** Sešit Excel: u více rozpočtů úvodní list Přehled, pak list za každý rozpočet (vzorce, formátování, bez maker). */
     function exportXlsx(budgets, filename, scope) {
         const s = appSettings();
-        // sekce Zdroje zašedlá jako v aplikaci, pokud uživatel rozpočet nespravuje
-        const views = budgets.map(b => Object.assign(exportView(b), { mutedIncome: !store.managesBudget(b) }));
+        // Zdroje vypadají stejně jako výdaje (jako v aplikaci), i když je uživatel nemůže měnit
+        const views = budgets.map(exportView);
         const sheets = M.workbookSheets(views, ui.year, window.XlsxWriter.sheetNames,
             { title: M.appTitle(s), warnPercent: s && s.warnPercent, date: new Date(), author: exportAuthor() });
         const bytes = window.XlsxWriter.build(sheets);
