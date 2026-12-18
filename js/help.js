@@ -71,7 +71,11 @@
         return TOUR.filter(s => !s.needs || !!c[s.needs]);
     }
 
-    /** Časté dotazy po skupinách. id slouží jako kotva (#/napoveda a rozbalení konkrétního dotazu). */
+    /**
+     * Časté dotazy po skupinách. id slouží jako kotva. needs = dotaz se ukáže jen tomu, kdo danou věc má (faqFor):
+     * edit = smí něco měnit, structure = smí měnit strukturu (tlačítko režimu úprav), mutedIncome = vidí zašedlé Zdroje,
+     * history / notify = má historii / notifikace.
+     */
     const FAQ = [
         {
             title: "Proč nemůžu nic upravit",
@@ -93,11 +97,13 @@
                 },
                 {
                     id: "zasedly-zdroj",
+                    needs: "mutedIncome",
                     q: "Co znamená zašedlá část Zdroje se štítkem „jen ke čtení“?",
                     a: "Zdroje (odkud jsou peníze) mění jen <b>správce rozpočtu</b> a <b>administrátor</b>. Ostatní je vidí zašedlé, aby bylo jasné, že je nemohou upravit. Kolik se ze zdrojů čerpá, se počítá samo z výdajových položek."
                 },
                 {
                     id: "chybi-pole",
+                    needs: "edit",
                     q: "Proč v okně položky nevidím pole Vyčerpáno nebo některý sloupec?",
                     a: "Pole, která vaše role nesmí měnit, se v okně nezobrazují. Čerpání zadávají jen lidé s právem čerpání. Sloupce, které vám administrátor skryl, nevidíte ani v tabulce. Vlastní skryté sloupce si nastavíte v <b>Nastavení → Zobrazení</b>."
                 }
@@ -108,11 +114,13 @@
             items: [
                 {
                     id: "presouvani",
+                    needs: "structure",
                     q: "Proč se nedají přesouvat položky?",
                     a: "Úchyty pro přesouvání jsou jen v <b>režimu úprav</b>. Klepněte na ikonu oka vpravo vedle hledání (změní se na tužku) – objeví se úchyty na začátku řádků a tažením za ně přesunete položku nebo podkapitolu (i do jiné kapitoly). Tlačítko režimu vidí jen ten, kdo smí v rozpočtu měnit strukturu; bez toho práva přesouvat nelze."
                 },
                 {
                     id: "pridat",
+                    needs: "structure",
                     q: "Kde přidám kapitolu, podkapitolu nebo položku?",
                     a: "Přepněte se do <b>režimu úprav</b> (ikona oka u hledání se změní na tužku). Tlačítko <b>+ Kapitola</b> je u nadpisů Výdaje a Zdroje, <b>+ Položka</b> na konci každé kapitoly. Podkapitolu nebo položku na konkrétní místo vložíte z nabídky <b>⋯</b> u řádku."
                 },
@@ -143,11 +151,13 @@
             items: [
                 {
                     id: "notifikace",
+                    needs: "notify",
                     q: "Jak si zapnu upozornění?",
                     a: "V <b>☰ → Nastavení → Notifikace</b> vyberte, co sledovat (celý rozpočet nebo jen některé kapitoly), události a kanál – e-mail, push, nebo obojí. Vlastní změny se vám nehlásí. Na iPhonu fungují push oznámení jen v aplikaci přidané na plochu."
                 },
                 {
                     id: "historie",
+                    needs: "history",
                     q: "Kde zjistím, kdo co změnil?",
                     a: "Ikona hodin vpravo nahoře otevře <b>Novinky</b> (změny od vaší poslední návštěvy) a historii změn rozpočtu. Filtry nahoře zúží seznam na částky, strukturu nebo ostatní změny."
                 }
@@ -180,10 +190,16 @@
         }
     ];
 
-    /** Všechny dotazy v jednom seznamu (pro hledání a kotvy). */
-    function faqItems() {
+    /** Skupiny dotazů pro daného uživatele (ctx jako u tourSteps; bez ctx = vše). Prázdné skupiny vynechá. */
+    function faqFor(ctx) {
+        const ok = it => !ctx || !it.needs || !!ctx[it.needs];
+        return FAQ.map(g => ({ title: g.title, items: g.items.filter(ok) })).filter(g => g.items.length);
+    }
+
+    /** Dotazy (pro daného uživatele) v jednom seznamu – pro hledání a kotvy. */
+    function faqItems(ctx) {
         const out = [];
-        FAQ.forEach(g => g.items.forEach(it => out.push(Object.assign({ group: g.title }, it))));
+        faqFor(ctx).forEach(g => g.items.forEach(it => out.push(Object.assign({ group: g.title }, it))));
         return out;
     }
 
@@ -193,16 +209,16 @@
     }
 
     /** Dotazy, které odpovídají hledanému textu (všechna slova v otázce nebo odpovědi, bez HTML značek). */
-    function searchFaq(query) {
+    function searchFaq(query, ctx) {
         const words = fold(query).split(/\s+/).filter(Boolean);
-        if (!words.length) return faqItems();
-        return faqItems().filter(it => {
+        if (!words.length) return faqItems(ctx);
+        return faqItems(ctx).filter(it => {
             const hay = fold(it.q + " " + it.a.replace(/<[^>]*>/g, " ") + " " + it.group);
             return words.every(w => hay.indexOf(w) >= 0);
         });
     }
 
-    const api = { TOUR, tourSteps, FAQ, faqItems, searchFaq, fold };
+    const api = { TOUR, tourSteps, FAQ, faqFor, faqItems, searchFaq, fold };
 
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     else global.BudgetHelp = api;

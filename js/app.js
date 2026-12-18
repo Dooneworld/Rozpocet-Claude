@@ -159,10 +159,10 @@
     }
 
     /** Smí uživatel v aktuálním rozpočtu přidávat kapitoly, podkapitoly nebo položky (aspoň někde)? */
-    function canAddStructure() {
-        const b = currentBudget();
-        if (!b || !canEdit()) return false;
-        if (canManageBudget()) return true;
+    function canAddStructure(budget) {
+        const b = budget || currentBudget();
+        if (!b || !store.canEdit(b)) return false;
+        if (store.canManageBudget(b)) return true;
         return b.expense.concat(b.income).some(r => !M.isChapterFinal(r) && store.chapterRights(b, r.id).structure);
     }
 
@@ -1355,7 +1355,7 @@
     /** Stránka Nápověda: průvodce znovu, hledání a časté dotazy po skupinách (obsah v js/help.js). */
     function renderHelp() {
         const contact = (appSettings() || {}).adminContact;
-        const groups = H.FAQ.map(g => `
+        const groups = H.faqFor(helpContext()).map(g => `
             <section class="card help-group" data-help-group>
                 <h3>${esc(g.title)}</h3>
                 ${g.items.map(it => `
@@ -1384,7 +1384,7 @@
     function filterHelp(query) {
         const view = $("helpView");
         const q = String(query || "").trim();
-        const hits = new Set(H.searchFaq(q).map(it => it.id));
+        const hits = new Set(H.searchFaq(q, helpContext()).map(it => it.id));
         view.querySelectorAll("[data-faq]").forEach(el => {
             const on = hits.has(el.getAttribute("data-faq"));
             el.hidden = !on;
@@ -1399,6 +1399,19 @@
     // po dokončení nebo přeskočení se uloží prefs.tourDone k účtu; znovu ho spustí Nápověda.
 
     const tour = { steps: [], i: 0, root: null, target: null, prev: null, frame: 0 };
+
+    /** Co uživatel v otevřeném roce má – podle toho se ukazují dotazy v Nápovědě (js/help.js faqFor). */
+    function helpContext() {
+        const y = currentYear();
+        const list = y ? y.budgets : [];
+        return {
+            edit: list.some(b => store.canEdit(b)),
+            structure: list.some(b => canAddStructure(b)),
+            mutedIncome: list.some(b => !store.managesBudget(b)),
+            history: hasHistory(),
+            notify: store.mode === "remote" && !!(store.user && store.user.notifyReady)
+        };
+    }
 
     function tourContext() {
         const y = currentYear();

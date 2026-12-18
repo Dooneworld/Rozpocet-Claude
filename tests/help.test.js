@@ -26,3 +26,16 @@ test("nápověda: jedinečné kotvy, obsah a hledání bez diakritiky", () => {
     assert.equal(H.searchFaq("xyzzy").length, 0);
     assert.equal(H.searchFaq("  ").length, items.length);
 });
+
+test("nápověda podle práv: čtenář nevidí dotazy k úpravám, správce zašedlé Zdroje", () => {
+    const ids = ctx => H.faqItems(ctx).map(i => i.id);
+    const reader = ids({ edit: false, structure: false, mutedIncome: true, history: true, notify: true });
+    ["presouvani", "pridat", "chybi-pole"].forEach(id => assert.ok(reader.indexOf(id) < 0, "čtenář: " + id));
+    assert.ok(reader.indexOf("zasedly-zdroj") >= 0);
+    const manager = ids({ edit: true, structure: true, mutedIncome: false, history: true, notify: true });
+    assert.ok(manager.indexOf("zasedly-zdroj") < 0, "správce Zdroje zašedlé nevidí");
+    assert.ok(manager.indexOf("presouvani") >= 0);
+    assert.ok(ids({}).indexOf("notifikace") < 0, "bez notifikací ani dotaz na ně");
+    assert.ok(!H.searchFaq("presouvat", { structure: false }).some(i => i.id === "presouvani"), "hledání respektuje práva");
+    H.faqFor({}).forEach(g => assert.ok(g.items.length, "prázdná skupina se nevykreslí"));
+});
