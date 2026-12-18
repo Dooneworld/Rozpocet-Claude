@@ -1005,6 +1005,14 @@ dialog { max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-are
 .history-text { grid-column: 1; }
 .history-items li .btn { grid-column: 2; grid-row: 1 / span 2; }
 .link-btn { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-decoration: underline; }
+/* Aktuální verze v zápatí: podtržený odkaz ve stejné barvě jako ostatní text zápatí (ne modře) */
+.link-btn.foot-version { color: inherit; text-underline-offset: 2px; }
+/* Okno Verze aplikace a změny */
+.versions .version-entry + .version-entry { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.versions h4 { margin: 0 0 6px; font-size: 15px; }
+.versions ul { margin: 0; padding-left: 20px; }
+.versions li { margin: 3px 0; line-height: 1.45; }
+.version-current { display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--surface-2); color: var(--muted); vertical-align: 1px; }
 body.bell-open { overflow: hidden; }
 @media print { .bell-panel, .bell-backdrop, .tab-bell, .link-btn { display: none !important; } }
 
