@@ -58,7 +58,7 @@
         {
             id: "help", target: "#menuBtn",
             title: "Nápověda",
-            text: "Když si nebudete vědět rady, otevřete <b>☰ → Nápověda</b>. Najdete tam odpovědi na časté dotazy a tohoto průvodce znovu."
+            text: "Když si nebudete vědět rady, otevřete <b>☰ → Nápověda</b>. Najdete tam odpovědi na časté dotazy a tohoto průvodce."
         }
     ];
 
