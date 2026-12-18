@@ -1287,10 +1287,8 @@
             <div class="card settings-card">
                 <div class="settings-group">
                     <div class="account-name">${esc(store.user.displayName || store.user.email)}</div>
-                    <div class="account-sub">
-                        <span class="account-email">${store.user.displayName ? esc(store.user.email) : ""}</span>
-                        <span class="account-role">Moje role – ${store.user.roleNames.length ? `<b>${esc(store.user.roleNames.join(", "))}</b>` : `<span class="muted">bez role</span>`}</span>
-                    </div>
+                    ${store.user.displayName ? `<div class="account-email">${esc(store.user.email)}</div>` : ""}
+                    <div class="account-role">Moje role – ${store.user.roleNames.length ? `<b>${esc(store.user.roleNames.join(", "))}</b>` : `<span class="muted">bez role</span>`}</div>
                     ${store.user.roleNames.length ? "" : `<p class="settings-line muted">Požádejte administrátora o přidělení role.</p>`}
                     ${currentYear() ? `<div class="account-rights">
                         <p class="settings-line">Pro vybraný rok mám tato oprávnění:</p>
