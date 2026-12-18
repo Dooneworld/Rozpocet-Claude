@@ -75,12 +75,14 @@
             </div>
             <div class="toolbar">
                 <input type="search" id="searchInput" placeholder="Hledat položku nebo poznámku…" aria-label="Hledat">
+                <button type="button" class="btn btn-ghost tb-btn tb-all" id="searchAllBtn" aria-pressed="false" title="Hledat všude – ve všech rozpočtech roku, ke kterým máte přístup"><span class="tb-icon" data-icon="layers"></span><span class="tb-text">Hledat všude</span></button>
                 <button type="button" class="btn btn-ghost tb-btn" id="expandAllBtn" title="Rozbalit vše"><span class="tb-icon" data-icon="unfold"></span><span class="tb-text">Rozbalit vše</span></button>
                 <button type="button" class="btn btn-ghost tb-btn" id="collapseAllBtn" title="Sbalit vše"><span class="tb-icon" data-icon="fold"></span><span class="tb-text">Sbalit vše</span></button>
                 <button type="button" class="btn btn-ghost tb-btn tb-mode" id="editModeBtn" hidden></button>
             </div>
         </div>
         <div id="expenseTree" class="tree"></div>
+        <div id="searchResults" class="gsearch" aria-live="polite" hidden></div>
     </section>
 
     <section class="kind-section" aria-labelledby="incHead">

@@ -512,15 +512,18 @@
          * Rozpočty roku jen pro čtení (přehled celého roku, srovnání s minulým rokem) – nemění načtený rok.
          * Databáze (RLS) vydá jen rozpočty, ke kterým má uživatel přístup. Vrací strom kapitol s položkami.
          */
-        async yearBudgets(year) {
+        async yearBudgets(year, opts) {
             year = Number(year);
+            const full = !!(opts && opts.full); // i poznámky a vlastní sloupce (hledání napříč rozpočty)
             if (year === this.loadedYear) return (M.getYear(this.state, year) || { budgets: [] }).budgets;
             const budgets = await this._q(this.client.from("budgets").select("id, year, code, name, position, created_at").eq("year", year).order("position").order("created_at"));
             const ids = budgets.map(b => b.id);
             if (!ids.length) return [];
             const [chapters, items] = await Promise.all([
                 this._q(this.client.from("chapters").select("id, budget_id, parent_id, kind, name, position").in("budget_id", ids).order("position")),
-                this._q(this.client.from("items").select("id, chapter_id, name, allocated, spent, position").in("budget_id", ids).order("position"))
+                this._q(this.client.from("items").select("id, chapter_id, name, allocated, spent, position" + (full ? ", note, extra" : "")).in("budget_id", ids).order("position")),
+                // práva ke kapitolám toho roku: skryté sloupce se ve výsledcích hledání neukážou
+                full && !this.histYears.has(year) ? this._loadRightsOf(year) : null
             ]);
             const built = budgets.map(b => ({ id: b.id, code: b.code, name: b.name, expense: [], income: [] }));
             const budgetById = new Map(built.map(b => [b.id, b]));
@@ -535,7 +538,8 @@
             });
             items.forEach(r => {
                 const ch = byId.get(r.chapter_id);
-                if (ch) ch.items.push({ id: r.id, name: r.name, allocated: Number(r.allocated) || 0, spent: Number(r.spent) || 0 });
+                if (ch) ch.items.push(Object.assign({ id: r.id, name: r.name, allocated: Number(r.allocated) || 0, spent: Number(r.spent) || 0 },
+                    full ? { note: r.note || "", extra: Object.assign({}, r.extra || {}) } : {}));
             });
             return built;
         },

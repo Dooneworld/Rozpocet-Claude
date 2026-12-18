@@ -48,7 +48,7 @@
         {
             id: "search", view: "budget", needs: "budget", target: "#searchInput",
             title: "Hledání",
-            text: "Napište část názvu položky nebo poznámky a rozpočet se zúží jen na shody. Vedle jsou tlačítka <b>Rozbalit vše</b> a <b>Sbalit vše</b> pro kapitoly."
+            text: "Napište část názvu položky nebo poznámky a rozpočet se zúží jen na shody. Přepínačem <b>Hledat všude</b> hledáte ve všech rozpočtech roku najednou (i v minulých letech). Vedle jsou tlačítka <b>Rozbalit vše</b> a <b>Sbalit vše</b> pro kapitoly."
         },
         {
             id: "mode", view: "budget", needs: "editMode", target: "#editModeBtn",
@@ -122,6 +122,11 @@
         {
             title: "Práce s rozpočtem",
             items: [
+                {
+                    id: "hledat-vsude",
+                    q: "Jak najdu položku, když nevím, ve kterém rozpočtu je?",
+                    a: "V liště hledání u nadpisu Výdaje zapněte <b>Hledat všude</b> a napište část názvu, poznámky nebo hodnoty ve sloupci. Výsledky ze všech rozpočtů roku se seskupí podle rozpočtu, s číslem položky a částkami Alokováno a Vyčerpáno. Volbou <b>i minulé roky</b> prohledáte i starší roky. Klepnutím na výsledek se rozpočet otevře a položka se zvýrazní. Rozpočty, ke kterým nemáte přístup, se neprohledávají."
+                },
                 {
                     id: "presouvani",
                     needs: "structure",
