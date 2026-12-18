@@ -33,7 +33,7 @@
     --amt-tint: rgba(31, 95, 174, .03);
     /* vzhled „Sklo“: matné skleněné plochy (lišta, přehled, hledání) nad jemným barevným podkladem */
     --pane: rgba(255, 255, 255, .55);
-    --overscroll: #edf2fd; /* barva nad záhlavím při přetažení stránky (= vzhled záhlaví) */
+    --overscroll: #e8f1ff; /* barva nad záhlavím při přetažení stránky (= vzhled záhlaví) */
     --pane-edge: rgba(255, 255, 255, .85);
     --wash:
         radial-gradient(1100px 600px at 10% -10%, #cfe0fb 0%, transparent 60%),
@@ -81,7 +81,7 @@
         --glass-rim-glow: rgba(255, 255, 255, .06);
         --amt-tint: rgba(255, 255, 255, .02);
         --pane: rgba(20, 28, 44, .5);
-        --overscroll: #16223f;
+        --overscroll: #152255;
         --pane-edge: rgba(255, 255, 255, .09);
         --wash:
             radial-gradient(1000px 600px at 5% -10%, rgba(56, 110, 220, .35) 0%, transparent 60%),
@@ -127,7 +127,7 @@
     --glass-rim-glow: rgba(255, 255, 255, .06);
     --amt-tint: rgba(255, 255, 255, .02);
     --pane: rgba(20, 28, 44, .5);
-    --overscroll: #16223f;
+    --overscroll: #152255;
     --pane-edge: rgba(255, 255, 255, .09);
     --wash:
         radial-gradient(1000px 600px at 5% -10%, rgba(56, 110, 220, .35) 0%, transparent 60%),
@@ -1117,9 +1117,17 @@ body { min-height: 100vh; min-height: 100dvh; }
 /* Přetažení stránky dolů nahoře (iPhone): záhlaví pokračuje nad horní okraj, místo aby skončilo a ukázalo pozadí */
 .topbar::before {
     content: ""; position: absolute; left: 0; right: 0; bottom: 100%; height: 100vh;
-    background: var(--pane); pointer-events: none;
+    background: var(--overscroll); pointer-events: none;
 }
 .topbar { box-shadow: 0 8px 24px -16px rgba(15, 26, 42, .4); } /* bez světlé linky nahoře – navazuje na pokračování */
+/* Sklo záhlaví zůstává; jen horní okraj (pod stavovým řádkem) plynule přechází do barvy plochy nad záhlavím,
+   takže při přetažení není vidět hrana ani rozmazaný okraj skla. Barva --overscroll = barva skla nahoře. */
+:root:not(.summary-docked) .topbar {
+    background:
+        linear-gradient(to bottom, var(--overscroll) 0, var(--overscroll) env(safe-area-inset-top, 0px),
+            transparent calc(env(safe-area-inset-top, 0px) + 28px)),
+        var(--pane);
+}
 .year-picker { background: var(--pane); border: 1px solid var(--pane-edge); border-radius: 999px; padding: 4px 10px 4px 14px; box-shadow: 0 1px 0 rgba(255, 255, 255, .5) inset; }
 .year-picker:hover { background: var(--surface); }
 .topbar .icon-btn { border-radius: 999px; color: var(--muted); }
