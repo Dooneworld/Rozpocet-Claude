@@ -669,7 +669,7 @@
         btn.setAttribute("aria-expanded", "true");
         const choice = await popupMenu(entries, {
             x: right ? r.right : r.left, y: r.bottom + 4, alignRight: right, minWidth: r.width,
-            label: "Rok", returnFocus: btn, className: "year-menu dropdown"
+            label: "Rok", returnFocus: btn, className: "year-menu dropdown" + (hideYearBudgetEdits() ? " year-view" : "") // zobrazení: jen roky → užší
         });
         btn.classList.remove("open");
         btn.setAttribute("aria-expanded", "false");
