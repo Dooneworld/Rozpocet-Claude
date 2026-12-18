@@ -508,10 +508,12 @@ body.no-root-edit .kind-head .add-root { display: none; }
 .radio-row { display: flex; flex-wrap: wrap; column-gap: 48px; border-top: 1px solid var(--border); }
 .radio-row:first-of-type { border-top: 0; }
 .radio-row .radio { border-top: 0; }
-/* Účet: jméno a e-mail vlevo, oprávnění pro vybraný rok vpravo */
-.account-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 32px; }
-.account-grid .role-list { margin-bottom: 0; }
-@media (max-width: 640px) { .account-grid { grid-template-columns: 1fr; } }
+/* Účet: jméno, e-mail, role, oprávnění pro vybraný rok, Změnit heslo */
+.account-name { font-weight: 650; font-size: 1.15em; margin-bottom: 2px; }
+.account-email { color: var(--muted); overflow-wrap: anywhere; }
+.account-role { color: var(--muted); margin-bottom: 24px; }
+.account-rights .role-list { margin-bottom: 0; }
+.account-actions { margin: 28px 0 4px 20px; }
 .pref-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
 .pref-indent { padding-left: 32px; }
 .pref-line select.acc { max-width: 100%; }
