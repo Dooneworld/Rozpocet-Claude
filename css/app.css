@@ -1631,3 +1631,21 @@ body.view-mode #main { --base: 42px; --ind: 4px; --tgw: 22px; }
 .tour .tour-skip { background: transparent; color: var(--muted); padding-left: 0; }
 @media (prefers-reduced-motion: reduce) { .tour-spot { transition: none; } }
 @media print { .tour { display: none !important; } }
+
+/* Sklo záhlaví nese pseudo-prvek, který sahá i nad horní okraj obrazovky: Safari rozmazává okraj skla
+   (backdrop-filter) – takhle je ten okraj mimo obrazovku a při natažení záhlaví není vidět rozmazaná hrana. */
+.topbar::before {
+    content: ""; position: absolute; z-index: -1; pointer-events: none;
+    left: 0; right: 0; bottom: 0; top: calc(-120px - var(--pull-t, 0px));
+    background: var(--pane);
+    -webkit-backdrop-filter: blur(22px) saturate(180%); backdrop-filter: blur(22px) saturate(180%);
+    transition: opacity .2s ease;
+}
+:root:not(.summary-docked) .topbar { background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root.summary-docked .topbar::before { opacity: 0; }
+@media (prefers-reduced-transparency: reduce) {
+    .topbar::before { background: var(--surface); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+/* štítek TEST jede při natažení záhlaví dolů spolu s ním */
+#envBadge { top: var(--pull-t, 0px) !important; }
+:root.pull-back #envBadge { transition: top .4s cubic-bezier(.2, .8, .2, 1); }
