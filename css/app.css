@@ -878,6 +878,10 @@ dialog { max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-are
 .ctx-item.danger.active, .ctx-item.danger:hover:not(:disabled), .ctx-item.danger:focus-visible { background: var(--danger); color: var(--primary-text); }
 .ctx-icon { flex: 0 0 16px; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
 .ctx-sep { height: 1px; margin: 4px 6px; background: var(--border); }
+/* záhlaví nabídky ☰: jméno přihlášeného uživatele a role, na střed; pod ním větší mezera */
+.ctx-head { padding: 8px 12px 14px; text-align: center; overflow-wrap: anywhere; }
+.ctx-head-title { font-weight: 700; color: var(--text); }
+.ctx-head-sub { margin-top: 2px; font-weight: 400; font-size: .92em; color: var(--muted); }
 /* řádek nabídky s ikonovými tlačítky na konci (výběr roku: tužka, koš) */
 .ctx-row { display: flex; align-items: center; gap: 2px; }
 .ctx-row > .ctx-item:first-child { flex: 1; min-width: 0; }
