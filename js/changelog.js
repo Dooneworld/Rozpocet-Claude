@@ -14,16 +14,7 @@
             version: "1.0",
             date: "",
             changes: [
-                "První číslovaná verze aplikace Rozpočet ČSMP.",
-                "Rozpočty po letech s kapitolami, podkapitolami a položkami; částky Alokováno, Vyčerpáno a Zbývá.",
-                "Přehled roku s kartami rozpočtů a srovnáním s minulým rokem.",
-                "Role a oprávnění až na úroveň kapitol, zamykání položek a kapitol, uzavření roku.",
-                "Historie změn, upozornění e-mailem a v telefonu, odkazy přímo na rozpočet nebo položku.",
-                "Export do Excelu, vlastní sloupce a barvy kapitol, vzhled Sklo ve světlém i tmavém motivu.",
-                "Novinky v této verzi: Nápověda s častými dotazy a úvodní průvodce pro nové uživatele.",
-                "Rychlejší ukládání: změna se ukáže hned po potvrzení, ostatní se dočte na pozadí.",
-                "Animace znaku svazu při načítání a lepší ovládání na telefonu (lišta Uložit / Zrušit, přetažení stránky).",
-                "Zdroje vypadají stejně jako výdaje, hlavní kapitoly Zdrojů jsou zelené."
+                "První číslovaná verze aplikace Rozpočet ČSMP."
             ]
         }
     ];
