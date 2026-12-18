@@ -10,7 +10,7 @@
 # (GitHub pošle e-mail o neúspěšném běhu).
 #
 # Používá stejné tajné hodnoty jako denní záloha: SUPABASE_DB_URL (u test SUPABASE_DB_URL_TEST) a BACKUP_PASSPHRASE.
-# Edge Functions (supabase/functions/) se tímto NEnasazují, ty je dál potřeba nasadit ručně.
+# Edge Functions (supabase/functions/) nasazuje samostatný workflow nasazeni-funkci.yml.
 name: Migrace databáze
 
 on:
