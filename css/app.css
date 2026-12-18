@@ -1569,13 +1569,13 @@ body.view-mode #main { --base: 42px; --ind: 4px; --tgw: 22px; }
 
 /* ------------------------------------------------------------ Nápověda (☰ → Nápověda) */
 .help-intro { padding: 12px 16px; }
-.help-intro p { margin: 0 0 10px; }
-.help-intro-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.help-intro-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.help-intro-row .btn { flex: none; margin-left: auto; }
 .help-intro-row .btn { display: inline-flex; align-items: center; gap: 6px; }
 .help-intro-row .line-icon { width: 18px; height: 18px; }
 .help-intro-row .help-search {
-    flex: 1 1 220px; max-width: 420px; min-height: var(--tap); padding: 8px 12px 8px 42px; font: inherit; font-size: 16px;
-    border: 1px solid var(--pane-edge, var(--border)); border-radius: 999px; color: var(--text);
+    flex: 1 1 220px; min-width: 0; min-height: var(--tap); padding: 8px 12px 8px 42px; font: inherit; font-size: 16px;
+    border: 1px solid var(--border); border-radius: 999px; color: var(--text);
     background: var(--pane, var(--surface)) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e9ab0' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 14px 50% / 18px;
 }
 .help-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 12px; margin-top: 12px; align-items: start; }

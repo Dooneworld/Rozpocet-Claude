@@ -1361,10 +1361,9 @@
         $("helpView").innerHTML = `
             <h2>Nápověda</h2>
             <div class="card help-intro">
-                <p>Krátký průvodce vám ukáže Přehled roku, záložky rozpočtů, režim zobrazení a úprav, hledání, kopírování odkazů a notifikace.</p>
                 <div class="help-intro-row">
-                    <button type="button" class="btn btn-primary" data-action="start-tour">${lineIcon("play")}<span>Spustit úvodního průvodce</span></button>
                     <input type="search" id="helpSearch" class="help-search" placeholder="Hledat v nápovědě…" aria-label="Hledat v nápovědě" autocomplete="off">
+                    <button type="button" class="btn btn-primary" data-action="start-tour">${lineIcon("play")}<span>Spustit úvodního průvodce</span></button>
                 </div>
             </div>
             <div class="help-groups">${groups}</div>
