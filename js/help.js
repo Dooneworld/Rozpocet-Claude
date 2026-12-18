@@ -58,7 +58,7 @@
         {
             id: "help", target: "#menuBtn",
             title: "Nápověda",
-            text: "Když si nebudete vědět rady, otevřete <b>☰ → Nápověda</b>. Najdete tam odpovědi na časté dotazy (proč nejde něco upravit, co znamená zašedlá část, jak obnovit heslo) a tohoto průvodce znovu."
+            text: "Když si nebudete vědět rady, otevřete <b>☰ → Nápověda</b>. Najdete tam odpovědi na časté dotazy a tohoto průvodce znovu."
         }
     ];
 
