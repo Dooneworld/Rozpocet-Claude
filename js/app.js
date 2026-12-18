@@ -498,6 +498,7 @@
             ui.budget = b.code;
             ui.view = "budget";
             if (ui.search) { ui.search = ""; $("searchInput").value = ""; } // hledání by cíl mohlo skrýt
+            closeSearchPanel();
             linkFocus = { budget: budgetRef(b), item: null, chapter: null };
             let missing = "";
             if (t.item) {
@@ -579,6 +580,7 @@
         renderFooter();
         if (inSettings || inAdmin || inOverview || inHelp) {
             document.querySelectorAll(".kind-section, .summary, .toolbar").forEach(el => { el.hidden = true; });
+            closeSearchPanel();
             $("emptyState").hidden = true;
             layoutColumns(null);
             if (inSettings) renderSettings(); else if (inAdmin) renderAdmin(); else if (inHelp) renderHelp(); else renderOverview();
@@ -603,19 +605,8 @@
                     : `<p>Zatím tu nejsou žádné rozpočty.</p><p class="muted">Administrátor musí nejdřív založit rok a přidělit vám přístup.</p>`;
             }
         }
-        const global = has && globalSearchOn();
-        $("searchResults").hidden = !global;
-        $("expenseTree").hidden = global;
-        $("incomeTree").closest(".kind-section").hidden = !has || global;
-        $("summary").hidden = !has || global;
-        $("expHead").textContent = global ? "Hledání všude" : "Výdaje";
-        document.body.classList.toggle("global-search", global);
-        renderSearchAll();
-        if (global) {
-            layoutColumns(null);
-            updateSummaryCompact();
-            renderGlobalSearch();
-        } else if (has) {
+        if (searchPanelOpen) renderSearchPanel();
+        if (has) {
             layoutColumns(b);
             renderSummary(b);
             renderTree(b, "expense", $("expenseTree"));
@@ -937,12 +928,13 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => scheduleSummary(true));
 
     function matchesSearch(text) {
-        return !ui.search || String(text || "").toLowerCase().indexOf(ui.search) >= 0;
+        const q = treeSearch();
+        return !q || String(text || "").toLowerCase().indexOf(q) >= 0;
     }
 
     /** Vrátí true, pokud kapitola nebo něco v jejím podstromu odpovídá hledání. */
     function chapterMatches(ch) {
-        if (!ui.search) return true;
+        if (!treeSearch()) return true;
         if (matchesSearch(ch.name)) return true;
         if (ch.items.some(itemMatches)) return true;
         return ch.children.some(chapterMatches);
@@ -965,22 +957,49 @@
     const searchCache = new Map(); // rok → { at, budgets } (jiné než načtený rok; načtený se bere vždy čerstvý)
     let searchToken = 0;
 
-    function globalSearchOn() { return !!(ui.searchAll && ui.search); }
+    /** Text, podle kterého se filtruje strom rozpočtu (při „Hledat všude“ se strom nefiltruje, výsledky jsou v panelu). */
+    function treeSearch() { return ui.searchAll ? "" : ui.search; }
 
-    function renderSearchAll() {
-        const btn = $("searchAllBtn");
-        const on = !!ui.searchAll;
-        btn.classList.toggle("active", on);
-        btn.setAttribute("aria-pressed", String(on));
-        $("searchInput").placeholder = on ? "Hledat ve všech rozpočtech…" : "Hledat položku nebo poznámku…";
+    // Vyjížděcí panel pod lištou hledání (vzhled jako nabídky, šířka rozpočtu): nahoře volby
+    // „Hledat všude“ a „i minulé roky“, pod nimi výsledky ze všech rozpočtů.
+    let searchPanelOpen = false;
+
+    function openSearchPanel() {
+        if (searchPanelOpen) return;
+        searchPanelOpen = true;
+        $("searchPanel").hidden = false;
+        $("searchInput").setAttribute("aria-expanded", "true");
+        renderSearchPanel();
     }
 
-    function toggleSearchAll() {
-        ui.searchAll = !ui.searchAll;
-        if (!ui.searchAll) searchCache.clear();
-        saveUi();
-        render();
-        if (ui.searchAll && !ui.search) $("searchInput").focus();
+    function closeSearchPanel() {
+        if (!searchPanelOpen) return;
+        searchPanelOpen = false;
+        searchToken++;
+        $("searchPanel").hidden = true;
+        $("searchInput").setAttribute("aria-expanded", "false");
+    }
+
+    function renderSearchPanel() {
+        $("spAll").checked = !!ui.searchAll;
+        $("spPast").checked = !!ui.searchPast;
+        $("spPast").disabled = !ui.searchAll;
+        $("spPast").closest("label").classList.toggle("disabled", !ui.searchAll);
+        $("searchInput").placeholder = ui.searchAll ? "Hledat ve všech rozpočtech…" : "Hledat položku nebo poznámku…";
+        const box = $("searchResults");
+        if (!ui.searchAll) {
+            searchToken++;
+            box.innerHTML = `<p class="muted sp-hint">Shody se ukazují přímo v rozpočtu. Zaškrtněte <b>Hledat všude</b> pro hledání ve všech rozpočtech roku.</p>`;
+            box.removeAttribute("data-query");
+            return;
+        }
+        if (!ui.search) {
+            searchToken++;
+            box.innerHTML = `<p class="muted sp-hint">Napište, co hledat ve všech rozpočtech${ui.searchPast ? " včetně minulých let" : " roku " + esc(ui.year)}.</p>`;
+            box.removeAttribute("data-query");
+            return;
+        }
+        renderGlobalSearch();
     }
 
     /** Roky k prohledání: aktuální a s volbou „i minulé roky“ všechny starší (od nejnovějšího). */
@@ -1012,12 +1031,10 @@
         const token = ++searchToken;
         const query = ui.search;
         const years = searchYears();
-        const head = n => `<div class="gs-head">
-                <p class="muted">${n}</p>
-                <label class="gs-past"><input type="checkbox" class="gs-past-input"${ui.searchPast ? " checked" : ""}> i minulé roky</label>
-            </div>`;
-        if (!box.firstElementChild || box.getAttribute("data-query") !== query) box.innerHTML = head("Hledám…");
-        box.setAttribute("data-query", query);
+        const head = n => `<p class="muted gs-head">${n}</p>`;
+        const key = query + "|" + years.join(",");
+        if (box.getAttribute("data-query") !== key) box.innerHTML = head("Hledám…");
+        box.setAttribute("data-query", key);
         const groups = []; // { year, budgets: [{ budget, results }] }
         let total = 0, searched = 0, failed = "";
         for (const year of years) {
@@ -1062,12 +1079,12 @@
         };
         box.innerHTML = head(esc(summary) + (failed ? ` <span class="neg">Starší roky se nepodařilo načíst: ${esc(failed)}</span>` : ""))
             + groups.map(g => (years.length > 1 ? `<h3 class="gs-year">${esc(g.year)}</h3>` : "")
-                + g.budgets.map(x => `<section class="card gs-budget">
+                + g.budgets.map(x => `<section class="gs-budget">
                     <header class="gs-bhead"><b>${esc(x.budget.name)}</b><span class="muted">${x.results.length}</span></header>
                     ${cols}${x.results.map(r => row(g.year, r)).join("")}
                 </section>`).join("")).join("")
             + (!total && !ui.searchPast && state().years.some(y => y.year < ui.year)
-                ? `<p class="muted pad">Zkuste zapnout „i minulé roky“.</p>` : "");
+                ? `<p class="muted sp-hint">Zkuste zaškrtnout „i minulé roky“.</p>` : "");
     }
 
     let renderLocks = new Map(); // id kapitoly → zamčená kapitola nad ní (včetně ní), viz M.chapterLocks
@@ -1328,8 +1345,8 @@
         const info = infos[ch.id];
         const t = M.chapterTotals(ch);
         const b = currentBudget();
-        const collapsed = !ui.search && isCollapsed(b, ch.id);
-        const items = ch.items.map((it, i) => ({ it, i })).filter(x => !ui.search || itemMatches(x.it) || matchesSearch(ch.name));
+        const collapsed = !treeSearch() && isCollapsed(b, ch.id);
+        const items = ch.items.map((it, i) => ({ it, i })).filter(x => !treeSearch() || itemMatches(x.it) || matchesSearch(ch.name));
         const shownItems = new Set(items.map(x => x.i));
         const children = ch.children.filter(chapterMatches); // podkapitoly stojí mezi položkami (M.entries)
         const rights = store.chapterRights(b, info.root.id);
@@ -5910,16 +5927,29 @@
             savePrefs();
             render(); // úchyty pro přesouvání se kreslí jen v režimu úprav
         });
-        $("searchAllBtn").addEventListener("click", toggleSearchAll);
-        $("searchResults").addEventListener("change", e => {
-            if (e.target.classList.contains("gs-past-input")) { ui.searchPast = e.target.checked; saveUi(); renderGlobalSearch(); }
+        $("searchInput").addEventListener("focus", openSearchPanel);
+        $("searchInput").addEventListener("click", openSearchPanel);
+        $("searchInput").addEventListener("keydown", e => { if (e.key === "Escape" && searchPanelOpen) { e.preventDefault(); closeSearchPanel(); } });
+        $("searchPanel").addEventListener("keydown", e => { if (e.key === "Escape") { closeSearchPanel(); $("searchInput").focus(); } });
+        $("searchPanel").addEventListener("change", e => {
+            if (e.target.id === "spAll") {
+                ui.searchAll = e.target.checked;
+                if (!ui.searchAll) searchCache.clear();
+            } else if (e.target.id === "spPast") ui.searchPast = e.target.checked;
+            else return;
+            saveUi();
+            render(); // strom se při „Hledat všude“ nefiltruje
+        });
+        // klik mimo lištu a panel panel zavře
+        document.addEventListener("pointerdown", e => {
+            if (searchPanelOpen && !e.target.closest(".toolbar, #searchPanel")) closeSearchPanel();
         });
         $("expandAllBtn").addEventListener("click", () => setAllCollapsed(false));
         $("collapseAllBtn").addEventListener("click", () => setAllCollapsed(true));
         let searchTimer = null;
         $("searchInput").addEventListener("input", e => {
             clearTimeout(searchTimer);
-            searchTimer = setTimeout(() => { ui.search = e.target.value.trim().toLowerCase(); render(); }, 150);
+            searchTimer = setTimeout(() => { ui.search = e.target.value.trim().toLowerCase(); openSearchPanel(); render(); }, 150);
         });
         $("importFile").addEventListener("change", e => {
             const file = e.target.files && e.target.files[0];

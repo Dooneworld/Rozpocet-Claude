@@ -74,15 +74,20 @@
                 <button type="button" class="btn btn-primary btn-sm add-root" data-action="add-root" data-kind="expense">+ Kapitola</button>
             </div>
             <div class="toolbar">
-                <input type="search" id="searchInput" placeholder="Hledat položku nebo poznámku…" aria-label="Hledat">
-                <button type="button" class="btn btn-ghost tb-btn tb-all" id="searchAllBtn" aria-pressed="false" title="Hledat všude – ve všech rozpočtech roku, ke kterým máte přístup"><span class="tb-icon" data-icon="layers"></span><span class="tb-text">Hledat všude</span></button>
+                <input type="search" id="searchInput" placeholder="Hledat položku nebo poznámku…" aria-label="Hledat" aria-controls="searchPanel" aria-expanded="false" autocomplete="off">
                 <button type="button" class="btn btn-ghost tb-btn" id="expandAllBtn" title="Rozbalit vše"><span class="tb-icon" data-icon="unfold"></span><span class="tb-text">Rozbalit vše</span></button>
                 <button type="button" class="btn btn-ghost tb-btn" id="collapseAllBtn" title="Sbalit vše"><span class="tb-icon" data-icon="fold"></span><span class="tb-text">Sbalit vše</span></button>
                 <button type="button" class="btn btn-ghost tb-btn tb-mode" id="editModeBtn" hidden></button>
             </div>
+            <div id="searchPanel" class="search-panel" role="region" aria-label="Možnosti a výsledky hledání" hidden>
+                <div class="sp-opts">
+                    <label><input type="checkbox" id="spAll"> Hledat všude</label>
+                    <label><input type="checkbox" id="spPast"> i minulé roky</label>
+                </div>
+                <div id="searchResults" class="gsearch" aria-live="polite"></div>
+            </div>
         </div>
         <div id="expenseTree" class="tree"></div>
-        <div id="searchResults" class="gsearch" aria-live="polite" hidden></div>
     </section>
 
     <section class="kind-section" aria-labelledby="incHead">

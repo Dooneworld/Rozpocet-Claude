@@ -1664,27 +1664,45 @@ body.view-mode #main { --base: 42px; --ind: 4px; --tgw: 22px; }
 #envBadge { top: var(--pull-t, 0px) !important; }
 :root.pull-back #envBadge { transition: top .4s cubic-bezier(.2, .8, .2, 1); }
 
-/* ---------------------------------------------------------------- hledání všude (napříč rozpočty a roky)
-   Přepínač „Hledat všude“ v liště u nadpisu Výdaje: místo stromu jednoho rozpočtu výsledky ze všech
-   rozpočtů roku (volitelně i minulých let), seskupené podle rozpočtu. Klepnutí otevře položku odkazem. */
-.tb-all.active { background: color-mix(in srgb, var(--accent) 16%, var(--pane)); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent); }
-.tb-all.active .tb-text { font-weight: 600; }
-body.global-search .kind-head .add-root, body.global-search #expandAllBtn, body.global-search #collapseAllBtn { display: none !important; }
-.gsearch { display: flex; flex-direction: column; gap: 14px; }
-.gs-head { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
-.gs-head p { margin: 0; font-size: 14px; }
-.gs-past { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; white-space: nowrap; }
-.gs-year { font-size: 16px; margin: 8px 0 -4px; color: var(--muted); }
-.gs-budget { padding: 6px 0; overflow: hidden; }
-.gs-bhead { display: flex; align-items: baseline; gap: 10px; padding: 8px 16px 6px; font-size: 15px; color: var(--chap-text); }
-.gs-bhead .muted { font-size: 13px; }
-.gs-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 130px 130px; column-gap: 16px; align-items: center; padding: 8px 16px; }
-.gs-cols { font-size: 12px; font-weight: 600; color: var(--muted); padding-top: 2px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+/* ---------------------------------------------------------------- lišta hledání a vyjížděcí panel „Hledat všude“
+   Lišta u nadpisu Výdaje začíná na úrovni druhé karty přehledu („K rozdělení“); Rozbalit/Sbalit jsou jen ikony.
+   Pod lištou se vysune panel v šířce rozpočtu (vzhled jako nabídky): nahoře zaškrtávací „Hledat všude“
+   a „i minulé roky“, pod nimi výsledky ze všech rozpočtů roku seskupené podle rozpočtu. */
+.kind-head { position: relative; }
+.kind-head .toolbar { width: auto; flex: 0 1 calc((100% - 36px) * .75 + 24px); }
+.tb-btn .tb-icon { display: inline-flex; }
+.tb-btn .tb-text { display: none; }
+.tb-btn { width: 40px; padding: 0; justify-content: center; }
+@media (max-width: 900px) { .kind-head .toolbar { flex-basis: calc((100% - 12px) / 2); } }
+@media (max-width: 640px) { .kind-head .toolbar { flex-basis: 100%; width: 100%; } }
+.kind-head .toolbar input[type="search"] { flex: 1 1 0; }
+.search-panel {
+    position: absolute; z-index: 60; left: 0; right: 0; top: calc(100% + 6px);
+    max-height: min(70vh, 640px); overflow-y: auto; overscroll-behavior: contain;
+    padding: 6px; border: 1px solid var(--pane-edge); border-radius: 14px;
+    background: var(--surface); color: var(--text);
+    box-shadow: 0 10px 32px rgba(0, 0, 0, .16), 0 2px 6px rgba(0, 0, 0, .08);
+    animation: drop-in .16s ease-out; transform-origin: top center;
+}
+.search-panel[hidden] { display: none; }
+.sp-opts { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 8px 10px 10px; border-bottom: 1px solid var(--border); }
+.sp-opts label { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; cursor: pointer; }
+.sp-opts label.disabled { color: var(--muted); cursor: default; }
+.sp-opts input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
+.sp-hint { margin: 0; padding: 12px 10px 8px; font-size: 14px; }
+.gsearch { display: flex; flex-direction: column; }
+.gs-head { margin: 0; padding: 10px 10px 4px; font-size: 13px; }
+.gs-year { font-size: 13px; font-weight: 700; margin: 10px 10px 0; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.gs-budget { margin-top: 6px; }
+.gs-bhead { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px 4px; font-size: 14px; color: var(--chap-text); }
+.gs-bhead .muted { font-size: 12px; }
+.gs-row { display: grid; grid-template-columns: 64px minmax(0, 1fr) 130px 130px; column-gap: 16px; align-items: center; padding: 7px 10px; border-radius: 8px; }
+.gs-cols { font-size: 12px; font-weight: 600; color: var(--muted); padding-top: 0; padding-bottom: 2px; }
 .gs-cols .num, .gs-amt { text-align: right; }
-.gs-hit { color: inherit; text-decoration: none; border-top: 1px solid var(--border); }
-.gs-cols + .gs-hit { border-top: 0; }
-.gs-hit:hover, .gs-hit:focus-visible { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.gs-hit { color: inherit; text-decoration: none; }
+.gs-hit:hover, .gs-hit:focus-visible { background: var(--surface-2); outline: none; }
 .gs-hit.is-over { background: var(--danger-bg); }
+.gs-hit.is-over:hover, .gs-hit.is-over:focus-visible { background: color-mix(in srgb, var(--danger) 16%, var(--surface)); }
 .gs-num { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
 .gs-name { display: flex; flex-direction: column; min-width: 0; }
 .gs-title { overflow-wrap: anywhere; }
@@ -1697,8 +1715,9 @@ body.global-search .kind-head .add-root, body.global-search #expandAllBtn, body.
 .gs-amt small { display: none; }
 .gsearch mark { background: color-mix(in srgb, var(--warn) 35%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
 @media (max-width: 640px) {
+    .search-panel { max-height: 65vh; }
     .gs-cols { display: none; }
-    .gs-row { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "num name name" ". a s"; column-gap: 10px; row-gap: 6px; padding: 10px 14px; }
+    .gs-row { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "num name name" ". a s"; column-gap: 10px; row-gap: 6px; padding: 9px 10px; }
     .gs-num { grid-area: num; align-self: start; padding-top: 1px; }
     .gs-name { grid-area: name; }
     .gs-amt { display: flex; flex-direction: column; align-items: flex-end; font-size: 14px; }
@@ -1707,4 +1726,5 @@ body.global-search .kind-head .add-root, body.global-search #expandAllBtn, body.
     .gs-amt small { display: block; font-size: 11.5px; color: var(--muted); }
     .gs-amt small::after { content: " (Kč)"; }
 }
-@media print { .gs-head label { display: none; } }
+@media (prefers-reduced-motion: reduce) { .search-panel { animation: none; } }
+@media print { .search-panel { display: none !important; } }
