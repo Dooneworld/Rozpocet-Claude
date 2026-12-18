@@ -48,5 +48,5 @@ jobs:
         run: |
           for f in admin-users notify-send; do
             echo "▶ Nasazuji $f do projektu ${PROJECT_REF}"
-            supabase functions deploy "$f" --project-ref "$PROJECT_REF" --no-verify-jwt --use-api
+            supabase functions deploy "$f" --project-ref "$PROJECT_REF" --no-verify-jwt --use-api --yes
           done
