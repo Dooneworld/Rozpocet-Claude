@@ -511,7 +511,7 @@ body.no-root-edit .kind-head .add-root { display: none; }
 /* Účet: jméno, e-mail, role, oprávnění pro vybraný rok, Změnit heslo */
 .account-name { font-weight: 650; font-size: 1.15em; margin-bottom: 2px; }
 .account-email { color: var(--muted); overflow-wrap: anywhere; }
-.account-role { margin: 18px 0 16px; }
+.account-role { color: var(--muted); margin-bottom: 24px; }
 .account-rights .role-list { margin-bottom: 0; }
 .account-actions { margin: 28px 0 4px 20px; }
 .pref-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
