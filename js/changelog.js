@@ -12,7 +12,7 @@
     const VERSIONS = [
         {
             version: "1.0",
-            date: "",
+            date: "2026-12-18",
             changes: [
                 "První číslovaná verze aplikace Rozpočet ČSMP."
             ]
