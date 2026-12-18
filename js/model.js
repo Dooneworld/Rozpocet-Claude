@@ -2351,7 +2351,7 @@
     const PREF_HIDDEN_KEYS = ["allocated", "spent", "remaining", "note"]; // + "col:<název sloupce>"
     const PREFS_DEFAULTS = Object.freeze({
         start: "overview", startV: 2, startYear: null, startBudget: null, lastYear: null, lastBudget: null,
-        expand: "last", density: "normal", editMode: false, collapsed: {}, hidden: {}, historyFilters: {}
+        expand: "last", density: "normal", editMode: false, tourDone: false, collapsed: {}, hidden: {}, historyFilters: {}
     });
     const PREFS_MAX_BUDGETS = 60; // kolik rozpočtů si pamatuje sbalení kapitol (nejstarší se zapomínají)
 
@@ -2394,6 +2394,7 @@
             expand: r.expand === "main" || r.expand === "all" ? r.expand : d.expand,
             density: PREF_DENSITIES.indexOf(r.density) >= 0 ? r.density : d.density,
             editMode: r.editMode === true,
+            tourDone: r.tourDone === true, // úvodní průvodce už proběhl (nebo ho uživatel přeskočil)
             collapsed, hidden, historyFilters
         };
     }
@@ -2607,6 +2608,7 @@
         if (!t) return "";
         if (t.view === "settings") return "#/nastaveni";
         if (t.view === "admin") return "#/administrace";
+        if (t.view === "help") return "#/napoveda";
         const year = t.year === null || t.year === undefined || t.year === "" ? NaN : Number(t.year);
         if (!Number.isInteger(year) || year < 1000 || year > 9999) return "";
         if (t.view === "overview") return "#/" + year + "/prehled";
@@ -2629,6 +2631,7 @@
         }
         if (parts[0] === "nastaveni" && parts.length === 1) return { view: "settings" };
         if (parts[0] === "administrace" && parts.length === 1) return { view: "admin" };
+        if (parts[0] === "napoveda" && parts.length === 1) return { view: "help" };
         if (!/^\d{4}$/.test(parts[0] || "")) return null;
         const year = Number(parts[0]);
         if (parts.length === 1) return { view: "budget", year, budget: null };

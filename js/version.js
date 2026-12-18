@@ -12,7 +12,7 @@
 
     /** Soubory, jejichž změna znamená novou verzi ('./' = index.html; knihovna v js/vendor má verzi v názvu, takže se změní index.html). */
     const FILES = ["./", "sw.js", "css/app.css", "js/config.js", "js/theme-init.js", "js/model.js",
-        "js/xlsx.js", "js/drafts.js", "js/version.js", "js/store-local.js", "js/store-supabase.js", "js/app.js"];
+        "js/xlsx.js", "js/drafts.js", "js/help.js", "js/version.js", "js/store-local.js", "js/store-supabase.js", "js/app.js"];
 
     /** Jak často nejvýš se ptát serveru (kontroluje se i při návratu na kartu). */
     const MIN_INTERVAL = 60 * 1000;

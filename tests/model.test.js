@@ -588,6 +588,9 @@ test("osobní nastavení: normalizace, start, výchozí sbalení", () => {
     // režim zobrazení / úprav: výchozí zobrazení, úpravy jen při výslovném true
     assert.equal(M.normalizePrefs({}).editMode, false);
     assert.equal(M.normalizePrefs({ editMode: true }).editMode, true);
+    assert.equal(M.normalizePrefs({}).tourDone, false, "úvodní průvodce zatím neproběhl");
+    assert.equal(M.normalizePrefs({ tourDone: true }).tourDone, true);
+    assert.equal(M.normalizePrefs({ tourDone: "ano" }).tourDone, false);
     assert.equal(M.normalizePrefs({ editMode: "ano" }).editMode, false);
     assert.deepEqual(M.startTarget(p, 2027), { view: "budget", year: 2027, budget: "SVAZ" });
     // výchozí start = Přehled aktuálního roku; když rok ještě není, nejnovější
@@ -906,6 +909,7 @@ test("odkaz v adrese: rok, rozpočet, položka, kapitola a zpět", () => {
         [{ view: "budget", year: 2026, budget: null }, "#/2026"],
         [{ view: "settings" }, "#/nastaveni"],
         [{ view: "admin" }, "#/administrace"],
+        [{ view: "help" }, "#/napoveda"],
         [{ view: "budget", year: 2026, budget: "a b/č" }, "#/2026/a%20b%2F%C4%8D"]
     ];
     cases.forEach(([t, h]) => {
