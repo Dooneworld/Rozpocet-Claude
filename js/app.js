@@ -1363,10 +1363,11 @@
             <div class="card help-intro">
                 <div class="help-intro-row">
                     <input type="search" id="helpSearch" class="help-search" placeholder="Hledat v nápovědě…" aria-label="Hledat v nápovědě" autocomplete="off">
-                    <button type="button" class="btn btn-primary" data-action="start-tour">${lineIcon("play")}<span>Spustit úvodního průvodce</span></button>
+                    <button type="button" class="btn btn-primary help-tour-top" data-action="start-tour">${lineIcon("play")}<span>Spustit úvodního průvodce</span></button>
                 </div>
             </div>
             <div class="help-groups">${groups}</div>
+            <div class="help-tour-bottom"><button type="button" class="btn btn-primary" data-action="start-tour">${lineIcon("play")}<span>Spustit úvodního průvodce</span></button></div>
             <p class="help-empty muted" id="helpEmpty" hidden>Nic jsme nenašli. Zkuste jiné slovo${contact ? " nebo se obraťte na administrátora" : ""}.</p>
             <p class="help-contact muted">${contact
                 ? `Nenašli jste odpověď? Obraťte se na administrátora: ${contactHtml(contact)}`

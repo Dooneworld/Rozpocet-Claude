@@ -1,7 +1,7 @@
 // Service worker: aplikace funguje i bez připojení. Strategie „nejdřív síť, při výpadku cache“,
 // takže nová verze se projeví hned po načtení a stará zůstane jako záloha offline. Požadavek obchází
 // mezipaměť prohlížeče (cache: "no-cache" = vždy ověřit u serveru), aby se nepoužil starý CSS/JS.
-const CACHE = "rozpocet-csmp-v98";
+const CACHE = "rozpocet-csmp-v99";
 const FILES = ["./", "index.html", "css/app.css", "js/config.js", "js/theme-init.js", "js/vendor/supabase-2.119.0.js", "js/model.js", "js/xlsx.js", "js/drafts.js", "js/help.js", "js/version.js", "js/store-local.js", "js/store-supabase.js", "js/app.js", "manifest.webmanifest", "icon.svg", "icon-test.svg", "manifest-test.webmanifest", "apple-touch-icon-test.png", "icon-192.png", "logo-csmp-znak.png"];
 
 self.addEventListener("install", e => {

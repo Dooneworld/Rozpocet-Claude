@@ -1593,6 +1593,14 @@ body.view-mode #main { --base: 42px; --ind: 4px; --tgw: 22px; }
 .help-item summary:hover { color: var(--accent); }
 .help-answer { padding: 0 0 12px 22px; line-height: 1.5; }
 .help-empty, .help-contact { margin: 12px 4px; }
+/* telefon: tlačítko průvodce až pod dotazy, uprostřed (nahoře zůstane jen hledání) */
+.help-tour-bottom { display: none; justify-content: center; margin: 16px 0 4px; }
+.help-tour-bottom .btn { display: inline-flex; align-items: center; gap: 6px; }
+.help-tour-bottom .line-icon { width: 18px; height: 18px; }
+@media (max-width: 640px) {
+    .help-intro-row .help-tour-top { display: none; }
+    .help-tour-bottom { display: flex; }
+}
 
 /* ------------------------------------------------------------ úvodní průvodce */
 .tour { position: fixed; inset: 0; z-index: 900; }
