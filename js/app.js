@@ -5254,8 +5254,8 @@
         // Záloha JSON obsahuje data všech rozpočtů – nabízí se jen administrátorovi (v lokálním režimu je jím uživatel vždy).
         if (store.isAdmin()) entries.push({ label: "Exportovat zálohu (JSON)", value: "export", icon: "download" });
         entries.push(
-            { label: "Exportovat rok" + yl + " do Excelu", value: "xlsx", icon: "sheet", disabled: !y || !y.budgets.length },
-            { label: "Tisk / PDF – celý rok" + yl, value: "print", icon: "print", disabled: !y || !y.budgets.length }
+            { label: "Exportovat rok" + yl, value: "xlsx", icon: "sheet", disabled: !y || !y.budgets.length },
+            { label: "Tisk – celý rok" + yl, value: "print", icon: "print", disabled: !y || !y.budgets.length }
         );
         // ruční načtení ze serveru je jen pomůcka pro administrátora (data se jinak obnovují sama)
         if (!local && store.isAdmin()) entries.push({ label: "Načíst znovu ze serveru", value: "refresh", icon: "refresh" });
