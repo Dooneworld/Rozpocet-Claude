@@ -1416,6 +1416,8 @@
             year: !!y,
             budget: !!(y && y.budgets.length),
             editMode: !!(y && y.budgets.length && canAddStructure()),
+            allocation: !!(y && y.budgets.some(b => store.canEdit(b)
+                && b.expense.some(r => !M.isChapterFinal(r) && store.chapterRights(b, r.id).allocated))),
             history: hasHistory(),
             notify: store.mode === "remote" && !!(store.user && store.user.notifyReady)
         };

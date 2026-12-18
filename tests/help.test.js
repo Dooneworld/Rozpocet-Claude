@@ -3,10 +3,12 @@ const assert = require("node:assert/strict");
 const H = require("../js/help.js");
 
 test("průvodce: kroky podle toho, co uživatel má", () => {
-    const all = H.tourSteps({ year: true, budget: true, editMode: true, history: true, notify: true }).map(s => s.id);
-    assert.deepEqual(all, ["welcome", "overview", "tabs", "year", "history", "notify", "search", "mode", "link", "help"]);
+    const all = H.tourSteps({ year: true, budget: true, editMode: true, allocation: true, history: true, notify: true }).map(s => s.id);
+    assert.deepEqual(all, ["welcome", "overview", "tabs", "year", "history", "notify", "search", "mode", "overspent", "link", "help"]);
+    assert.equal(all.indexOf("overspent"), 8, "přečerpaná alokace je 9. krok");
     const reader = H.tourSteps({ year: true, budget: true, history: true, notify: true }).map(s => s.id);
     assert.ok(reader.indexOf("mode") < 0, "bez práva měnit strukturu se režim úprav nevysvětluje");
+    assert.ok(reader.indexOf("overspent") < 0, "kdo nemění alokace, krok o přečerpání nevidí");
     assert.deepEqual(H.tourSteps({}).map(s => s.id), ["welcome", "help"], "bez rozpočtů jen úvod a nápověda");
     H.TOUR.forEach(s => { assert.ok(s.title && s.text, s.id); });
 });

@@ -56,6 +56,11 @@
             text: "Ikona ukazuje, v jakém režimu jste. <b>Oko</b> znamená, že si rozpočet jen prohlížíte. Klepnutím na něj přepnete do <b>režimu úprav</b> – ikona se změní na <b>tužku</b> a objeví se tlačítka <b>+ Kapitola</b>, <b>+ Položka</b> a úchyty pro přesouvání. Dalším klepnutím se vrátíte k zobrazení. Po každém přihlášení začínáte v režimu zobrazení."
         },
         {
+            id: "overspent", view: "budget", needs: "allocation", target: ".item-row.is-over .settle-btn, .item-row.is-over, .settle-btn",
+            title: "Přečerpaná alokace",
+            text: "Když je u položky <b>vyčerpáno víc, než bylo alokováno</b>, celý řádek zčervená. Co s tím: klepněte na zvýrazněnou částku ve sloupci <b>Alokováno</b> a v okně <b>Vyrovnat alokaci</b> vyberte jinou položku téže kapitoly – chybějící částka se vezme z její nevyčerpané alokace. Když nestačí, zbytek vezmete z další položky. Alokaci přečerpané položky lze jen navýšit. Pokud v kapitole nic nezbývá, domluvte se se správcem rozpočtu."
+        },
+        {
             id: "link", view: "budget", needs: "budget", target: ".item-row .more, .tab-budget.active",
             title: "Kopírovat odkaz",
             text: "Tři tečky <b>⋯</b> na konci řádku položky nebo kapitoly nabízejí <b>Kopírovat odkaz</b> (na telefonu stačí řádek podržet). Odkaz pošlete kolegovi e-mailem nebo zprávou a otevře se mu přímo na tomto místě, pokud má k rozpočtu přístup. Odkaz na celý rozpočet je v nabídce záložky."
