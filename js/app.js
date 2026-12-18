@@ -159,6 +159,12 @@
         btn.setAttribute("aria-pressed", String(edit));
     }
 
+    /**
+     * Skrýt přidávání a správu rozpočtů a roků („+“ u záložek rozpočtů, „Nový rok…“ a tužka/zámek/koš v nabídce roku)?
+     * Ano v režimu zobrazení – ale jen tomu, kdo má přepínač režimu (jinak by se k nim nedostal); prázdný stav bez rozpočtu/roku tlačítka nechává.
+     */
+    function hideYearBudgetEdits() { return !prefs.editMode && canAddStructure(); }
+
     /** Smí uživatel v aktuálním rozpočtu přidávat kapitoly, podkapitoly nebo položky (aspoň někde)? */
     function canAddStructure(budget) {
         const b = budget || currentBudget();
@@ -630,7 +636,8 @@
      * Uzavřený rok je zašedlý, ale dá se vybrat k prohlížení; ostatní u něj vidí jen neaktivní zámek.
      */
     function yearEntries() {
-        const manage = store.canManageYears();
+        const hide = hideYearBudgetEdits(); // režim zobrazení: jen výběr roku
+        const manage = store.canManageYears() && !hide;
         // nejnovější rok nahoře (sestupně podle čísla roku)
         const entries = state().years.slice().sort((a, b) => b.year - a.year).map(y => ({
             label: String(y.year), value: "y:" + y.year, icon: false, current: y.year === ui.year, muted: !!y.locked,
@@ -643,7 +650,7 @@
                     { value: "d:" + y.year, icon: "trash", label: "Smazat rok " + y.year }
                 ] : []
         }));
-        if (canCreate()) entries.push({ label: "Nový rok…", value: "new-year", icon: "plus" });
+        if (canCreate() && !hide) entries.push({ label: "Nový rok…", value: "new-year", icon: "plus" });
         return entries;
     }
 
@@ -662,7 +669,7 @@
         btn.setAttribute("aria-expanded", "true");
         const choice = await popupMenu(entries, {
             x: right ? r.right : r.left, y: r.bottom + 4, alignRight: right, minWidth: r.width,
-            label: "Rok", returnFocus: btn, className: "year-menu dropdown"
+            label: "Rok", returnFocus: btn, className: "year-menu dropdown" + (hideYearBudgetEdits() ? " year-view" : "") // zobrazení: jen roky → užší
         });
         btn.classList.remove("open");
         btn.setAttribute("aria-expanded", "false");
@@ -697,7 +704,7 @@
         const overviewTab = y ? `<button type="button" role="tab" class="tab tab-overview${inOverview ? " active" : ""}" aria-selected="${inOverview}" data-action="open-overview" aria-label="Přehled roku${y ? " " + esc(y.year) : ""}" title="Přehled roku – souhrn všech rozpočtů a srovnání s minulým rokem">
                 <span class="tab-code">${lineIcon("chart")}</span></button>` : "";
         $("budgetTabs").innerHTML = overviewTab + tabs
-            + (y && canCreate() && !yearLocked() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
+            + (y && canCreate() && !yearLocked() && !hideYearBudgetEdits() ? `<button type="button" class="tab tab-add" data-action="add-budget" title="Přidat rozpočet">+</button>` : "")
             ;
         $("adminSlot").innerHTML = (showAdmin ? `<button type="button" role="tab" class="tab tab-admin${inAdmin ? " active" : ""}" aria-selected="${inAdmin}" data-action="open-admin" aria-label="Administrace" title="Administrace">
                 ${lineIcon("shield")}<span class="tab-text"><span class="tab-code">Administrace</span><span class="tab-name">Role a práva</span></span></button>` : "");
