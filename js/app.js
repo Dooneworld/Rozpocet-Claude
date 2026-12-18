@@ -989,7 +989,7 @@
         const box = $("searchResults");
         if (!ui.searchAll) {
             searchToken++;
-            box.innerHTML = `<p class="muted sp-hint">Shody se ukazují přímo v rozpočtu. Zaškrtněte <b>Hledat všude</b> pro hledání ve všech rozpočtech roku.</p>`;
+            box.innerHTML = `<p class="muted sp-hint">Shody se ukazují přímo v rozpočtu. Zapněte <b>Hledat všude</b> pro hledání ve všech rozpočtech roku.</p>`;
             box.removeAttribute("data-query");
             return;
         }
@@ -1084,7 +1084,7 @@
                     ${cols}${x.results.map(r => row(g.year, r)).join("")}
                 </section>`).join("")).join("")
             + (!total && !ui.searchPast && state().years.some(y => y.year < ui.year)
-                ? `<p class="muted sp-hint">Zkuste zaškrtnout „i minulé roky“.</p>` : "");
+                ? `<p class="muted sp-hint">Zkuste zapnout „I minulé roky“.</p>` : "");
     }
 
     let renderLocks = new Map(); // id kapitoly → zamčená kapitola nad ní (včetně ní), viz M.chapterLocks
