@@ -1,0 +1,209 @@
+/*
+ * Rozpočet ČSMP – obsah nápovědy a úvodního průvodce (bez DOM).
+ *
+ * Stránka Nápověda (menu ☰ → Nápověda, adresa #/napoveda) ukazuje časté dotazy po skupinách.
+ * Úvodní průvodce se ukáže novému uživateli po prvním přihlášení (po změně dočasného hesla) a dá se
+ * kdykoli spustit znovu z Nápovědy. Kroky průvodce ukazují na prvky stránky (CSS selektor); krok,
+ * jehož prvek uživatel nemá (např. bez práva měnit strukturu), se vynechá. Vykreslení je v js/app.js.
+ * Texty jsou HTML (jen <b>, <i>, <br>) – píšou je vývojáři, ne uživatelé.
+ */
+(function (global) {
+    "use strict";
+
+    /**
+     * Kroky průvodce. view = pohled, který se pro krok otevře ("overview" | "budget"); target = prvek, na který krok
+     * ukazuje (bez něj nebo když prvek není vidět, je karta uprostřed); needs = podmínka z kontextu (tourSteps).
+     */
+    const TOUR = [
+        {
+            id: "welcome",
+            title: "Vítejte v Rozpočtu ČSMP",
+            text: "Za minutu vám ukážeme, kde co najdete. Průvodce můžete kdykoli přeskočit a později ho spustit znovu v nabídce <b>☰ → Nápověda</b>."
+        },
+        {
+            id: "overview", view: "overview", needs: "year", target: ".tab-overview",
+            title: "Přehled roku",
+            text: "Ikona grafu vlevo otevře souhrn všech rozpočtů roku, ke kterým máte přístup: kolik je alokováno a vyčerpáno, srovnání s minulým rokem a co si zaslouží pozornost. Kliknutím na kartu rozpočtu ho otevřete."
+        },
+        {
+            id: "tabs", view: "budget", needs: "budget", target: ".tab-budget.active, .tab-budget",
+            title: "Záložky rozpočtů",
+            text: "Každá záložka je jeden rozpočet. Vidíte jen ty, ke kterým vám administrátor přidělil přístup. Rok přepnete tlačítkem s letopočtem. Pravým tlačítkem myši (na telefonu podržením prstu) na záložce otevřete nabídku rozpočtu."
+        },
+        {
+            id: "mode", view: "budget", needs: "editMode", target: "#editModeBtn",
+            title: "Režim zobrazení a úprav",
+            text: "Tužka znamená, že si rozpočet jen prohlížíte. Klepnutím na ni přepnete do <b>režimu úprav</b>: objeví se tlačítka <b>+ Kapitola</b>, <b>+ Položka</b> a úchyty pro přesouvání. Ikonou oka se vrátíte zpět. Volba se pamatuje u vašeho účtu."
+        },
+        {
+            id: "search", view: "budget", needs: "budget", target: "#searchInput",
+            title: "Hledání",
+            text: "Napište část názvu položky nebo poznámky a rozpočet se zúží jen na shody. Vedle jsou tlačítka <b>Rozbalit vše</b> a <b>Sbalit vše</b> pro kapitoly."
+        },
+        {
+            id: "link", view: "budget", needs: "budget", target: ".item-row .more, .tab-budget.active",
+            title: "Kopírovat odkaz",
+            text: "Tři tečky <b>⋯</b> na konci řádku položky nebo kapitoly nabízejí <b>Kopírovat odkaz</b> (na telefonu stačí řádek podržet). Odkaz pošlete kolegovi e-mailem nebo zprávou a otevře se mu přímo na tomto místě, pokud má k rozpočtu přístup. Odkaz na celý rozpočet je v nabídce záložky."
+        },
+        {
+            id: "history", needs: "history", target: ".tab-bell",
+            title: "Historie a novinky",
+            text: "Ikona hodin ukazuje, co se změnilo od vaší poslední návštěvy (<b>Novinky</b>), a historii změn rozpočtu. Číslo na ikoně je počet novinek."
+        },
+        {
+            id: "notify", needs: "notify", target: "#menuBtn",
+            title: "Notifikace",
+            text: "V nabídce <b>☰ → Nastavení → Notifikace</b> si vyberete, o čem chcete dostávat upozornění (změny ve sledovaných rozpočtech, čerpání přes práh, nový rok) a zda e-mailem, push oznámením, nebo obojím."
+        },
+        {
+            id: "help", target: "#menuBtn",
+            title: "Nápověda",
+            text: "Když si nebudete vědět rady, otevřete <b>☰ → Nápověda</b>. Najdete tam odpovědi na časté dotazy (proč nejde něco upravit, co znamená zašedlá část, jak obnovit heslo) a tohoto průvodce znovu."
+        }
+    ];
+
+    /**
+     * Kroky průvodce pro daného uživatele. ctx: { year, budget, editMode, history, notify } – co uživatel má
+     * (rok, aspoň jeden rozpočet, tlačítko režimu úprav, panel historie, nastavení notifikací).
+     */
+    function tourSteps(ctx) {
+        const c = ctx || {};
+        return TOUR.filter(s => !s.needs || !!c[s.needs]);
+    }
+
+    /** Časté dotazy po skupinách. id slouží jako kotva (#/napoveda a rozbalení konkrétního dotazu). */
+    const FAQ = [
+        {
+            title: "Proč nemůžu nic upravit",
+            items: [
+                {
+                    id: "uzavreny-rok",
+                    q: "Proč nejde upravit nic v celém roce?",
+                    a: "Rok je <b>uzavřený</b> – u letopočtu v záhlaví je zámek. V uzavřeném roce jsou všechny rozpočty jen ke čtení, a to i pro administrátora. Rok může znovu otevřít jen ten, kdo má právo <b>Správa roků</b> (v nabídce roku klepnutím na zámek)."
+                },
+                {
+                    id: "zamcena-kapitola",
+                    q: "Proč nejde upravit zamčená kapitola nebo položka?",
+                    a: "Řádek se zámkem je <b>zamčený</b>: částky ani názvy se už nemění, ani administrátorem. Zamčená kapitola zamyká i vše pod sebou (položky pod ní jsou zašedlé). Odemknout ji může ten, kdo má právo <b>Uzamykat položky</b>, v nabídce <b>⋯</b> na konci řádku. Zamčenou položku nebo kapitolu lze dál přesouvat."
+                },
+                {
+                    id: "bez-prava",
+                    q: "Klepnu na položku a nic se neotevře.",
+                    a: "Okno položky se otevře jen tomu, kdo v ní smí něco změnit. Možné důvody: máte k rozpočtu jen <b>čtení</b>, v této kapitole vám role nedovoluje měnit částky, položka je zamčená, nebo je rok uzavřený. O změnu práv požádejte správce rozpočtu nebo administrátora."
+                },
+                {
+                    id: "zasedly-zdroj",
+                    q: "Co znamená zašedlá část Zdroje se štítkem „jen ke čtení“?",
+                    a: "Zdroje (odkud jsou peníze) mění jen <b>správce rozpočtu</b> a <b>administrátor</b>. Ostatní je vidí zašedlé, aby bylo jasné, že je nemohou upravit. Kolik se ze zdrojů čerpá, se počítá samo z výdajových položek."
+                },
+                {
+                    id: "chybi-pole",
+                    q: "Proč v okně položky nevidím pole Vyčerpáno nebo některý sloupec?",
+                    a: "Pole, která vaše role nesmí měnit, se v okně nezobrazují. Čerpání zadávají jen lidé s právem čerpání. Sloupce, které vám administrátor skryl, nevidíte ani v tabulce. Vlastní skryté sloupce si nastavíte v <b>Nastavení → Zobrazení</b>."
+                }
+            ]
+        },
+        {
+            title: "Práce s rozpočtem",
+            items: [
+                {
+                    id: "presouvani",
+                    q: "Proč se nedají přesouvat položky?",
+                    a: "Úchyty pro přesouvání jsou jen v <b>režimu úprav</b>. Klepněte na tužku vpravo vedle hledání – objeví se úchyty na začátku řádků a tažením za ně přesunete položku nebo podkapitolu (i do jiné kapitoly). Tužku vidí jen ten, kdo smí v rozpočtu měnit strukturu; bez toho práva přesouvat nelze."
+                },
+                {
+                    id: "pridat",
+                    q: "Kde přidám kapitolu, podkapitolu nebo položku?",
+                    a: "Přepněte se do <b>režimu úprav</b> (tužka u hledání). Tlačítko <b>+ Kapitola</b> je u nadpisů Výdaje a Zdroje, <b>+ Položka</b> na konci každé kapitoly. Podkapitolu nebo položku na konkrétní místo vložíte z nabídky <b>⋯</b> u řádku."
+                },
+                {
+                    id: "cervena",
+                    q: "Proč je řádek červený?",
+                    a: "Položka je <b>přečerpaná</b> – vyčerpáno je víc, než bylo alokováno. Pruhy čerpání mění barvu podle toho, kolik procent je vyčerpáno (od nastavené hranice oranžová, nad 100 % červená)."
+                },
+                {
+                    id: "odkaz",
+                    q: "Jak pošlu kolegovi odkaz na položku nebo rozpočet?",
+                    a: "U položky nebo kapitoly otevřete <b>⋯</b> na konci řádku a zvolte <b>Kopírovat odkaz</b>. Odkaz na celý rozpočet je v nabídce záložky rozpočtu (pravé tlačítko myši, na telefonu podržení). Kolegovi se odkaz otevře jen tehdy, když má k rozpočtu přístup."
+                },
+                {
+                    id: "nevidim-rozpocet",
+                    q: "Nevidím rozpočet, který potřebuji.",
+                    a: "Vidíte jen rozpočty, ke kterým máte přístup. Zkontrolujte rok (tlačítko s letopočtem) a případně požádejte administrátora nebo správce rozpočtu o přidělení přístupu."
+                },
+                {
+                    id: "telefon",
+                    q: "Jak to funguje na telefonu?",
+                    a: "Podržením prstu na řádku nebo záložce otevřete stejnou nabídku jako pravým tlačítkem myši. Aplikaci si můžete přidat na plochu (v Safari <b>Sdílet → Přidat na plochu</b>, v Chrome <b>Instalovat aplikaci</b>) – pak se otevírá jako samostatná aplikace a umí i push oznámení."
+                }
+            ]
+        },
+        {
+            title: "Notifikace a historie",
+            items: [
+                {
+                    id: "notifikace",
+                    q: "Jak si zapnu upozornění?",
+                    a: "V <b>☰ → Nastavení → Notifikace</b> vyberte, co sledovat (celý rozpočet nebo jen některé kapitoly), události a kanál – e-mail, push, nebo obojí. Vlastní změny se vám nehlásí. Na iPhonu fungují push oznámení jen v aplikaci přidané na plochu."
+                },
+                {
+                    id: "historie",
+                    q: "Kde zjistím, kdo co změnil?",
+                    a: "Ikona hodin vpravo nahoře otevře <b>Novinky</b> (změny od vaší poslední návštěvy) a historii změn rozpočtu. Filtry nahoře zúží seznam na částky, strukturu nebo ostatní změny."
+                }
+            ]
+        },
+        {
+            title: "Účet a heslo",
+            items: [
+                {
+                    id: "zapomenute-heslo",
+                    q: "Zapomněl(a) jsem heslo. Jak ho obnovím?",
+                    a: "Na přihlašovací stránce zadejte svůj e-mail a klepněte na <b>Zapomenuté heslo?</b>. Přijde vám e-mail s odkazem, po jeho otevření si zvolíte nové heslo. Pokud odkaz nevidíte nebo e-mail nepřišel (zkontrolujte i spam), požádejte administrátora o dočasné heslo."
+                },
+                {
+                    id: "docasne-heslo",
+                    q: "Dostal(a) jsem dočasné heslo. Co dál?",
+                    a: "Přihlaste se jím a aplikace vás hned vyzve ke zvolení vlastního hesla (alespoň 8 znaků). Dočasné heslo pak přestane platit."
+                },
+                {
+                    id: "zmena-hesla",
+                    q: "Jak si změním heslo nebo vzhled?",
+                    a: "Heslo změníte v <b>☰ → Nastavení → Účet → Změnit heslo</b>. Světlý nebo tmavý vzhled, hustotu řádků, co se otevře po přihlášení a skryté sloupce nastavíte v <b>Nastavení → Zobrazení</b>. Nastavení se ukládá k účtu, takže platí na všech zařízeních."
+                },
+                {
+                    id: "odhlaseni",
+                    q: "Proč mě aplikace sama odhlásila?",
+                    a: "Pokud to administrátor zapnul, aplikace vás na počítači z bezpečnostních důvodů odhlásí po určité době nečinnosti. Stačí se znovu přihlásit; rozepsaná položka se po otevření nabídne jako koncept. Na telefonu se po nečinnosti neodhlašuje."
+                }
+            ]
+        }
+    ];
+
+    /** Všechny dotazy v jednom seznamu (pro hledání a kotvy). */
+    function faqItems() {
+        const out = [];
+        FAQ.forEach(g => g.items.forEach(it => out.push(Object.assign({ group: g.title }, it))));
+        return out;
+    }
+
+    /** Odstraní diakritiku a velikost písmen (hledání v nápovědě „zamcena“ najde „zamčená“). */
+    function fold(s) {
+        return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    }
+
+    /** Dotazy, které odpovídají hledanému textu (všechna slova v otázce nebo odpovědi, bez HTML značek). */
+    function searchFaq(query) {
+        const words = fold(query).split(/\s+/).filter(Boolean);
+        if (!words.length) return faqItems();
+        return faqItems().filter(it => {
+            const hay = fold(it.q + " " + it.a.replace(/<[^>]*>/g, " ") + " " + it.group);
+            return words.every(w => hay.indexOf(w) >= 0);
+        });
+    }
+
+    const api = { TOUR, tourSteps, FAQ, faqItems, searchFaq, fold };
+
+    if (typeof module !== "undefined" && module.exports) module.exports = api;
+    else global.BudgetHelp = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);

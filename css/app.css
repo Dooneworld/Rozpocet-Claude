@@ -1566,3 +1566,60 @@ body.view-mode #main { --base: 42px; --ind: 4px; --tgw: 22px; }
 .foot { border-bottom: var(--pull-b, 0px) solid transparent; }
 :root.pull-back .topbar { transition: border-top-width .4s cubic-bezier(.2, .8, .2, 1), background-color .2s ease, border-color .2s ease, box-shadow .2s ease; }
 :root.pull-back .foot { transition: border-bottom-width .4s cubic-bezier(.2, .8, .2, 1); }
+
+/* ------------------------------------------------------------ Nápověda (☰ → Nápověda) */
+.help-intro { padding: 12px 16px; }
+.help-intro p { margin: 0 0 10px; }
+.help-intro-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.help-intro-row .btn { display: inline-flex; align-items: center; gap: 6px; }
+.help-intro-row .line-icon { width: 18px; height: 18px; }
+.help-intro-row .help-search {
+    flex: 1 1 220px; max-width: 420px; min-height: var(--tap); padding: 8px 12px 8px 42px; font: inherit; font-size: 16px;
+    border: 1px solid var(--pane-edge, var(--border)); border-radius: 999px; color: var(--text);
+    background: var(--pane, var(--surface)) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e9ab0' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") no-repeat 14px 50% / 18px;
+}
+.help-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 12px; margin-top: 12px; align-items: start; }
+.help-group { padding: 6px 16px 8px; }
+.help-group h3 { font-size: 15px; margin: 8px 0 4px; color: var(--chap-text, var(--text)); }
+.help-item { border-top: 1px solid var(--border); }
+.help-item:first-of-type { border-top: 0; }
+.help-item summary { cursor: pointer; padding: 10px 0 10px 22px; position: relative; font-weight: 550; list-style: none; }
+.help-item summary::-webkit-details-marker { display: none; }
+.help-item summary::before {
+    content: ""; position: absolute; left: 4px; top: 50%; width: 7px; height: 7px; margin-top: -5px;
+    border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s ease;
+}
+.help-item[open] summary::before { transform: rotate(45deg); }
+.help-item summary:hover { color: var(--accent); }
+.help-answer { padding: 0 0 12px 22px; line-height: 1.5; }
+.help-empty, .help-contact { margin: 12px 4px; }
+
+/* ------------------------------------------------------------ úvodní průvodce */
+.tour { position: fixed; inset: 0; z-index: 900; }
+.tour.no-target { background: rgba(10, 15, 25, .45); }
+.tour-spot {
+    position: fixed; border-radius: 12px; pointer-events: none;
+    box-shadow: 0 0 0 3px var(--accent), 0 0 0 9999px rgba(10, 15, 25, .45);
+    transition: left .25s ease, top .25s ease, width .25s ease, height .25s ease;
+}
+.tour-card {
+    position: fixed; width: min(380px, calc(100vw - 24px)); padding: 16px 18px 12px;
+    background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 16px;
+    box-shadow: 0 18px 50px -12px rgba(0, 0, 0, .45);
+}
+.tour.no-target .tour-card { left: 50% !important; top: 50% !important; transform: translate(-50%, -50%); }
+.tour-card.at-bottom, .tour-card.at-top { left: 12px !important; right: 12px; width: auto; }
+.tour-card.at-bottom { top: auto !important; bottom: calc(12px + env(safe-area-inset-bottom)); }
+.tour-card.at-top { top: calc(12px + env(safe-area-inset-top)) !important; }
+.tour-count { font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+.tour-card h3 { margin: 0 0 6px; font-size: 17px; }
+.tour-card p { margin: 0 0 10px; line-height: 1.5; }
+.tour-dots { display: flex; gap: 5px; margin: 0 0 10px; }
+.tour-dots span { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
+.tour-dots span.on { background: var(--accent); width: 16px; border-radius: 3px; }
+.tour-actions { display: flex; align-items: center; gap: 8px; }
+.tour-gap { flex: 1; }
+.tour-actions [hidden] { display: none; }
+.tour .tour-skip { background: transparent; color: var(--muted); padding-left: 0; }
+@media (prefers-reduced-motion: reduce) { .tour-spot { transition: none; } }
+@media print { .tour { display: none !important; } }
