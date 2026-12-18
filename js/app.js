@@ -1724,11 +1724,34 @@
                 return `<li><span class="muted small">${esc(fmtTime(e.at))} · ${e.channel === "push" ? "push" : "e-mail"}${e.final ? " · vzdáno" : " · zkusí se znovu"}</span><br><code class="small">${esc(e.error)}</code>${hint ? `<br><b>${hint}</b>` : ""}</li>`;
             }).join("")}</ul>`;
         }
+        const integrity = d.integrity && store.integrityRun ? integrityHtml(d.integrity) : "";
         const clear = ((d.errors && d.errors.length) || d.failed) && d.sent_month !== undefined
             ? `<button type="button" class="btn btn-ghost" data-action="notify-clear-errors" title="Skryje chyby a zahodí zprávy, které se nepodařilo odeslat">Vymazat chyby a neodeslané</button>` : "";
         const retry = d.failed ? `<button type="button" class="btn btn-ghost" data-action="notify-retry">Znovu poslat neodeslané (${d.failed})</button>` : "";
         return `<ul class="notify-status">${lines.join("")}</ul>${errors}
-            <div class="settings-actions">${retry}${clear}<button type="button" class="btn btn-ghost" data-action="notify-status-refresh">Obnovit stav</button></div>`;
+            <div class="settings-actions">${retry}${clear}<button type="button" class="btn btn-ghost" data-action="notify-status-refresh">Obnovit stav</button></div>${integrity}`;
+    }
+
+    let integrityRunning = false;
+
+    /** Noční kontrola konzistence dat (migrace 054): poslední běh a nálezy. */
+    function integrityHtml(k) {
+        const when = k.at ? `poslední ${esc(fmtTime(k.at))}${k.manual ? " (ručně)" : ""}` : "zatím neproběhla";
+        const nightly = k.at && k.manual && k.last_nightly ? `, noční ${esc(fmtTime(k.last_nightly))}` : "";
+        const head = `<p class="settings-line integrity-head"><b>Kontrola dat</b> <span class="muted small">každou noc ověří součty kapitol, alokaci proti zdrojům, čerpání po zdrojích a návaznost položek a kapitol · ${when}${nightly}</span></p>`;
+        let body;
+        if (!k.at) body = `<p class="muted small">Poprvé proběhne v noci, nebo ji spusťte tlačítkem.</p>`;
+        else if (!k.count) body = `<p class="integrity-ok">Bez nálezů – data jsou v pořádku.</p>`;
+        else {
+            const list = (k.findings || []).map(f => {
+                const where = f.budget ? `${esc(f.budget)}${f.year ? " " + esc(String(f.year)) : ""}` : "Neznámý rozpočet";
+                return `<li><span class="muted small">${where}</span><br>${esc(f.text)}</li>`;
+            }).join("");
+            const rest = k.count - (k.findings || []).length;
+            body = `<p class="form-error">${k.count === 1 ? "1 nález" : k.count <= 4 ? `${k.count} nálezy` : `${k.count} nálezů`}:</p>
+                <ul class="notify-status integrity-list">${list}${rest > 0 ? `<li class="muted small">… a dalších ${rest}</li>` : ""}</ul>`;
+        }
+        return `${head}${body}<div class="settings-actions"><button type="button" class="btn btn-ghost" data-action="integrity-run"${integrityRunning ? " disabled" : ""}>${integrityRunning ? "Kontroluji…" : "Zkontrolovat data teď"}</button></div>`;
     }
 
     // ------------------------------------------------------------ push oznámení na tomto zařízení (migrace 039)
@@ -5702,6 +5725,16 @@
             case "notify-clear-errors":
                 store.notifyClearErrors()
                     .then(n => { if (n) toast(`Zahozeno neodeslaných zpráv: ${n}.`); notifyStatusState = null; loadNotifyStatus(); }, e => toast(e.message));
+                break;
+            case "integrity-run":
+                if (integrityRunning) break;
+                integrityRunning = true;
+                el.disabled = true;
+                el.textContent = "Kontroluji…";
+                store.integrityRun()
+                    .then(r => toast(r.count ? `Kontrola dat: ${r.count === 1 ? "1 nález" : r.count <= 4 ? `${r.count} nálezy` : `${r.count} nálezů`}.` : "Kontrola dat: bez nálezů."),
+                        e => toast(e.message))
+                    .finally(() => { integrityRunning = false; notifyStatusState = null; loadNotifyStatus(); });
                 break;
             case "notify-retry":
                 store.notifyRetry()

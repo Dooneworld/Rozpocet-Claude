@@ -65,8 +65,21 @@ export function entryText(e: Entry): string {
         case "rights": return rightsText(e);
         case "test": return "Zkušební upozornění – e-maily z aplikace vám chodí.";
         case "backup": return "Noční záloha databáze se nepodařila." + (e.detail ? " Podrobnosti: " + e.detail : "");
+        case "integrity": return integrityText(e);
         default: return "Změna";
     }
+}
+
+/** Nález noční kontroly dat (migrace 054). */
+function integrityText(e: Entry): string {
+    const n = Number(e.new_count) || 0;
+    const all = Number(e.count) || n;
+    const noun = (k: number) => k === 1 ? "nový nález" : k >= 2 && k <= 4 ? "nové nálezy" : "nových nálezů";
+    let t = `Noční kontrola dat: ${n} ${noun(n)}` + (all > n ? ` (celkem ${all})` : "") + ".";
+    const samples = Array.isArray(e.samples) ? e.samples.filter((x: unknown) => typeof x === "string" && x) : [];
+    if (samples.length) t += " " + samples.join(" · ");
+    if (n > samples.length) t += " Všechny nálezy: Nastavení → Notifikace → Stav odesílání.";
+    return t;
 }
 
 function changeText(e: Entry): string {
@@ -186,7 +199,7 @@ function esc(s: unknown): string {
 function groupTitle(e: Entry): string {
     if (e.t === "test") return "Zkouška";
     if (e.t === "rights") return "Vaše role a oprávnění";
-    if (e.t === "backup") return "Správa aplikace";
+    if (e.t === "backup" || e.t === "integrity") return "Správa aplikace";
     if (e.t === "new_year" || e.t === "new_budget") return "Nové roky a rozpočty";
     return `${e.budget ?? "Rozpočet"} ${e.year ?? ""}`.trim();
 }
