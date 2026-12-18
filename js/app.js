@@ -1286,19 +1286,20 @@
         const account = remoteMode ? `
             <div class="card settings-card">
                 <div class="settings-group">
-                    <div class="legend">Účet – ${store.user.roleNames.length ? esc(store.user.roleNames.join(", ")) : "bez role"}</div>
-                    <div class="account-grid">
-                        <div>
-                            <p class="settings-line">${store.user.displayName ? `<b>${esc(store.user.displayName)}</b><br>${esc(store.user.email)}` : `<b>${esc(store.user.email)}</b>`}${store.user.roleNames.length ? "" : `<br><span class="muted">Požádejte administrátora o přidělení role.</span>`}</p>
-                            <div class="settings-actions">
-                                <button type="button" class="btn btn-ghost" data-action="change-password">Změnit heslo</button>
-                            </div>
-                        </div>
-                        ${currentYear() ? `<div class="account-rights">
-                            <p class="settings-line">Pro vybraný rok mám tato oprávnění:</p>
-                            ${store.isAdmin() ? `<p class="settings-line muted">Všechny rozpočty: administrátor, vidí a upravuje vše</p>`
-                                : `<ul class="role-list">${currentYear().budgets.map(b => `<li>${esc(b.name)}: ${esc(store.roleLabel(b))}</li>`).join("")}</ul>`}
-                        </div>` : ""}
+                    <div class="account-name">${esc(store.user.displayName || store.user.email)}</div>
+                    <div class="account-sub">
+                        <span class="account-email">${store.user.displayName ? esc(store.user.email) : ""}</span>
+                        <span class="account-role">Moje role – ${store.user.roleNames.length ? `<b>${esc(store.user.roleNames.join(", "))}</b>` : `<span class="muted">bez role</span>`}</span>
+                    </div>
+                    ${store.user.roleNames.length ? "" : `<p class="settings-line muted">Požádejte administrátora o přidělení role.</p>`}
+                    ${currentYear() ? `<div class="account-rights">
+                        <p class="settings-line">Pro vybraný rok mám tato oprávnění:</p>
+                        ${store.isAdmin() ? `<ul class="role-list"><li>Všechny rozpočty: administrátor, vidí a upravuje vše</li></ul>`
+                            : currentYear().budgets.length ? `<ul class="role-list">${currentYear().budgets.map(b => `<li>${esc(b.name)}: ${esc(store.roleLabel(b))}</li>`).join("")}</ul>`
+                            : `<p class="settings-line muted">Žádné rozpočty.</p>`}
+                    </div>` : ""}
+                    <div class="settings-actions account-actions">
+                        <button type="button" class="btn btn-ghost" data-action="change-password">Změnit heslo</button>
                     </div>
                 </div>
             </div>` : `
