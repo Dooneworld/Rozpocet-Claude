@@ -45,7 +45,7 @@ rc=${PIPESTATUS[0]}
 set -e
 
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
-    {
+    { set +e  # grep bez shody vrací 1 – souhrn nesmí shodit úspěšnou kontrolu
         if [ "$rc" -eq 0 ]; then echo "### ✅ Kontrola oprávnění na testovací databázi prošla"
         else echo "### ❌ Kontrola oprávnění na testovací databázi selhala"; fi
         echo
@@ -57,6 +57,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
         echo
         echo "_Kontrola běží v jedné transakci zakončené ROLLBACK – v databázi nic nezůstalo._"
     } >> "$GITHUB_STEP_SUMMARY"
+    set -e
 fi
 [ "$rc" -eq 0 ] || echo "::error::Kontrola oprávnění selhala – viz výpis výše (řádek SELHALO)."
 exit "$rc"
