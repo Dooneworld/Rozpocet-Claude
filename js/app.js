@@ -136,7 +136,7 @@
     /**
      * Režim zobrazení / úprav (prefs.editMode, pamatuje se u účtu). V režimu zobrazení jsou skrytá tlačítka
      * „+ Kapitola“, „+ Položka“ a „+ Podkapitola“ i celé řádky s nimi a úchyty pro přesouvání (move v renderChapter/renderItem). Tlačítko ukazuje, kam se přepne:
-     * tužka = teď zobrazení (klik → úpravy), oko = teď úpravy (klik → zobrazení).
+     * Ikona ukazuje AKTIVNÍ režim (uživatel 2026-12-18): oko = teď zobrazení (klik → úpravy), tužka = teď úpravy (klik → zobrazení).
      */
     function renderEditMode() {
         const btn = $("editModeBtn");
@@ -146,7 +146,7 @@
         document.body.classList.toggle("view-mode", !prefs.editMode || !can);
         const edit = !!prefs.editMode;
         const label = edit ? "Režim úprav – přepnout na zobrazení" : "Režim zobrazení – přepnout na úpravy";
-        btn.innerHTML = lineIcon(edit ? "eye" : "pencil");
+        btn.innerHTML = lineIcon(edit ? "pencil" : "eye");
         btn.title = label;
         btn.setAttribute("aria-label", label);
         btn.setAttribute("aria-pressed", String(edit));

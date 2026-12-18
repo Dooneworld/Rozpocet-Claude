@@ -33,7 +33,7 @@
         {
             id: "mode", view: "budget", needs: "editMode", target: "#editModeBtn",
             title: "Režim zobrazení a úprav",
-            text: "Tužka znamená, že si rozpočet jen prohlížíte. Klepnutím na ni přepnete do <b>režimu úprav</b>: objeví se tlačítka <b>+ Kapitola</b>, <b>+ Položka</b> a úchyty pro přesouvání. Ikonou oka se vrátíte zpět. Volba se pamatuje u vašeho účtu."
+            text: "Ikona ukazuje, v jakém režimu jste. <b>Oko</b> znamená, že si rozpočet jen prohlížíte. Klepnutím na něj přepnete do <b>režimu úprav</b> – ikona se změní na <b>tužku</b> a objeví se tlačítka <b>+ Kapitola</b>, <b>+ Položka</b> a úchyty pro přesouvání. Dalším klepnutím se vrátíte k zobrazení. Volba se pamatuje u vašeho účtu."
         },
         {
             id: "search", view: "budget", needs: "budget", target: "#searchInput",
@@ -109,12 +109,12 @@
                 {
                     id: "presouvani",
                     q: "Proč se nedají přesouvat položky?",
-                    a: "Úchyty pro přesouvání jsou jen v <b>režimu úprav</b>. Klepněte na tužku vpravo vedle hledání – objeví se úchyty na začátku řádků a tažením za ně přesunete položku nebo podkapitolu (i do jiné kapitoly). Tužku vidí jen ten, kdo smí v rozpočtu měnit strukturu; bez toho práva přesouvat nelze."
+                    a: "Úchyty pro přesouvání jsou jen v <b>režimu úprav</b>. Klepněte na ikonu oka vpravo vedle hledání (změní se na tužku) – objeví se úchyty na začátku řádků a tažením za ně přesunete položku nebo podkapitolu (i do jiné kapitoly). Tlačítko režimu vidí jen ten, kdo smí v rozpočtu měnit strukturu; bez toho práva přesouvat nelze."
                 },
                 {
                     id: "pridat",
                     q: "Kde přidám kapitolu, podkapitolu nebo položku?",
-                    a: "Přepněte se do <b>režimu úprav</b> (tužka u hledání). Tlačítko <b>+ Kapitola</b> je u nadpisů Výdaje a Zdroje, <b>+ Položka</b> na konci každé kapitoly. Podkapitolu nebo položku na konkrétní místo vložíte z nabídky <b>⋯</b> u řádku."
+                    a: "Přepněte se do <b>režimu úprav</b> (ikona oka u hledání se změní na tužku). Tlačítko <b>+ Kapitola</b> je u nadpisů Výdaje a Zdroje, <b>+ Položka</b> na konci každé kapitoly. Podkapitolu nebo položku na konkrétní místo vložíte z nabídky <b>⋯</b> u řádku."
                 },
                 {
                     id: "cervena",
