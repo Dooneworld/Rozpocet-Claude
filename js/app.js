@@ -42,7 +42,8 @@
     const config = window.APP_CONFIG || {};
     const remote = !!(config.supabaseUrl && config.supabaseAnonKey);
     let store;
-    let ui = { year: null, budget: null, view: "budget", adminTab: "users", settingsTab: "account", search: "" };
+    // searchAll = „Hledat všude“ (všechny rozpočty roku), searchPast = i minulé roky
+    let ui = { year: null, budget: null, view: "budget", adminTab: "users", settingsTab: "account", search: "", searchAll: false, searchPast: false };
     // null = výchozí motiv podle administrátora (Administrace → Nastavení). Volba se ukládá k účtu
     // (migrace 022); localStorage drží jen kopii pro rychlé vykreslení a userId, komu patří.
     let settings = { theme: null, userId: null };
@@ -497,6 +498,7 @@
             ui.budget = b.code;
             ui.view = "budget";
             if (ui.search) { ui.search = ""; $("searchInput").value = ""; } // hledání by cíl mohlo skrýt
+            closeSearchPanel();
             linkFocus = { budget: budgetRef(b), item: null, chapter: null };
             let missing = "";
             if (t.item) {
@@ -578,6 +580,7 @@
         renderFooter();
         if (inSettings || inAdmin || inOverview || inHelp) {
             document.querySelectorAll(".kind-section, .summary, .toolbar").forEach(el => { el.hidden = true; });
+            closeSearchPanel();
             $("emptyState").hidden = true;
             layoutColumns(null);
             if (inSettings) renderSettings(); else if (inAdmin) renderAdmin(); else if (inHelp) renderHelp(); else renderOverview();
@@ -601,7 +604,9 @@
                     ? `<p>Zatím není založen žádný rok.</p><button class="btn btn-primary" data-action="add-year">+ Přidat rok</button>`
                     : `<p>Zatím tu nejsou žádné rozpočty.</p><p class="muted">Administrátor musí nejdřív založit rok a přidělit vám přístup.</p>`;
             }
-        } else {
+        }
+        if (searchPanelOpen) renderSearchPanel();
+        if (has) {
             layoutColumns(b);
             renderSummary(b);
             renderTree(b, "expense", $("expenseTree"));
@@ -923,12 +928,13 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => scheduleSummary(true));
 
     function matchesSearch(text) {
-        return !ui.search || String(text || "").toLowerCase().indexOf(ui.search) >= 0;
+        const q = treeSearch();
+        return !q || String(text || "").toLowerCase().indexOf(q) >= 0;
     }
 
     /** Vrátí true, pokud kapitola nebo něco v jejím podstromu odpovídá hledání. */
     function chapterMatches(ch) {
-        if (!ui.search) return true;
+        if (!treeSearch()) return true;
         if (matchesSearch(ch.name)) return true;
         if (ch.items.some(itemMatches)) return true;
         return ch.children.some(chapterMatches);
@@ -939,6 +945,146 @@
         const shown = v => M.splitRange(v) ? M.formatRange(v) : /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? M.formatDate(v) : "";
         return matchesSearch(it.name) || matchesSearch(it.note)
             || Object.keys(it.extra || {}).some(k => matchesSearch(it.extra[k]) || (shown(it.extra[k]) !== "" && matchesSearch(shown(it.extra[k]))));
+    }
+
+    // ------------------------------------------------------------ hledání napříč rozpočty („Hledat všude“)
+    // Přepínač v liště hledání: místo stromu jednoho rozpočtu se ukážou výsledky ze všech rozpočtů roku
+    // (volitelně i minulých let), seskupené podle rozpočtu. Databáze vydá jen rozpočty, ke kterým má uživatel
+    // přístup; skryté sloupce (práva role) se neprohledávají ani neukazují. Klepnutí otevře položku odkazem.
+
+    const SEARCH_LIMIT = 300;
+    const SEARCH_CACHE_MS = 60000;
+    const searchCache = new Map(); // rok → { at, budgets } (jiné než načtený rok; načtený se bere vždy čerstvý)
+    let searchToken = 0;
+
+    /** Text, podle kterého se filtruje strom rozpočtu (při „Hledat všude“ se strom nefiltruje, výsledky jsou v panelu). */
+    function treeSearch() { return ui.searchAll ? "" : ui.search; }
+
+    // Vyjížděcí panel pod lištou hledání (vzhled jako nabídky, šířka rozpočtu): nahoře volby
+    // „Hledat všude“ a „i minulé roky“, pod nimi výsledky ze všech rozpočtů.
+    let searchPanelOpen = false;
+
+    function openSearchPanel() {
+        if (searchPanelOpen) return;
+        searchPanelOpen = true;
+        $("searchPanel").hidden = false;
+        $("searchInput").setAttribute("aria-expanded", "true");
+        renderSearchPanel();
+    }
+
+    function closeSearchPanel() {
+        if (!searchPanelOpen) return;
+        searchPanelOpen = false;
+        searchToken++;
+        $("searchPanel").hidden = true;
+        $("searchInput").setAttribute("aria-expanded", "false");
+    }
+
+    function renderSearchPanel() {
+        $("spAll").checked = !!ui.searchAll;
+        $("spPast").checked = !!ui.searchPast;
+        $("spPast").disabled = !ui.searchAll;
+        $("spPast").closest("label").classList.toggle("disabled", !ui.searchAll);
+        $("searchInput").placeholder = ui.searchAll ? "Hledat ve všech rozpočtech…" : "Hledat položku nebo poznámku…";
+        const box = $("searchResults");
+        if (!ui.searchAll) {
+            searchToken++;
+            box.innerHTML = `<p class="muted sp-hint">Shody se ukazují přímo v rozpočtu. Zapněte <b>Hledat všude</b> pro hledání ve všech rozpočtech roku.</p>`;
+            box.removeAttribute("data-query");
+            return;
+        }
+        if (!ui.search) {
+            searchToken++;
+            box.innerHTML = `<p class="muted sp-hint">Napište, co hledat ve všech rozpočtech${ui.searchPast ? " včetně minulých let" : " roku " + esc(ui.year)}.</p>`;
+            box.removeAttribute("data-query");
+            return;
+        }
+        renderGlobalSearch();
+    }
+
+    /** Roky k prohledání: aktuální a s volbou „i minulé roky“ všechny starší (od nejnovějšího). */
+    function searchYears() {
+        const years = [ui.year];
+        if (ui.searchPast) state().years.map(y => y.year).filter(y => y < ui.year).sort((a, b) => b - a).forEach(y => years.push(y));
+        return years;
+    }
+
+    async function searchYearBudgets(year) {
+        if (store.mode !== "remote" || year === store.loadedYear) return store.yearBudgets(year, { full: true });
+        const hit = searchCache.get(year);
+        if (hit && Date.now() - hit.at < SEARCH_CACHE_MS) return hit.budgets;
+        const budgets = await store.yearBudgets(year, { full: true });
+        searchCache.set(year, { at: Date.now(), budgets });
+        return budgets;
+    }
+
+    /** Text se zvýrazněným hledaným výrazem (bezpečně escapovaný). */
+    function markHit(text) {
+        const s = String(text || "");
+        const i = ui.search ? s.toLowerCase().indexOf(ui.search) : -1;
+        if (i < 0) return esc(s);
+        return esc(s.slice(0, i)) + "<mark>" + esc(s.slice(i, i + ui.search.length)) + "</mark>" + esc(s.slice(i + ui.search.length));
+    }
+
+    async function renderGlobalSearch() {
+        const box = $("searchResults");
+        const token = ++searchToken;
+        const query = ui.search;
+        const years = searchYears();
+        const head = n => `<p class="muted gs-head">${n}</p>`;
+        const key = query + "|" + years.join(",");
+        if (box.getAttribute("data-query") !== key) box.innerHTML = head("Hledám…");
+        box.setAttribute("data-query", key);
+        const groups = []; // { year, budgets: [{ budget, results }] }
+        let total = 0, searched = 0, failed = "";
+        for (const year of years) {
+            let budgets;
+            try { budgets = await searchYearBudgets(year); } catch (e) { failed = e.message; break; }
+            if (token !== searchToken) return; // mezitím se hledá něco jiného
+            searched += budgets.length;
+            const found = M.searchBudgets(budgets, query, {
+                hiddenOf: (b, rootId) => store.chapterRights(b, rootId).hidden,
+                limit: Math.max(0, SEARCH_LIMIT - total)
+            });
+            total += found.total;
+            const byBudget = new Map();
+            found.results.forEach(r => {
+                if (!byBudget.has(r.budget)) byBudget.set(r.budget, []);
+                byBudget.get(r.budget).push(r);
+            });
+            if (byBudget.size) groups.push({ year, budgets: [...byBudget].map(([budget, results]) => ({ budget, results })) });
+        }
+        if (token !== searchToken) return;
+        const where = years.length > 1 ? "v letech " + years[years.length - 1] + "–" + years[0] : "v roce " + years[0];
+        const scope = `${searched === 1 ? "1 rozpočtu" : searched + " rozpočtech"}, ke kterým máte přístup, ${where}`;
+        const shownCount = groups.reduce((n, g) => n + g.budgets.reduce((m, x) => m + x.results.length, 0), 0);
+        const summary = total
+            ? `Nalezeno ${total} ${total === 1 ? "výsledek" : total <= 4 ? "výsledky" : "výsledků"} v ${scope}.`
+                + (shownCount < total ? ` Zobrazeno prvních ${shownCount} – upřesněte hledání.` : "")
+            : `Nic nenalezeno v ${scope}.`;
+        const cols = `<div class="gs-row gs-cols" aria-hidden="true"><span>Č.</span><span>Název</span><span class="num">Alokováno (Kč)</span><span class="num">Vyčerpáno (Kč)</span></div>`;
+        const amount = (v, label, cls) => `<span class="gs-amt num${cls ? " " + cls : ""}"><small>${label}</small>${v === null ? '<span class="muted">—</span>' : amtCol(v)}</span>`;
+        const row = (year, r) => {
+            const t = { view: "budget", year, budget: budgetRef(r.budget) };
+            if (r.type === "item") t.item = r.id; else t.chapter = r.id;
+            const path = r.path.length ? `<span class="gs-path">${r.path.map(esc).join(" › ")}</span>` : "";
+            const note = r.type === "item" && r.note && r.note.toLowerCase().indexOf(ui.search) >= 0 ? `<span class="gs-note">${markHit(r.note)}</span>` : "";
+            const tags = (r.type === "chapter" ? `<span class="gs-tag">kapitola</span>` : "") + (r.kind === "income" ? `<span class="gs-tag">Zdroje</span>` : "");
+            return `<a class="gs-row gs-hit${r.type === "chapter" ? " gs-chapter" : ""}${r.over ? " is-over" : ""}" href="${esc(M.linkHash(t))}" data-action="search-open" title="Otevřít ${r.type === "chapter" ? "kapitolu" : "položku"} ${esc(r.number)} v rozpočtu ${esc(r.budget.name)}">
+                <span class="gs-num">${esc(r.number)}</span>
+                <span class="gs-name"><span class="gs-title">${markHit(r.name) || '<em class="muted">(bez názvu)</em>'}${tags}</span>${path}${note}</span>
+                ${amount(r.allocated, "Alokováno")}
+                ${amount(r.spent, "Vyčerpáno", r.over ? "neg" : "")}
+            </a>`;
+        };
+        box.innerHTML = head(esc(summary) + (failed ? ` <span class="neg">Starší roky se nepodařilo načíst: ${esc(failed)}</span>` : ""))
+            + groups.map(g => (years.length > 1 ? `<h3 class="gs-year">${esc(g.year)}</h3>` : "")
+                + g.budgets.map(x => `<section class="gs-budget">
+                    <header class="gs-bhead"><b>${esc(x.budget.name)}</b><span class="muted">${x.results.length}</span></header>
+                    ${cols}${x.results.map(r => row(g.year, r)).join("")}
+                </section>`).join("")).join("")
+            + (!total && !ui.searchPast && state().years.some(y => y.year < ui.year)
+                ? `<p class="muted sp-hint">Zkuste zapnout „I minulé roky“.</p>` : "");
     }
 
     let renderLocks = new Map(); // id kapitoly → zamčená kapitola nad ní (včetně ní), viz M.chapterLocks
@@ -1199,8 +1345,8 @@
         const info = infos[ch.id];
         const t = M.chapterTotals(ch);
         const b = currentBudget();
-        const collapsed = !ui.search && isCollapsed(b, ch.id);
-        const items = ch.items.map((it, i) => ({ it, i })).filter(x => !ui.search || itemMatches(x.it) || matchesSearch(ch.name));
+        const collapsed = !treeSearch() && isCollapsed(b, ch.id);
+        const items = ch.items.map((it, i) => ({ it, i })).filter(x => !treeSearch() || itemMatches(x.it) || matchesSearch(ch.name));
         const shownItems = new Set(items.map(x => x.i));
         const children = ch.children.filter(chapterMatches); // podkapitoly stojí mezi položkami (M.entries)
         const rights = store.chapterRights(b, info.root.id);
@@ -1724,11 +1870,34 @@
                 return `<li><span class="muted small">${esc(fmtTime(e.at))} · ${e.channel === "push" ? "push" : "e-mail"}${e.final ? " · vzdáno" : " · zkusí se znovu"}</span><br><code class="small">${esc(e.error)}</code>${hint ? `<br><b>${hint}</b>` : ""}</li>`;
             }).join("")}</ul>`;
         }
+        const integrity = d.integrity && store.integrityRun ? integrityHtml(d.integrity) : "";
         const clear = ((d.errors && d.errors.length) || d.failed) && d.sent_month !== undefined
             ? `<button type="button" class="btn btn-ghost" data-action="notify-clear-errors" title="Skryje chyby a zahodí zprávy, které se nepodařilo odeslat">Vymazat chyby a neodeslané</button>` : "";
         const retry = d.failed ? `<button type="button" class="btn btn-ghost" data-action="notify-retry">Znovu poslat neodeslané (${d.failed})</button>` : "";
         return `<ul class="notify-status">${lines.join("")}</ul>${errors}
-            <div class="settings-actions">${retry}${clear}<button type="button" class="btn btn-ghost" data-action="notify-status-refresh">Obnovit stav</button></div>`;
+            <div class="settings-actions">${retry}${clear}<button type="button" class="btn btn-ghost" data-action="notify-status-refresh">Obnovit stav</button></div>${integrity}`;
+    }
+
+    let integrityRunning = false;
+
+    /** Noční kontrola konzistence dat (migrace 054): poslední běh a nálezy. */
+    function integrityHtml(k) {
+        const when = k.at ? `poslední ${esc(fmtTime(k.at))}${k.manual ? " (ručně)" : ""}` : "zatím neproběhla";
+        const nightly = k.at && k.manual && k.last_nightly ? `, noční ${esc(fmtTime(k.last_nightly))}` : "";
+        const head = `<p class="settings-line integrity-head"><b>Kontrola dat</b> <span class="muted small">každou noc ověří součty kapitol, alokaci proti zdrojům, čerpání po zdrojích a návaznost položek a kapitol · ${when}${nightly}</span></p>`;
+        let body;
+        if (!k.at) body = `<p class="muted small">Poprvé proběhne v noci, nebo ji spusťte tlačítkem.</p>`;
+        else if (!k.count) body = `<p class="integrity-ok">Bez nálezů – data jsou v pořádku.</p>`;
+        else {
+            const list = (k.findings || []).map(f => {
+                const where = f.budget ? `${esc(f.budget)}${f.year ? " " + esc(String(f.year)) : ""}` : "Neznámý rozpočet";
+                return `<li><span class="muted small">${where}</span><br>${esc(f.text)}</li>`;
+            }).join("");
+            const rest = k.count - (k.findings || []).length;
+            body = `<p class="form-error">${k.count === 1 ? "1 nález" : k.count <= 4 ? `${k.count} nálezy` : `${k.count} nálezů`}:</p>
+                <ul class="notify-status integrity-list">${list}${rest > 0 ? `<li class="muted small">… a dalších ${rest}</li>` : ""}</ul>`;
+        }
+        return `${head}${body}<div class="settings-actions"><button type="button" class="btn btn-ghost" data-action="integrity-run"${integrityRunning ? " disabled" : ""}>${integrityRunning ? "Kontroluji…" : "Zkontrolovat data teď"}</button></div>`;
     }
 
     // ------------------------------------------------------------ push oznámení na tomto zařízení (migrace 039)
@@ -3800,6 +3969,7 @@
         bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
         lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
         pencil: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>',
+        layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
         unfold: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
         fold: '<path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/>',
         help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.3-2.5 3.9"/><path d="M12 17h.01"/>',
@@ -5084,8 +5254,8 @@
         // Záloha JSON obsahuje data všech rozpočtů – nabízí se jen administrátorovi (v lokálním režimu je jím uživatel vždy).
         if (store.isAdmin()) entries.push({ label: "Exportovat zálohu (JSON)", value: "export", icon: "download" });
         entries.push(
-            { label: "Exportovat rok" + yl + " do Excelu", value: "xlsx", icon: "sheet", disabled: !y || !y.budgets.length },
-            { label: "Tisk / PDF – celý rok" + yl, value: "print", icon: "print", disabled: !y || !y.budgets.length }
+            { label: "Exportovat rok" + yl, value: "xlsx", icon: "sheet", disabled: !y || !y.budgets.length },
+            { label: "Tisk – celý rok" + yl, value: "print", icon: "print", disabled: !y || !y.budgets.length }
         );
         // ruční načtení ze serveru je jen pomůcka pro administrátora (data se jinak obnovují sama)
         if (!local && store.isAdmin()) entries.push({ label: "Načíst znovu ze serveru", value: "refresh", icon: "refresh" });
@@ -5658,6 +5828,9 @@
             case "open-settings": ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "open-admin": ui.view = "admin"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "open-overview": overview.cache.clear(); ui.view = "overview"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
+            case "search-open": // Ctrl/⌘ + klik nechá prohlížeč otevřít odkaz v nové kartě
+                if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) break;
+                e.preventDefault(); navigateToUrl(el.getAttribute("href")); break;
             case "ov-open": ui.budget = el.getAttribute("data-code"); ui.view = "budget"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "delete-role": deleteRole(id); break;
             case "admin-tab": ui.adminTab = id; saveUi(); drawAdmin(); break;
@@ -5702,6 +5875,16 @@
             case "notify-clear-errors":
                 store.notifyClearErrors()
                     .then(n => { if (n) toast(`Zahozeno neodeslaných zpráv: ${n}.`); notifyStatusState = null; loadNotifyStatus(); }, e => toast(e.message));
+                break;
+            case "integrity-run":
+                if (integrityRunning) break;
+                integrityRunning = true;
+                el.disabled = true;
+                el.textContent = "Kontroluji…";
+                store.integrityRun()
+                    .then(r => toast(r.count ? `Kontrola dat: ${r.count === 1 ? "1 nález" : r.count <= 4 ? `${r.count} nálezy` : `${r.count} nálezů`}.` : "Kontrola dat: bez nálezů."),
+                        e => toast(e.message))
+                    .finally(() => { integrityRunning = false; notifyStatusState = null; loadNotifyStatus(); });
                 break;
             case "notify-retry":
                 store.notifyRetry()
@@ -5777,12 +5960,29 @@
             savePrefs();
             render(); // úchyty pro přesouvání se kreslí jen v režimu úprav
         });
+        $("searchInput").addEventListener("focus", openSearchPanel);
+        $("searchInput").addEventListener("click", openSearchPanel);
+        $("searchInput").addEventListener("keydown", e => { if (e.key === "Escape" && searchPanelOpen) { e.preventDefault(); closeSearchPanel(); } });
+        $("searchPanel").addEventListener("keydown", e => { if (e.key === "Escape") { closeSearchPanel(); $("searchInput").focus(); } });
+        $("searchPanel").addEventListener("change", e => {
+            if (e.target.id === "spAll") {
+                ui.searchAll = e.target.checked;
+                if (!ui.searchAll) searchCache.clear();
+            } else if (e.target.id === "spPast") ui.searchPast = e.target.checked;
+            else return;
+            saveUi();
+            render(); // strom se při „Hledat všude“ nefiltruje
+        });
+        // klik mimo lištu a panel panel zavře
+        document.addEventListener("pointerdown", e => {
+            if (searchPanelOpen && !e.target.closest(".toolbar, #searchPanel")) closeSearchPanel();
+        });
         $("expandAllBtn").addEventListener("click", () => setAllCollapsed(false));
         $("collapseAllBtn").addEventListener("click", () => setAllCollapsed(true));
         let searchTimer = null;
         $("searchInput").addEventListener("input", e => {
             clearTimeout(searchTimer);
-            searchTimer = setTimeout(() => { ui.search = e.target.value.trim().toLowerCase(); render(); }, 150);
+            searchTimer = setTimeout(() => { ui.search = e.target.value.trim().toLowerCase(); openSearchPanel(); render(); }, 150);
         });
         $("importFile").addEventListener("change", e => {
             const file = e.target.files && e.target.files[0];

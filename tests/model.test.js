@@ -1023,3 +1023,46 @@ test("barva kapitoly: stejná světlost jako výchozí modrá, dědí se do podk
     assert.equal(rows.find(r => r.name === "Pod").hue, 155);
     assert.equal(rows.find(r => r.name === "Služby").hue, null);
 });
+
+test("hledání napříč rozpočty: položky, kapitoly, poznámky a skryté sloupce", () => {
+    const { s, b, c1, a } = fixture();
+    a.note = "Smlouva s Novákem";
+    const b2 = M.addBudget(s, 2026, "mladez", "Mládež");
+    M.addItem(b2, M.addChapter(b2, "income", null, { name: "Dary" }).id, { name: "Sponzor", allocated: 1000 });
+    const ch = M.addChapter(b2, "expense", null, { name: "Tábory" });
+    const sub = M.addChapter(b2, "expense", ch.id, { name: "Letní" });
+    const t = M.addItem(b2, sub.id, { name: "Mzdy vedoucích", allocated: 100, spent: 150 });
+    const budgets = M.getYear(s, 2026).budgets;
+
+    const r = M.searchBudgets(budgets, "  MZDY ");
+    assert.equal(r.total, 2);
+    assert.deepEqual(r.results.map(x => [x.budget.code, x.type, x.number, x.name]), [
+        ["SVAZ", "item", "1.1", "Mzdy"],
+        ["MLADEZ", "item", "1.1.1", "Mzdy vedoucích"]
+    ]);
+    assert.deepEqual(r.results[1].path, ["Tábory", "Letní"]);
+    assert.equal(r.results[1].over, true);
+    assert.equal(r.results[1].id, t.id);
+
+    // kapitola podle názvu, se součty
+    const k = M.searchBudgets(budgets, "zaměst");
+    assert.equal(k.results[0].type, "chapter");
+    assert.equal(k.results[0].id, c1.id);
+    assert.equal(k.results[0].allocated, 1300);
+
+    // poznámka a skryté sloupce podle práv
+    assert.equal(M.searchBudgets(budgets, "novák").total, 1);
+    const hidden = new Set(["note", "allocated"]);
+    assert.equal(M.searchBudgets(budgets, "novák", { hiddenOf: () => hidden }).total, 0);
+    const h = M.searchBudgets(budgets, "mzdy", { hiddenOf: () => hidden });
+    assert.equal(h.results[0].allocated, null);
+    assert.equal(h.results[0].spent, 400);
+    assert.equal(h.results[1].over, false);
+
+    // limit a prázdný dotaz
+    const l = M.searchBudgets(budgets, "m", { limit: 1 });
+    assert.equal(l.results.length, 1);
+    assert.ok(l.total > 1);
+    assert.equal(M.searchBudgets(budgets, " ").total, 0);
+    assert.equal(b.code, "SVAZ");
+});
