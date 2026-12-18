@@ -1688,7 +1688,21 @@ body.view-mode #main { --base: 42px; --ind: 4px; --tgw: 22px; }
 .sp-opts { display: flex; flex-wrap: wrap; gap: 6px 22px; padding: 8px 10px 10px; border-bottom: 1px solid var(--border); }
 .sp-opts label { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; cursor: pointer; }
 .sp-opts label.disabled { color: var(--muted); cursor: default; }
-.sp-opts input { width: 17px; height: 17px; margin: 0; accent-color: var(--accent); }
+/* zaoblené přepínače místo zaškrtávacích polí */
+.sp-opts input {
+    -webkit-appearance: none; appearance: none; flex: 0 0 auto; position: relative; cursor: pointer;
+    width: 36px; height: 21px; margin: 0; border-radius: 999px;
+    background: color-mix(in srgb, var(--muted) 35%, transparent); transition: background-color .18s ease;
+}
+.sp-opts input::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 17px; height: 17px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform .18s ease;
+}
+.sp-opts input:checked { background: var(--accent); }
+.sp-opts input:checked::after { transform: translateX(15px); }
+.sp-opts input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sp-opts input:disabled { opacity: .45; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .sp-opts input, .sp-opts input::after { transition: none; } }
 .sp-hint { margin: 0; padding: 12px 10px 8px; font-size: 14px; }
 .gsearch { display: flex; flex-direction: column; }
 .gs-head { margin: 0; padding: 10px 10px 4px; font-size: 13px; }
