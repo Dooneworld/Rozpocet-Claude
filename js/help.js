@@ -23,7 +23,7 @@
         {
             id: "overview", view: "overview", needs: "year", target: ".tab-overview",
             title: "Přehled roku",
-            text: "Ikona grafu vlevo otevře souhrn všech rozpočtů roku, ke kterým máte přístup: kolik je alokováno a vyčerpáno, srovnání s minulým rokem a co si zaslouží pozornost. Kliknutím na kartu rozpočtu ho otevřete."
+            text: "Ikona grafu vlevo otevře souhrn všech rozpočtů roku, ke kterým máte přístup: kolik je alokováno a vyčerpáno, srovnání s minulým rokem a co si zaslouží pozornost."
         },
         {
             id: "tabs", view: "budget", needs: "budget", target: ".tab-budget.active, .tab-budget",
