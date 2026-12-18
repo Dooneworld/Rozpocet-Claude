@@ -125,6 +125,20 @@ Test posílá **jen zkušební upozornění**: tlačítka *Poslat zkušební e-m
 Notifikace**. Upozornění na změny, čerpání ani nové roky se v testu nepřipravují (migrace 050,
 `notify_config.only_test`; nastaví ho workflow migrací na větvi `test` i kopie dat).
 
+### 9. Kontrola oprávnění na testovací databázi
+
+Workflow *Kontrola oprávnění* (`.github/workflows/kontrola-prav.yml`) spustí po každém sloučení do `test`
+a u každého PR do `main` sadu `supabase/tests/kontrola-prav.sql` přímo na testovací databázi: čtenář
+nesmí zapisovat, uzavřený rok a zamčená kapitola/položka nejdou změnit (ani administrátorem), uživatel
+bez přístupu ani zablokovaný účet nevidí cizí rozpočet, nikdo si nepřidělí práva a podrobná práva po
+kapitolách platí. Výsledek je vidět u PR vydání jako kontrola a v souhrnu běhu.
+
+- Sada si založí vlastní zkušební uživatele, role, roky 2991–2993 a rozpočty `KP_*` a celá běží
+  v jedné transakci zakončené `ROLLBACK` – v databázi nic nezůstane. Ostrou databázi nepoužije nikdy.
+- Před kontrolou počká (max. 15 min), až na test DB doběhnou všechny migrace z repozitáře.
+- Stejná sada běží i v čistém PostgreSQL u každého PR (workflow *Testy*, `supabase/tests/run.sh`).
+- Nové pravidlo oprávnění = přidat kontrolu do `kontrola-prav.sql`.
+
 ## Udržování
 
 - Testovací databáze se nezálohuje. Workflow *Záloha databáze* se jí ale každý den „ozve“, aby ji
