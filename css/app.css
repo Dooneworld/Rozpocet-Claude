@@ -1416,6 +1416,13 @@ body.view-mode .kind-head .add-root, body.view-mode .add-row { display: none !im
 }
 /* volba barvy v okně kapitoly: vzorek = řádek kapitoly (podkapitoly: jemný pruh se světlejším písmem) */
 .hue-pick { border: 0; padding: 0; margin: 4px 0 0; min-width: 0; }
+/* Zdroje: řádek hlavní kapitoly zeleně (odstín 155 z chapterPalette v js/model.js, stejné tóny jako modrá výdajů).
+   Jen řádek s názvem hlavní kapitoly; podkapitoly a položky beze změny. Vlastní barva kapitoly má přednost. */
+#incomeTree > .chapter:not(.has-hue) > .chapter-row { --head-1: #e7f3ea; --chap-text: #034b28; }
+:root[data-theme="dark"] #incomeTree > .chapter:not(.has-hue) > .chapter-row { --head-1: #0e2919; --chap-text: #84d1a0; }
+@media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) #incomeTree > .chapter:not(.has-hue) > .chapter-row { --head-1: #0e2919; --chap-text: #84d1a0; }
+}
 .hue-pick legend { font-size: 13px; color: var(--muted); padding: 0; margin-bottom: 6px; }
 .hue-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; margin-bottom: 8px; }
 .hue-opt { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 4px; cursor: pointer; font-size: 12px; text-align: center; color: var(--muted); }
