@@ -977,6 +977,27 @@
             return { entries: rows.slice(0, limit), more: rows.length > limit };
         },
 
+        /**
+         * Záznamy historie potřebné pro graf vývoje čerpání (M.spendingTimeline): u výdajů změny alokováno
+         * a vyčerpáno, vznik a smazání položek a smazání kapitol. Od nejstarších, po stránkách.
+         */
+        async loadSpendingLog(budgetIds) {
+            if (!budgetIds || !budgetIds.length) return [];
+            const PAGE = 1000;
+            const out = [];
+            for (let from = 0; ; from += PAGE) {
+                const { data, error } = await this.client.from("change_log")
+                    .select("id, at, budget_id, entity, entity_id, chapter_id, root_id, action, field, old_value, new_value")
+                    .in("budget_id", budgetIds).eq("kind", "expense").in("entity", ["item", "chapter"])
+                    .or("field.in.(allocated,spent),action.in.(insert,delete)")
+                    .order("id", { ascending: true }).range(from, from + PAGE - 1);
+                if (error) throw friendlyError(error);
+                out.push(...(data || []));
+                if (!data || data.length < PAGE) break;
+            }
+            return out;
+        },
+
         /** Práva k rozpočtům jiného roku (aby historie skryla, co uživatel v tabulce nevidí). */
         async _loadRightsOf(year) {
             const [access, rights] = await Promise.all([

@@ -743,7 +743,7 @@
                 <div class="stat-sub m-hide">Z ${money(s.income)}</div>
                 ${shareBar(s.unassigned, s.income)}
             </div>
-            <div class="card stat">
+            <div class="card stat${canSpendChart() ? ` stat-link" data-action="spend-chart" role="button" tabindex="0" title="Vývoj čerpání v průběhu roku` : ""}">
                 <div class="stat-label">Vyčerpáno</div>
                 <div class="stat-value">${money(s.spent)}</div>
                 <div class="stat-sub">${pct(s.spent)}</div>
@@ -885,9 +885,223 @@
                 <p class="muted">${intro}</p>
             </div>
             ${kpis}
+            ${overviewSpendCard(year, currentYear().budgets)}
             <div class="ov-grid">${rows.map(card).join("")}</div>
             ${alertBox}`;
+        drawSpendCharts(view);
     }
+
+    // ------------------------------------------------------------ vývoj čerpání (graf z historie změn)
+    // Jak rostlo Vyčerpáno po měsících proti Alokováno; průběh sestaví M.spendingTimeline z historie změn
+    // a dnešního stavu. Přehled roku ukazuje souhrn (nebo vybraný rozpočet), rozpočet okno s grafem.
+
+    const SPEND_CACHE_MS = 60000;
+    const spend = { cache: new Map(), pick: "", charts: new Map() }; // rok → { at, entries } | { error } | { loading }
+    const MONTHS_SHORT = ["led", "úno", "bře", "dub", "kvě", "čvn", "čvc", "srp", "zář", "říj", "lis", "pro"];
+    const MONTHS_GEN = ["ledna", "února", "března", "dubna", "května", "června", "července", "srpna", "září", "října", "listopadu", "prosince"];
+
+    const canSpendChart = () => store.mode === "remote" && hasHistory() && typeof store.loadSpendingLog === "function";
+
+    /** Záznamy historie pro graf roku; undefined = načítá se (po načtení zavolá onReady). Starší než minuta se dočtou na pozadí. */
+    function spendEntries(year, onReady) {
+        const c = spend.cache.get(year);
+        const fresh = c && c.entries && Date.now() - c.at < SPEND_CACHE_MS;
+        if (fresh || (c && (c.error || c.loading) && !c.entries)) return c && c.loading ? undefined : c;
+        if (c && c.loading) return c.entries ? c : undefined;
+        const y = M.getYear(state(), year);
+        const ids = y ? y.budgets.map(b => b.id).filter(Boolean) : [];
+        const next = { loading: true, entries: c && c.entries, at: c && c.at };
+        spend.cache.set(year, next);
+        store.loadSpendingLog(ids).then(entries => {
+            spend.cache.set(year, { entries, at: Date.now() });
+        }).catch(e => {
+            spend.cache.set(year, next.entries ? { entries: next.entries, at: Date.now() } : { error: e.message || String(e) });
+        }).then(() => { if (onReady) onReady(); });
+        return next.entries ? next : undefined;
+    }
+
+    /** Krátký zápis částky na osu (1,2 mil., 350 tis.). */
+    function axisMoney(n) {
+        const a = Math.abs(n);
+        if (a >= 1e6) return fmt.format(Math.round(n / 1e5) / 10) + "\u00a0mil.";
+        if (a >= 1e3) return fmt.format(Math.round(n / 100) / 10) + "\u00a0tis.";
+        return fmt.format(Math.round(n));
+    }
+
+    /** Zaokrouhlené maximum osy a krok mřížky (4–5 čar). */
+    function niceAxis(max) {
+        if (!(max > 0)) return { max: 1, step: 0.25 };
+        const raw = max / 4;
+        const p = Math.pow(10, Math.floor(Math.log10(raw)));
+        const step = [1, 2, 2.5, 5, 10].map(k => k * p).find(s => s >= raw);
+        return { max: Math.ceil(max / step) * step, step };
+    }
+
+    const pointLabel = (p, year) => p.month === 0 ? `1. ledna ${year}`
+        : p.x < p.month ? `Dnes (${new Date().getDate()}. ${p.month}.)` : `Konec ${MONTHS_GEN[p.month - 1]}`;
+
+    /** Jedna věta, co graf říká (stav k poslednímu bodu, u delší doby i první pololetí). */
+    function spendSentence(series, year) {
+        const pts = series.months.filter(Boolean);
+        const last = pts[pts.length - 1];
+        if (!last) return "";
+        const pct = (a, b) => b > 0 ? Math.round(a / b * 100) + "\u00a0%" : "–";
+        const done = last.x >= 12;
+        let s = done ? `Za rok ${esc(year)} vyčerpáno <b>${pct(last.spent, last.allocated)}</b> alokace.`
+            : `K dnešku vyčerpáno <b>${pct(last.spent, last.allocated)}</b> alokace, při rovnoměrném čerpání by to bylo ${pct(last.pace, last.allocated)}.`;
+        const half = series.months[5];
+        if (half && last.month > 6 && last.spent > 0) {
+            s += ` V 1. pololetí se utratilo ${pct(half.spent - (series.start ? series.start.spent : 0), last.spent - (series.start ? series.start.spent : 0))} z dosavadního čerpání.`;
+        }
+        return s;
+    }
+
+    /** Obsah karty / okna s grafem: věta, legenda, plocha grafu (kreslí drawSpendCharts) a tabulka. */
+    function spendBlock(key, series, year) {
+        spend.charts.set(key, { series, year });
+        const pts = [series.start].concat(series.months).filter(Boolean);
+        const rows = pts.map(p => `<tr><th scope="row">${esc(pointLabel(p, year))}</th><td>${money(p.allocated)}</td><td>${money(p.spent)}</td><td>${p.allocated > 0 ? Math.round(p.spent / p.allocated * 100) + " %" : "–"}</td><td>${money(p.pace)}</td></tr>`).join("");
+        return `<p class="spend-sentence">${spendSentence(series, year)}</p>
+            <div class="spend-legend" aria-hidden="true">
+                <span><i class="sw sw-spent"></i>Vyčerpáno</span>
+                <span><i class="sw sw-alloc"></i>Alokováno</span>
+                <span><i class="sw sw-pace"></i>Rovnoměrné čerpání</span>
+            </div>
+            <div class="spend-chart" data-chart="${esc(key)}" role="img" aria-label="Graf vývoje čerpání po měsících roku ${esc(year)}"></div>
+            <details class="spend-table"><summary>Tabulka po měsících</summary>
+                <div class="spend-table-wrap"><table><thead><tr><th></th><th>Alokováno</th><th>Vyčerpáno</th><th>%</th><th>Rovnoměrně</th></tr></thead><tbody>${rows}</tbody></table></div>
+            </details>
+            <p class="muted small spend-note">Sestaveno z historie změn. Částky, u kterých historie změnu nezaznamenala (např. převzaté při kopii roku), se počítají v dnešní výši od začátku roku.</p>`;
+    }
+
+    /** Stav místo grafu (načítá se, chyba, rok nezačal, bez historie). */
+    function spendStatus(year, data) {
+        if (!canSpendChart()) return `<p class="muted">Graf vývoje se sestavuje z historie změn – je k dispozici jen se sdílenou databází.</p>`;
+        if (data === undefined) return `<p class="muted">Načítám historii změn…</p>`;
+        if (data.error) return `<p class="muted">Historii změn se nepodařilo načíst: ${esc(data.error)}</p>`;
+        return "";
+    }
+
+    /** Průběh roku (souhrn nebo jeden rozpočet), nebo HTML stavu, když průběh není. */
+    function spendSeries(year, budgetId, onReady) {
+        if (!canSpendChart()) return { html: spendStatus(year) };
+        const data = spendEntries(year, onReady);
+        const status = spendStatus(year, data);
+        if (status) return { html: status };
+        const y = M.getYear(state(), year);
+        const t = M.spendingTimeline(y ? y.budgets : [], data.entries, year, new Date());
+        if (!t.lastMonth) return { html: `<p class="muted">Rok ${esc(year)} ještě nezačal – průběh čerpání bude vidět od ledna.</p>` };
+        return { series: budgetId ? t.byBudget[budgetId] : t };
+    }
+
+    /** Karta Vývoj čerpání v Přehledu roku (s výběrem rozpočtu). */
+    function overviewSpendCard(year, budgets) {
+        if (spend.pick && !budgets.some(b => b.id === spend.pick)) spend.pick = "";
+        const s = spendSeries(year, spend.pick || null, () => { if (ui.view === "overview") renderOverview(); });
+        const pick = budgets.length > 1 ? `<label class="spend-pick"><span class="sr-only">Rozpočet</span><select data-spend-pick>
+                <option value="">Všechny rozpočty</option>
+                ${budgets.map(b => `<option value="${esc(b.id)}"${b.id === spend.pick ? " selected" : ""}>${esc(b.name)}</option>`).join("")}
+            </select></label>` : "";
+        return `<div class="card spend-card">
+                <div class="spend-head"><h3>Vývoj čerpání</h3>${pick}</div>
+                ${s.series ? spendBlock("ov", s.series, year) : s.html}
+            </div>`;
+    }
+
+    /** Okno s grafem vývoje čerpání jednoho rozpočtu. */
+    function openSpendDialog(code) {
+        const b = budgetByCode(code || ui.budget);
+        if (!b) return;
+        const year = ui.year;
+        const body = () => {
+            const s = spendSeries(year, b.id, () => {
+                const dlg = $("dialog");
+                if (dlg.open && $("dialogBody").querySelector("[data-spend-dialog='" + b.id + "']")) {
+                    $("dialogBody").innerHTML = body();
+                    drawSpendCharts($("dialogBody"));
+                }
+            });
+            return `<div class="spend-dialog" data-spend-dialog="${esc(b.id)}">${s.series ? spendBlock("dlg", s.series, year) : s.html}</div>`;
+        };
+        openDialog({ title: "Vývoj čerpání – " + b.name, body: body(), wide: true });
+        drawSpendCharts($("dialogBody"));
+    }
+
+    /** Nakreslí grafy v kořeni (SVG v šířce kontejneru). */
+    function drawSpendCharts(root) {
+        (root || document).querySelectorAll(".spend-chart[data-chart]").forEach(el => {
+            const d = spend.charts.get(el.getAttribute("data-chart"));
+            if (d && el.clientWidth) drawSpendChart(el, d.series, d.year);
+        });
+    }
+
+    function drawSpendChart(el, series, year) {
+        const W = el.clientWidth;
+        const narrow = W < 520;
+        const H = narrow ? 210 : 250;
+        const padL = narrow ? 50 : 62, padR = 14, padT = 12, padB = 26;
+        const pts = [series.start].concat(series.months).filter(Boolean);
+        const ax = niceAxis(Math.max(0, ...pts.map(p => Math.max(p.allocated, p.spent))));
+        const X = x => padL + x / 12 * (W - padL - padR);
+        const Y = v => padT + (1 - Math.max(0, v) / ax.max) * (H - padT - padB);
+        const line = f => pts.map((p, i) => (i ? "L" : "M") + X(p.x).toFixed(1) + " " + Y(p[f]).toFixed(1)).join(" ");
+        const grid = [];
+        for (let v = 0; v <= ax.max + 1e-9; v += ax.step) {
+            grid.push(`<line class="sc-grid${v === 0 ? " base" : ""}" x1="${padL}" x2="${W - padR}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/>`
+                + `<text class="sc-ylab" x="${padL - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${esc(axisMoney(v))}</text>`);
+        }
+        const months = MONTHS_SHORT.map((m, i) => (narrow && i % 2) ? ""
+            : `<text class="sc-xlab" x="${X(i + 0.5).toFixed(1)}" y="${H - 8}" text-anchor="middle">${m}</text>`).join("");
+        const ticks = MONTHS_SHORT.map((_, i) => i ? `<line class="sc-tick" x1="${X(i).toFixed(1)}" x2="${X(i).toFixed(1)}" y1="${H - padB}" y2="${H - padB + 4}"/>` : "").join("");
+        const last = pts[pts.length - 1];
+        const area = line("spent") + ` L${X(last.x).toFixed(1)} ${Y(0).toFixed(1)} L${X(pts[0].x).toFixed(1)} ${Y(0).toFixed(1)} Z`;
+        const today = last.x < 12 ? `<line class="sc-today" x1="${X(last.x).toFixed(1)}" x2="${X(last.x).toFixed(1)}" y1="${padT}" y2="${H - padB}"/>` : "";
+        el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+                ${grid.join("")}${ticks}${months}${today}
+                <path class="sc-area" d="${area}"/>
+                <path class="sc-pace" d="${line("pace")}"/>
+                <path class="sc-alloc" d="${line("allocated")}"/>
+                <path class="sc-spent" d="${line("spent")}"/>
+                <circle class="sc-end" cx="${X(last.x).toFixed(1)}" cy="${Y(last.spent).toFixed(1)}" r="4"/>
+                <g class="sc-hover" visibility="hidden"><line class="sc-cross" y1="${padT}" y2="${H - padB}"/>
+                    <circle class="sc-dot-alloc" r="4"/><circle class="sc-dot-spent" r="4.5"/></g>
+                <rect class="sc-hit" x="${padL}" y="0" width="${W - padL - padR}" height="${H}" fill="transparent"/>
+            </svg><div class="sc-tip" hidden></div>`;
+        const svg = el.querySelector("svg"), hover = el.querySelector(".sc-hover"), tip = el.querySelector(".sc-tip");
+        const show = clientX => {
+            const r = svg.getBoundingClientRect();
+            const x = (clientX - r.left - padL) / (W - padL - padR) * 12;
+            let p = pts[0];
+            pts.forEach(q => { if (Math.abs(q.x - x) < Math.abs(p.x - x)) p = q; });
+            const cx = X(p.x);
+            hover.setAttribute("visibility", "visible");
+            hover.querySelector(".sc-cross").setAttribute("x1", cx); hover.querySelector(".sc-cross").setAttribute("x2", cx);
+            hover.querySelector(".sc-dot-alloc").setAttribute("cx", cx); hover.querySelector(".sc-dot-alloc").setAttribute("cy", Y(p.allocated));
+            hover.querySelector(".sc-dot-spent").setAttribute("cx", cx); hover.querySelector(".sc-dot-spent").setAttribute("cy", Y(p.spent));
+            const pct = p.allocated > 0 ? ` (${Math.round(p.spent / p.allocated * 100)} %)` : "";
+            tip.innerHTML = `<b>${esc(pointLabel(p, year))}</b>
+                <span><i class="sw sw-spent"></i>Vyčerpáno</span><span>${money(p.spent)}${pct}</span>
+                <span><i class="sw sw-alloc"></i>Alokováno</span><span>${money(p.allocated)}</span>
+                <span><i class="sw sw-pace"></i>Rovnoměrně</span><span>${money(p.pace)}</span>`;
+            tip.hidden = false;
+            const tw = tip.offsetWidth;
+            tip.style.left = Math.max(0, Math.min(W - tw, cx + (cx + 14 + tw > W ? -14 - tw : 14))) + "px";
+        };
+        const hide = () => { hover.setAttribute("visibility", "hidden"); tip.hidden = true; };
+        const hit = el.querySelector(".sc-hit");
+        hit.addEventListener("pointermove", e => show(e.clientX));
+        hit.addEventListener("pointerdown", e => show(e.clientX));
+        hit.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") hide(); });
+    }
+
+    let spendResize = 0;
+    window.addEventListener("resize", () => {
+        clearTimeout(spendResize);
+        spendResize = setTimeout(() => {
+            if (ui.view === "overview") drawSpendCharts($("overviewView"));
+            if ($("dialog").open) drawSpendCharts($("dialogBody"));
+        }, 120);
+    });
 
     /** Změří plnou výšku karet a přehledu (a výšku horní lišty), aby šlo animovat a stránka neposkakovala. */
     function measureSummary() {
@@ -3150,7 +3364,7 @@
         const actions = opts.actions || [{ label: "Zavřít", value: "cancel" }];
         $("dialogActions").innerHTML = actions.map(a =>
             `<button type="submit" value="${esc(a.value)}" class="btn ${a.cls || "btn-ghost"}"${a.value === "cancel" ? " formnovalidate" : ""}>${esc(a.label)}</button>`).join("");
-        dlg.className = opts.sheet ? "sheet" : "";
+        dlg.className = opts.sheet ? "sheet" : opts.wide ? "wide" : "";
         return new Promise(resolve => {
             dialogResolve = { resolve, onSubmit: opts.onSubmit, locked: !!opts.locked };
             if (typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open", "");
@@ -5319,6 +5533,7 @@
         }
         if (entries.length) entries.push({ sep: true });
         if (hasHistory()) entries.push({ label: "Historie změn", value: "history", icon: "history" });
+        if (canSpendChart()) entries.push({ label: "Vývoj čerpání", value: "spend", icon: "chart" });
         entries.push(
             { label: "Kopírovat odkaz", value: "link", icon: "link" },
             { label: "Exportovat do Excelu", value: "xlsx", icon: "sheet" },
@@ -5333,6 +5548,7 @@
         else if (choice === "duplicate") duplicateBudgetDialog(b.code);
         else if (choice === "left" || choice === "right") shiftBudget(b.code, choice === "left" ? -1 : 1);
         else if (choice === "history") openBell("budget", b.code);
+        else if (choice === "spend") openSpendDialog(b.code);
         else if (choice === "link") copyLink({ view: "budget", year: ui.year, budget: budgetRef(b) }, "rozpočet");
         else if (choice === "xlsx") exportXlsx([b], fileName(b.name) + "_" + ui.year + ".xlsx", "budget");
         else if (choice === "print") { open(); setTimeout(() => window.print(), 50); }
@@ -5834,10 +6050,11 @@
             case "select-budget": ui.budget = el.getAttribute("data-code"); ui.view = "budget"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "open-settings": ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "open-admin": ui.view = "admin"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
-            case "open-overview": overview.cache.clear(); ui.view = "overview"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
+            case "open-overview": overview.cache.clear(); spend.cache.clear(); ui.view = "overview"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "search-open": // Ctrl/⌘ + klik nechá prohlížeč otevřít odkaz v nové kartě
                 if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) break;
                 e.preventDefault(); navigateToUrl(el.getAttribute("href")); break;
+            case "spend-chart": openSpendDialog(ui.budget); break;
             case "ov-open": ui.budget = el.getAttribute("data-code"); ui.view = "budget"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "delete-role": deleteRole(id); break;
             case "admin-tab": ui.adminTab = id; saveUi(); drawAdmin(); break;
@@ -6004,6 +6221,14 @@
             else if (e.target.name && e.target.name.indexOf("n_") === 0) onNotifyChange(e.target);
         });
         $("adminView").addEventListener("change", onAdminChange);
+        $("summary").addEventListener("keydown", e => {
+            if ((e.key === "Enter" || e.key === " ") && e.target.matches("[data-action='spend-chart']")) { e.preventDefault(); openSpendDialog(ui.budget); }
+        });
+        $("overviewView").addEventListener("change", e => {
+            if (!e.target.matches("[data-spend-pick]")) return;
+            spend.pick = e.target.value;
+            renderOverview();
+        });
         $("adminView").addEventListener("submit", onAdminSubmit);
         $("adminView").addEventListener("input", e => {
             if (e.target.id === "as_warn" && $("as_warn_show")) $("as_warn_show").textContent = e.target.value;
