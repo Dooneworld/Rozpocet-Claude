@@ -1880,8 +1880,79 @@
             allocation: canSettle(y),
             incomeReadOnly: list.some(b => !store.managesBudget(b)),
             history: hasHistory(),
-            notify: store.mode === "remote" && !!(store.user && store.user.notifyReady)
+            notify: store.mode === "remote" && !!(store.user && store.user.notifyReady),
+            keyboard: hasKeyboard()
         };
+    }
+
+    /** Počítač s myší (a tedy klávesnicí)? Na telefonu a tabletu se o zkratkách nemluví. */
+    function hasKeyboard() {
+        return !!(window.matchMedia && matchMedia("(hover: hover) and (pointer: fine)").matches);
+    }
+
+    /* ---------- Klávesové zkratky (počítač) ----------
+       / hledání, E režim zobrazení/úprav, N nová položka v kapitole, Esc zavře (okno zavírá prohlížeč sám), ? přehled.
+       Nefungují při psaní do pole, nad otevřeným oknem, v průvodci ani s Ctrl/Cmd/Alt. Vzhled se nemění. */
+    let kbChapter = null; // kapitola pod myší nebo naposledy použitá (pro N)
+
+    function shortcutsDialog() {
+        const rows = H.shortcutsFor(helpContext()).map(s => `
+            <div class="kbd-row"><span class="kbd-keys">${s.keys.map(k => `<kbd>${esc(k)}</kbd>`).join(" ")}</span><span>${esc(s.label)}</span></div>`).join("");
+        openDialog({
+            title: "Klávesové zkratky",
+            body: `<div class="kbd-list">${rows}</div><p class="muted kbd-note">Zkratky nefungují, když píšete do pole.</p>`,
+            actions: [{ label: "Zavřít", value: "cancel", cls: "btn-primary" }]
+        });
+    }
+
+    /** N: nová položka v kapitole, na které je myš nebo do které uživatel naposledy klikl. */
+    function newItemShortcut() {
+        if (!canAddStructure()) return;
+        if (!prefs.editMode) { toast("Položky se přidávají v režimu úprav – přepnete ho klávesou E."); return; }
+        const art = kbChapter && [...document.querySelectorAll("#main article.chapter[data-chapter]")]
+            .find(a => a.getAttribute("data-chapter") === kbChapter);
+        if (!art) { toast("Najeďte myší na kapitolu (nebo do ní klikněte) a stiskněte N znovu."); return; }
+        const add = art.querySelector(":scope > .chapter-body > .add-row [data-action='add-item']");
+        if (add) { addItemDialog(kbChapter); return; }
+        toast(art.querySelector(":scope > .chapter-row.collapsed")
+            ? "Kapitola je sbalená – rozbalte ji a stiskněte N znovu."
+            : "Do této kapitoly nemůžete přidávat položky.");
+    }
+
+    function onShortcutKey(e) {
+        if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+        if ($("app").hidden || $("dialog").open || tour.root) return;
+        const t = e.target;
+        if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) {
+            // Esc v hledání (panel už zavřený) jen opustí pole, aby šly zase zkratky
+            if (e.key === "Escape" && t.id === "searchInput" && !searchPanelOpen) t.blur();
+            return;
+        }
+        const key = e.key;
+        if (key === "Escape") { if (searchPanelOpen) { e.preventDefault(); closeSearchPanel(); } return; }
+        if (key === "?") {
+            e.preventDefault();
+            if (closeMenu) closeMenu(null);
+            shortcutsDialog();
+        } else if (key === "/") {
+            const input = ui.view === "help" ? $("helpSearch") : $("searchInput");
+            if (!visibleEl(input)) return;
+            e.preventDefault();
+            if (closeMenu) closeMenu(null);
+            input.focus();
+            input.select();
+        } else if (e.shiftKey) {
+            return;
+        } else if (key === "e" || key === "E") {
+            const btn = $("editModeBtn");
+            if (ui.view !== "budget" || !visibleEl(btn)) return;
+            e.preventDefault();
+            btn.click();
+        } else if (key === "n" || key === "N") {
+            if (ui.view !== "budget" || closeMenu || bell.open) return;
+            e.preventDefault();
+            newItemShortcut();
+        }
     }
 
     function tourContext() {
@@ -6346,6 +6417,12 @@
         $("adminView").addEventListener("input", e => {
             if (e.target.id === "as_warn" && $("as_warn_show")) $("as_warn_show").textContent = e.target.value;
         });
+        document.addEventListener("keydown", onShortcutKey);
+        // kapitola pro zkratku N: ta, na které je myš, do které se kliklo nebo v níž je fokus
+        ["pointerover", "pointerdown", "focusin"].forEach(ev => $("main").addEventListener(ev, e => {
+            const art = e.target.closest && e.target.closest("article.chapter[data-chapter]");
+            if (art) kbChapter = art.getAttribute("data-chapter");
+        }));
         document.addEventListener("keydown", e => {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey && !$("dialog").open
                 && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) {
