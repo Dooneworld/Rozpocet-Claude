@@ -945,6 +945,8 @@ test("odkaz v adrese: rok, rozpočet, položka, kapitola a zpět", () => {
     assert.equal(M.parseLink(`#/2026/${B}/neco/${I}`), null);
     assert.equal(M.parseLink("#/2026/%E0%A4%A"), null, "poškozené kódování");
     assert.deepEqual(M.parseLink(`#/2026/${B}/`), { view: "budget", year: 2026, budget: B });
+    assert.deepEqual(M.parseLink("#/administrace/nastaveni"), { view: "admin", tab: "app" }, "odkaz z upozornění na limity");
+    assert.equal(M.parseLink("#/administrace/jine"), null);
     assert.equal(M.linkHash({ view: "budget", year: null, budget: B }), "");
 });
 

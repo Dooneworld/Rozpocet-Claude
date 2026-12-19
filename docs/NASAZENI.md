@@ -332,6 +332,16 @@ e-mail). Data zůstanou zachovaná; obnovíte ho v Supabase dashboardu tlačítk
 (do 1 roku od uspání). Denní záloha z kroku 6 přistupuje do databáze, takže uspání nejspíš
 zabrání. Podle Supabase stačí „několik dotazů denně“, garantované to ale není.
 
+**Hlídání limitů v aplikaci (migrace 056):** workflow
+[`hlidani-limitu.yml`](../.github/workflows/hlidani-limitu.yml) každou hodinu změří ostrou i testovací
+databázi (velikost vůči 500 MB, historie změn, fronta zpráv, e-maily odeslané dnes) a stav obou projektů
+Supabase. Přehled vidí administrátor v **Administraci → Nastavení → Limity bezplatných plánů**, při 80 %
+(nebo uspané testovací databázi) mu přijde upozornění a může tam pročistit staré zprávy fronty.
+Hodinový dotaz zároveň obě databáze udržuje vzhůru. Využívá už nastavené tajné hodnoty `SUPABASE_DB_URL`,
+`SUPABASE_DB_URL_TEST` a `SUPABASE_ACCESS_TOKEN`. Nepovinně `BREVO_API_KEY` (API klíč Brevo s právem číst
+statistiky): pak se e-maily dnes berou přímo z Brevo (celý účet včetně obnovy hesla), jinak jako součet
+odeslaných zpráv z obou aplikací.
+
 **Cloudflare Pages Free:** neomezený provoz statických stránek, 500 nasazení měsíčně.
 
 ## 8. Jak funguje ochrana souběžných úprav

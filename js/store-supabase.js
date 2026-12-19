@@ -351,6 +351,21 @@
             if (error) throw friendlyError(error);
             return data || 0;
         },
+        /** Limity bezplatných plánů pro administrátora (migrace 056); null, když migrace chybí. */
+        async limitsStatus() {
+            const { data, error } = await this.client.rpc("limits_status");
+            if (error) {
+                if (error.code === "PGRST202" || /limits_status/.test(error.message || "")) return null;
+                throw friendlyError(error);
+            }
+            return data;
+        },
+        /** Smaže odeslané a zahozené zprávy fronty starší než `days` dní (migrace 056); vrací jejich počet. */
+        async limitsPurgeOutbox(days) {
+            const { data, error } = await this.client.rpc("limits_purge_outbox", { p_days: days });
+            if (error) throw friendlyError(error);
+            return data || 0;
+        },
         /** Spustí kontrolu konzistence dat hned (migrace 054); vrací { at, count, new_count }. */
         async integrityRun() {
             const { data, error } = await this.client.rpc("integrity_run");
