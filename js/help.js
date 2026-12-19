@@ -93,29 +93,29 @@
                 {
                     id: "uzavreny-rok",
                     q: "Proč nejde upravit nic v celém roce?",
-                    a: "Rok je <b>uzavřený</b> – u letopočtu v záhlaví je zámek. V uzavřeném roce jsou všechny rozpočty jen ke čtení, a to i pro administrátora. Rok může znovu otevřít jen ten, kdo má právo <b>Správa roků</b> (v nabídce roku klepnutím na zámek)."
+                    a: "Rok je <b>uzavřený</b> – u letopočtu v záhlaví je zámek. V uzavřeném roce jsou všechny rozpočty jen ke čtení. Rok může znovu otevřít jen ten, kdo má oprávnění <b>Správa roků</b> (v nabídce roku klepnutím na zámek)."
                 },
                 {
                     id: "zamcena-kapitola",
                     q: "Proč nejde upravit zamčená kapitola nebo položka?",
-                    a: "Řádek se zámkem je <b>zamčený</b>: částky ani názvy se už nemění, ani administrátorem. Zamčená kapitola zamyká i vše pod sebou (položky pod ní jsou zašedlé). Odemknout ji může ten, kdo má právo <b>Uzamykat položky</b>, v nabídce <b>⋯</b> na konci řádku. Zamčenou položku nebo kapitolu lze dál přesouvat."
+                    a: "Řádek se zámkem je <b>zamčený</b>: částky ani názvy se už nemění. Zamčená kapitola zamyká i vše pod sebou (položky pod ní jsou zašedlé). Odemknout ji může ten, kdo má oprávnění <b>Uzamykat položky</b>, v nabídce <b>⋯</b> na konci řádku. Zamčenou položku nebo kapitolu lze dál přesouvat."
                 },
                 {
                     id: "bez-prava",
                     q: "Klepnu na položku a nic se neotevře.",
-                    a: "Okno položky se otevře jen tomu, kdo v ní smí něco změnit. Možné důvody: máte k rozpočtu jen <b>čtení</b>, v této kapitole vám role nedovoluje měnit částky, položka je zamčená, nebo je rok uzavřený. O změnu práv požádejte správce rozpočtu nebo administrátora."
+                    a: "Okno položky se otevře jen tomu, kdo v ní smí něco změnit. Možné důvody: máte k rozpočtu jen <b>čtení</b>, v této kapitole vám role nedovoluje měnit částky, položka je zamčená, nebo je rok uzavřený."
                 },
                 {
                     id: "zdroje-bez-uprav",
                     needs: "incomeReadOnly",
                     q: "Proč nemůžu upravit Zdroje?",
-                    a: "Zdroje (odkud jsou peníze) mění jen <b>správce rozpočtu</b> a <b>administrátor</b>. Ostatní je vidí stejně jako výdaje, jen v nich nic nezmění. Kolik se ze zdrojů čerpá, se počítá samo z výdajových položek."
+                    a: "Zdroje (odkud jsou peníze) mění jen <b>správce rozpočtu</b>. Kolik se ze zdrojů čerpá, se počítá samo z výdajových položek."
                 },
                 {
                     id: "chybi-pole",
                     needs: "edit",
                     q: "Proč v okně položky nevidím pole Vyčerpáno nebo některý sloupec?",
-                    a: "Pole, která vaše role nesmí měnit, se v okně nezobrazují. Čerpání zadávají jen lidé s právem čerpání. Sloupce, které vám administrátor skryl, nevidíte ani v tabulce. Vlastní skryté sloupce si nastavíte v <b>Nastavení → Zobrazení</b>."
+                    a: "Pole, která vaše role nesmí měnit, se v okně nezobrazují. Čerpání zadávají jen lidé s právem čerpání. Sloupce, které máte skryty, nevidíte ani v tabulce. Vlastní skryté sloupce si nastavíte v <b>Nastavení → Zobrazení</b>."
                 }
             ]
         },
@@ -125,7 +125,7 @@
                 {
                     id: "hledat-vsude",
                     q: "Jak najdu položku, když nevím, ve kterém rozpočtu je?",
-                    a: "Klepněte do hledání u nadpisu Výdaje, v panelu, který se vysune, zapněte <b>Hledat všude</b> a napište část názvu, poznámky nebo hodnoty ve sloupci. Výsledky ze všech rozpočtů roku se seskupí podle rozpočtu, s číslem položky a částkami Alokováno a Vyčerpáno. Zapnutím <b>I minulé roky</b> prohledáte i starší roky. Klepnutím na výsledek se rozpočet otevře a položka se zvýrazní. Rozpočty, ke kterým nemáte přístup, se neprohledávají."
+                    a: "Klepněte do hledání vedle nadpisu Výdaje, v panelu, který se vysune, zapněte <b>Hledat všude</b> a napište část názvu, poznámky nebo hodnoty ve sloupci. Výsledky ze všech rozpočtů roku se seskupí podle rozpočtu, s číslem položky a částkami Alokováno a Vyčerpáno. Zapnutím <b>I minulé roky</b> prohledáte i starší roky. Klepnutím na výsledek se rozpočet otevře a položka se zvýrazní. Rozpočty, ke kterým nemáte přístup, se neprohledávají."
                 },
                 {
                     id: "presouvani",
@@ -142,7 +142,7 @@
                 {
                     id: "cervena",
                     q: "Proč je řádek červený?",
-                    a: "Položka je <b>přečerpaná</b> – vyčerpáno je víc, než bylo alokováno. Pruhy čerpání mění barvu podle toho, kolik procent je vyčerpáno (od nastavené hranice oranžová, nad 100 % červená)."
+                    a: "Položka je <b>přečerpaná</b> – vyčerpáno je víc, než bylo alokováno. Pruhy čerpání mění barvu podle toho, kolik procent je vyčerpáno."
                 },
                 {
                     id: "vyrovnat",
@@ -157,8 +157,8 @@
                 },
                 {
                     id: "nevidim-rozpocet",
-                    q: "Nevidím rozpočet, který potřebuji.",
-                    a: "Vidíte jen rozpočty, ke kterým máte přístup. Zkontrolujte rok (tlačítko s letopočtem) a případně požádejte administrátora nebo správce rozpočtu o přidělení přístupu."
+                    q: "Nevidím rozpočet některý rozpočet.",
+                    a: "Vidíte jen rozpočty, ke kterým máte přístup."
                 },
                 {
                     id: "telefon",
@@ -200,12 +200,12 @@
                 {
                     id: "zmena-hesla",
                     q: "Jak si změním heslo nebo vzhled?",
-                    a: "Heslo změníte v <b>☰ → Nastavení → Účet → Změnit heslo</b>. Světlý nebo tmavý vzhled, hustotu řádků, co se otevře po přihlášení a skryté sloupce nastavíte v <b>Nastavení → Zobrazení</b>. Nastavení se ukládá k účtu, takže platí na všech zařízeních."
+                    a: "Heslo změníte v <b>☰ → Nastavení → Účet → Změnit heslo</b>."
                 },
                 {
                     id: "odhlaseni",
                     q: "Proč mě aplikace sama odhlásila?",
-                    a: "Pokud to administrátor zapnul, aplikace vás na počítači z bezpečnostních důvodů odhlásí po určité době nečinnosti. Stačí se znovu přihlásit; rozepsaná položka se po otevření nabídne jako koncept. Na telefonu se po nečinnosti neodhlašuje."
+                    a: "Aplikace vás na počítači z bezpečnostních důvodů odhlásí po určité době nečinnosti. Stačí se znovu přihlásit; rozepsaná položka se po otevření nabídne jako koncept. Na telefonu se aplikace sama neodhlašuje."
                 }
             ]
         }
