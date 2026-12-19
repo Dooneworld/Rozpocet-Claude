@@ -2711,6 +2711,129 @@
         return out;
     }
 
+    // ------------------------------------------------------------ vývoj čerpání v průběhu roku
+
+    /**
+     * Vývoj čerpání výdajů po měsících, sestavený z historie změn (change_log).
+     * budgets = rozpočty roku (aktuální stav), entries = záznamy historie výdajů těchto rozpočtů
+     * ({ at, budget_id, entity, entity_id, chapter_id, root_id, action, field, old_value, new_value }),
+     * year = rok rozpočtů, now = aktuální čas (Date; měsíce po něm se nekreslí).
+     *
+     * Postup: u každé položky se z historie pozná, kdy vznikla, kdy zanikla a jak se jí měnilo alokováno
+     * a vyčerpáno. Hodnota k danému okamžiku = nová hodnota poslední změny do té doby; před první změnou
+     * její stará hodnota; položka bez změn má celou dobu dnešní hodnotu. Smazaná položka (i se smazanou
+     * kapitolou) se počítá jen do smazání. Změny po konci roku se připíšou prosinci (dočerpání a opravy),
+     * takže konec grafu vždy odpovídá dnešnímu stavu.
+     *
+     * Vrací { start, months, byBudget: { id: { start, months } }, lastMonth }: start = stav k 1. lednu,
+     * months = [{ month: 1–12, x (poloha 0–12), allocated, spent, pace } | null…] ke konci měsíce (aktuální měsíc = dnešní stav),
+     * pace = rovnoměrné čerpání (alokováno × uplynulá část roku); null = měsíc, který ještě nenastal.
+     */
+    function spendingTimeline(budgets, entries, year, now) {
+        const nowMs = (now instanceof Date ? now : new Date()).getTime();
+        const ms = v => typeof v === "number" ? v : new Date(v).getTime();
+        // konec měsíce m (1–12) v místním čase; prosinec bez omezení (změny po konci roku patří ještě do roku)
+        const monthEnd = m => m === 12 ? Infinity : new Date(year, m, 1).getTime();
+        const lastMonth = (() => {
+            const startNext = new Date(year + 1, 0, 1).getTime();
+            if (nowMs >= startNext) return 12;
+            if (nowMs < new Date(year, 0, 1).getTime()) return 0;
+            return new Date(nowMs).getMonth() + 1;
+        })();
+        // poloha bodu na ose (0 = 1. ledna, 12 = konec roku); aktuální měsíc končí dneškem
+        const posOf = m => {
+            if (m < lastMonth || nowMs >= new Date(year + 1, 0, 1).getTime()) return m;
+            const a = new Date(year, m - 1, 1).getTime(), z = new Date(year, m, 1).getTime();
+            return Math.round((m - 1 + Math.min(1, Math.max(0, (nowMs - a) / (z - a)))) * 1000) / 1000;
+        };
+        const byBudget = {};
+        const byBudgetEntries = new Map();
+        (entries || []).forEach(e => {
+            if (!byBudgetEntries.has(e.budget_id)) byBudgetEntries.set(e.budget_id, []);
+            byBudgetEntries.get(e.budget_id).push(e);
+        });
+        const totals = { start: { month: 0, x: 0, allocated: 0, spent: 0, pace: 0 }, months: [] };
+        for (let m = 1; m <= 12; m++) totals.months.push(m <= lastMonth ? { month: m, allocated: 0, spent: 0, pace: 0 } : null);
+
+        (budgets || []).forEach(b => {
+            const list = (byBudgetEntries.get(b.id) || []).slice()
+                .sort((x, y) => ms(x.at) - ms(y.at) || (Number(x.id) || 0) - (Number(y.id) || 0));
+            // dnešní položky výdajů
+            const current = new Map();
+            const walk = ch => { ch.items.forEach(it => current.set(String(it.id), it)); ch.children.forEach(walk); };
+            (b[KIND.EXPENSE] || []).forEach(walk);
+            // kdy byla smazána která kapitola
+            const chapterGone = new Map();
+            list.forEach(e => { if (e.entity === "chapter" && e.action === "delete") chapterGone.set(String(e.entity_id), ms(e.at)); });
+            // záznamy položek
+            const logs = new Map();
+            list.forEach(e => {
+                if (e.entity !== "item") return;
+                const id = String(e.entity_id);
+                if (!logs.has(id)) logs.set(id, []);
+                logs.get(id).push(e);
+            });
+            const ids = new Set([...current.keys(), ...logs.keys()]);
+            const lives = [];
+            ids.forEach(id => {
+                const log = logs.get(id) || [];
+                const cur = current.get(id) || null;
+                const ins = log.find(e => e.action === "insert");
+                const del = cur ? null : log.slice().reverse().find(e => e.action === "delete");
+                let end = Infinity;
+                if (!cur) {
+                    if (del) end = ms(del.at);
+                    else {
+                        // smazána s kapitolou: čas smazání její kapitoly (nebo hlavní kapitoly), jinak poslední záznam
+                        const last = log[log.length - 1];
+                        const gone = last && (chapterGone.get(String(last.chapter_id)) || chapterGone.get(String(last.root_id)));
+                        end = gone || (last ? ms(last.at) : -Infinity);
+                    }
+                }
+                const field = f => log.filter(e => e.field === f && e.action === "update")
+                    .map(e => ({ at: ms(e.at), old: toNumber(e.old_value), val: toNumber(e.new_value) }));
+                lives.push({
+                    cur: !!cur, start: ins ? ms(ins.at) : -Infinity, end,
+                    allocated: { changes: field("allocated"), now: cur ? cur.allocated : 0 },
+                    spent: { changes: field("spent"), now: cur ? cur.spent : 0 }
+                });
+            });
+            // hodnota k okamžiku t; po poslední zaznamenané změně dnešní hodnota (u existující položky)
+            const valueAt = (f, t, cur) => {
+                const n = f.changes.length;
+                if (!n || f.changes[n - 1].at < t) return cur || !n ? f.now : f.changes[n - 1].val;
+                let v = f.changes[0].old;
+                for (const c of f.changes) { if (c.at < t) v = c.val; else break; }
+                return v;
+            };
+            const stateAt = t => {
+                let allocated = 0, spent = 0;
+                lives.forEach(l => {
+                    if (!(l.start < t && t <= l.end)) return; // položka v tu dobu neexistovala
+                    allocated += valueAt(l.allocated, t, l.cur);
+                    spent += valueAt(l.spent, t, l.cur);
+                });
+                return { allocated: round2(allocated), spent: round2(spent) };
+            };
+            const months = [];
+            const start = lastMonth ? Object.assign({ month: 0, x: 0, pace: 0 }, stateAt(new Date(year, 0, 1).getTime())) : null;
+            if (start) { totals.start.allocated = round2(totals.start.allocated + start.allocated); totals.start.spent = round2(totals.start.spent + start.spent); }
+            for (let m = 1; m <= 12; m++) {
+                if (m > lastMonth) { months.push(null); continue; }
+                const { allocated, spent } = stateAt(monthEnd(m));
+                const pt = { month: m, x: posOf(m), allocated, spent, pace: round2(allocated * posOf(m) / 12) };
+                months.push(pt);
+                const tot = totals.months[m - 1];
+                tot.allocated = round2(tot.allocated + allocated);
+                tot.spent = round2(tot.spent + spent);
+                tot.x = pt.x;
+                tot.pace = round2(tot.allocated * pt.x / 12);
+            }
+            byBudget[b.id] = { start, months };
+        });
+        return { start: lastMonth ? totals.start : null, months: totals.months, byBudget, lastMonth };
+    }
+
     const api = {
         searchBudgets,
         SCHEMA_VERSION, KIND, COLUMN_TYPES, CURRENCIES, columnType, columnKind, isNoYearRange, columnCurrency, isSumColumn,
@@ -2732,7 +2855,7 @@
         THEME_VALUES, APP_SETTINGS_DEFAULTS, normalizeAppSettings, appTitle, ratioLevel,
         NOTIFY_EVENTS, NOTIFY_CHANNELS, NOTIFY_DAYS, parseThresholds, normalizeNotify,
         PREF_HIDDEN_KEYS, PREFS_DEFAULTS, normalizePrefs, startTarget, defaultCollapsed, setChapterCollapsed,
-        yearOverview, overviewAlerts, yearChange, previousYear, linkHash, parseLink,
+        yearOverview, overviewAlerts, spendingTimeline, yearChange, previousYear, linkHash, parseLink,
         normalizeState, flattenBudget, budgetToCsv, budgetToSheet, overviewSheet, workbookSheets, csvColumnNames, maskBudget, sampleState
     };
 
