@@ -624,6 +624,10 @@ select.acc-none { color: var(--muted); }
 
 .foot { max-width: var(--frame-w, 1200px); margin: 0 auto; padding: 8px 16px 32px; font-size: 13px; color: var(--muted); }
 .foot p { margin: 4px 0; }
+/* Telefon (na výšku i na šířku): celé zápatí – Přihlášen, verze, logo svazu – zarovnané na střed. */
+@media (max-width: 640px), (orientation: landscape) and (max-height: 540px) {
+    .foot { text-align: center; }
+}
 
 /* ---------------------------------------------------------------- dialog */
 

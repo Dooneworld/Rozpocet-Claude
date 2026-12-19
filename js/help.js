@@ -199,8 +199,13 @@
                 },
                 {
                     id: "zmena-hesla",
-                    q: "Jak si změním heslo nebo vzhled?",
+                    q: "Jak si změním heslo?",
                     a: "Heslo změníte v <b>☰ → Nastavení → Účet → Změnit heslo</b>."
+                },
+                {
+                    id: "vzhled",
+                    q: "Jak si nastavím vzhled a zobrazení?",
+                    a: "Světlý nebo tmavý vzhled, hustotu řádků, co se otevře po přihlášení a skryté sloupce nastavíte v <b>Nastavení → Zobrazení</b>. Nastavení se ukládá k účtu, takže platí na všech zařízeních."
                 },
                 {
                     id: "odhlaseni",
