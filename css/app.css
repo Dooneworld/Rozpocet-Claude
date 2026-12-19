@@ -514,6 +514,21 @@ body.no-root-edit .kind-head .add-root { display: none; }
 .account-role { color: var(--muted); margin-bottom: 24px; }
 .account-rights .role-list { margin-bottom: 0; }
 .account-actions { margin: 28px 0 4px 20px; }
+/* přihlášená zařízení (Nastavení → Účet, Administrace → uživatel → Přihlášená zařízení) */
+.device-list { list-style: none; margin: 4px 0 8px; padding: 0; }
+.device { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; }
+.device + .device { border-top: 1px solid var(--border); }
+.device-icon { flex: none; width: 32px; height: 32px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--muted); }
+.device.is-current .device-icon { color: var(--primary); }
+.device-icon .line-icon { width: 18px; height: 18px; }
+.device-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.device-name { font-weight: 600; overflow-wrap: anywhere; }
+.device-meta { color: var(--muted); font-size: 13px; }
+.chip-current { margin-left: 6px; color: var(--primary); border-color: currentColor; background: transparent; font-weight: 600; vertical-align: 1px; }
+.btn.danger-text { color: var(--danger); }
+.user-devices { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+.user-devices .line-icon { width: 13px; height: 13px; }
+#dialogBody .device-list { margin: 8px 0 12px; }
 .pref-line { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 8px; }
 .pref-indent { padding-left: 32px; }
 .pref-line select.acc { max-width: 100%; }

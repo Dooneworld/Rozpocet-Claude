@@ -7,6 +7,14 @@ do $$ begin
 end $$;
 create schema auth;
 create table auth.users (id uuid primary key default gen_random_uuid(), email text, last_sign_in_at timestamptz);
+-- přihlášení (relace) Supabase Auth – sloupce jako v GoTrue (migrace 056 je čte a maže)
+create table auth.sessions (
+    id uuid primary key default gen_random_uuid(),
+    user_id uuid not null references auth.users (id) on delete cascade,
+    created_at timestamptz default now(), updated_at timestamptz default now(),
+    factor_id uuid, aal text, not_after timestamptz, refreshed_at timestamp without time zone,
+    user_agent text, ip inet, tag text
+);
 create function auth.uid() returns uuid language sql stable as $$
     select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
 $$;

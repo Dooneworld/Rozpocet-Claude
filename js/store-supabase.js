@@ -53,6 +53,11 @@
         return at;
     }
 
+    /** Databázová funkce chybí (migrace ještě neproběhla). */
+    function isMissingFn(error) {
+        return !!error && (error.code === "PGRST202" || error.code === "42883");
+    }
+
     /** Převede chybu z Supabase na srozumitelnou českou zprávu. */
     function friendlyError(error) {
         if (!error) return new Error("Neznámá chyba.");
@@ -172,14 +177,51 @@
             await this._afterSignIn(data.user);
         },
 
-        async signOut() {
+        /**
+         * Odhlášení. Výchozí jen toto zařízení (scope local); everywhere = ze všech zařízení (Supabase zruší
+         * všechna přihlášení účtu, databáze ostatním zařízením hned přestane dávat data – migrace 056).
+         */
+        async signOut(everywhere) {
+            if (everywhere && this.user) {
+                await this.client.rpc("push_unsubscribe_all").then(() => {}, () => {}); // bez migrace 056 chybí – nevadí
+                const { error } = await this.client.auth.signOut({ scope: "global" });
+                if (error && !/session.*(not.*found|missing)|not.*logged/i.test(error.message || "")) throw friendlyError(error);
+            }
             if (this.channel) await this.client.removeChannel(this.channel);
             this.channel = null;
             if (this.settingsChannel) await this.client.removeChannel(this.settingsChannel);
             this.settingsChannel = null;
-            await this.client.auth.signOut();
+            await this.client.auth.signOut({ scope: "local" });
             this.user = null;
             this.state = M.createState();
+        },
+
+        /** Moje přihlášená zařízení [{ id, created_at, last_active, user_agent, current }], null = migrace 056 chybí. */
+        async mySessions() {
+            const { data, error } = await this.client.rpc("my_sessions");
+            if (error) {
+                if (isMissingFn(error)) return null;
+                throw friendlyError(error);
+            }
+            return data || [];
+        },
+
+        /** 'ok' | 'revoked' (přihlášení zrušené odhlášením všude) | 'blocked'; při chybě spojení 'ok'. */
+        async sessionStatus() {
+            if (!this.user) return "ok";
+            const { data, error } = await this.client.rpc("session_status");
+            if (error) return "ok"; // bez spojení nebo bez migrace 056 nic nedělat
+            return data || "ok";
+        },
+
+        /** Administrátor odhlásí uživatele ze všech zařízení; vrací počet zrušených přihlášení. */
+        async adminSignOutUser(userId) {
+            const { data, error } = await this.client.rpc("admin_sign_out_user", { p_user: userId });
+            if (error) {
+                if (isMissingFn(error)) throw new Error("Odhlášení všude potřebuje v databázi migraci 056_prihlasena_zarizeni.sql.");
+                throw friendlyError(error);
+            }
+            return Number(data) || 0;
         },
 
         /** Pošle odkaz na obnovu hesla (Supabase Auth přes nastavený SMTP); po kliknutí se aplikace otevře s volbou nového hesla. */
@@ -1138,7 +1180,7 @@
         // ---------------------------------------------------------------- administrace: role a práva
         /** Vše pro záložku Administrace jedním voláním. */
         async loadAdmin() {
-            const [users, roles, permissions, userRoles, budgets, chapterRights, userAccess] = await Promise.all([
+            const [users, roles, permissions, userRoles, budgets, chapterRights, userAccess, sessions] = await Promise.all([
                 // user_activity přidá poslední přihlášení a stav účtu (migrace 017); starší schéma jen základ
                 this.client.rpc("user_activity").then(r => r.error || !r.data || !r.data.length || !("blocked_at" in r.data[0])
                     ? this._q(this.client.from("app_users").select("user_id, email, display_name").order("email"))
@@ -1149,7 +1191,9 @@
                 this._q(this.client.from("budgets").select("code, name, year").order("year")),
                 this._q(this.client.from("role_chapter_rights").select("*")),
                 // osobní přístupy zakladatelů rozpočtů (migrace 040); před migrací prázdné
-                this.client.from("user_budget_access").select("user_id, budget_code, access").then(r => r.error ? [] : r.data || [])
+                this.client.from("user_budget_access").select("user_id, budget_code, access").then(r => r.error ? [] : r.data || []),
+                // přihlášená zařízení všech uživatelů (migrace 056); před migrací null
+                this.client.rpc("admin_sessions").then(r => r.error ? null : r.data || [])
             ]);
             // kódy rozpočtů ze všech let (název z posledního roku) + kódy, které už mají práva
             const codes = new Map();
@@ -1158,7 +1202,7 @@
             // kód je skrytý: řadí se podle názvu (rozpočty bez názvu = jen práva po smazaném rozpočtu, na konec)
             const budgetCodes = [...codes.entries()].map(([code, name]) => ({ code, name }))
                 .sort((a, b) => (!a.name - !b.name) || a.name.localeCompare(b.name, "cs") || a.code.localeCompare(b.code));
-            return { users, roles, permissions, userRoles, budgetCodes, chapterRights, userAccess };
+            return { users, roles, permissions, userRoles, budgetCodes, chapterRights, userAccess, sessions };
         },
         async _adminWrite(promise) {
             this.lastOwnWrite = Date.now();

@@ -229,6 +229,24 @@ begin
 end $$;
 \echo '✓ zablokovaný účet nevidí nic'
 
+-- zrušené přihlášení (odhlášení ze všech zařízení, migrace 056): token čtenáře s neexistujícím session_id
+-- nevidí nic, i když je ještě platný. Na Supabase tím zároveň ověří, že funkce smí číst auth.sessions.
+select kontrola_prav.jako(kontrola_prav.id('ctenar'));
+select set_config('request.jwt.claims', json_build_object('sub', kontrola_prav.id('ctenar'), 'role', 'authenticated',
+                  'session_id', 'cb000000-0000-4000-8000-0000000005e1')::text, true);
+do $$
+begin
+    if to_regprocedure('public.session_status()') is null then return; end if; -- před migrací 056
+    assert public.session_status() = 'revoked', 'SELHALO: zrušené přihlášení se nepoznalo (chybí přístup k auth.sessions?)';
+    assert public.budget_access(kontrola_prav.id('b_a')) is null, 'SELHALO: zrušené přihlášení má přístup';
+    assert kontrola_prav.pocet('select 1 from public.budgets where year in (2991, 2992)') = 0, 'SELHALO: zrušené přihlášení vidí rozpočet';
+    assert kontrola_prav.pocet(format('select 1 from public.items where budget_id = %L', kontrola_prav.id('b_a'))) = 0,
+        'SELHALO: zrušené přihlášení vidí položky';
+    perform kontrola_prav.chyba('zrušené přihlášení čte seznam zařízení', 'select * from public.my_sessions()', '42501');
+end $$;
+select kontrola_prav.jako(kontrola_prav.id('ctenar')); -- zpět bez session_id
+\echo '✓ zrušené přihlášení (odhlášení všude) nevidí nic'
+
 -- ----------------------------------------------------------------- 3. čtenář
 select kontrola_prav.jako(kontrola_prav.id('ctenar'));
 do $$

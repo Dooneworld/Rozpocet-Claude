@@ -1768,7 +1768,8 @@
                         <button type="button" class="btn btn-ghost" data-action="change-password">Změnit heslo</button>
                     </div>
                 </div>
-            </div>` : `
+            </div>
+            ${renderMySessions()}` : `
             <div class="card settings-card">
                 <div class="settings-group">
                     <div class="legend">Úložiště dat</div>
@@ -1806,6 +1807,125 @@
     }
 
     /** Části Nastavení jako záložky nahoře, stejně jako v Administraci (Notifikace jen v databázovém režimu po migraci 037). */
+    // ------------------------------------------------------------ přihlášená zařízení (migrace 056)
+
+    let sessionsState = null;   // { list, error, at } – moje přihlášená zařízení
+    let sessionsLoading = false;
+
+    /** Datum a čas krátce: „dnes 15:20“, „včera 9:05“, jinak „12. 12. 2026 9:05“. */
+    function fmtWhen(iso) {
+        if (!iso) return "";
+        const d = new Date(iso);
+        if (isNaN(d)) return "";
+        const time = d.toLocaleTimeString("cs-CZ", { hour: "numeric", minute: "2-digit" });
+        const day = x => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+        const diff = Math.round((day(new Date()) - day(d)) / 86400000);
+        if (diff === 0) return "dnes " + time;
+        if (diff === 1) return "včera " + time;
+        return d.toLocaleDateString("cs-CZ") + " " + time;
+    }
+
+    const isMobileUa = ua => /iPhone|iPad|Android|Mobile/.test(String(ua || ""));
+
+    /** Seznam přihlášených zařízení (moje v Nastavení i uživatele v Administraci). */
+    function sessionsListHtml(list, emptyText) {
+        if (!list.length) return `<p class="settings-line muted small">${esc(emptyText)}</p>`;
+        return `<ul class="device-list">${list.map(x => `
+            <li class="device${x.current ? " is-current" : ""}">
+                <span class="device-icon">${lineIcon(isMobileUa(x.user_agent) ? "phone" : "monitor")}</span>
+                <span class="device-main">
+                    <span class="device-name" title="${esc(x.user_agent || "")}">${esc(M.deviceName(x.user_agent))}${x.current ? ` <span class="chip chip-current">toto zařízení</span>` : ""}</span>
+                    <span class="device-meta">přihlášeno ${esc(fmtWhen(x.created_at))}${x.current ? "" : ` · naposledy aktivní ${esc(fmtWhen(x.last_active))}`}</span>
+                </span>
+            </li>`).join("")}</ul>`;
+    }
+
+    function mySessionsHtml() {
+        const st = sessionsState;
+        if (!st) return `<p class="settings-line muted small">Zjišťuji přihlášení…</p>`;
+        if (st.error) return `<p class="form-error">${esc(st.error)}</p>`;
+        if (st.list === null) return `<p class="settings-line muted small">Seznam zařízení potřebuje v databázi migraci <code>056_prihlasena_zarizeni.sql</code>.</p>`;
+        return sessionsListHtml(st.list, "Žádné přihlášení se nenašlo.");
+    }
+
+    /** Karta „Přihlášená zařízení“ v Nastavení → Účet. */
+    function renderMySessions() {
+        if (!sessionsState || Date.now() - sessionsState.at > 30000) setTimeout(loadMySessions, 0);
+        return `
+            <div class="card settings-card">
+                <div class="settings-group">
+                    <div class="legend">Přihlášená zařízení</div>
+                    <p class="settings-line muted small">Kde je váš účet právě přihlášený. Pokud některé zařízení neznáte nebo jste ho ztratili, odhlaste se všude a změňte si heslo.</p>
+                    <div id="sessionsArea">${mySessionsHtml()}</div>
+                    <div class="settings-actions account-actions">
+                        <button type="button" class="btn btn-ghost danger-text" data-action="sign-out-everywhere">Odhlásit ze všech zařízení</button>
+                    </div>
+                </div>
+            </div>`;
+    }
+
+    async function loadMySessions() {
+        if (sessionsLoading || store.mode !== "remote" || !store.user) return;
+        sessionsLoading = true;
+        let st;
+        try {
+            st = { list: await store.mySessions() };
+        } catch (e) {
+            st = { error: e.message };
+        } finally {
+            sessionsLoading = false;
+        }
+        sessionsState = Object.assign(st, { at: Date.now() });
+        const el = $("sessionsArea");
+        if (el) el.innerHTML = mySessionsHtml();
+    }
+
+    /** Odhlásit se ze všech zařízení (i z tohoto). */
+    async function signOutEverywhere() {
+        const others = sessionsState && sessionsState.list ? sessionsState.list.filter(x => !x.current).length : 0;
+        const ok = await confirmDialog("Odhlásit ze všech zařízení?",
+            `Odhlásíte se na všech počítačích, telefonech a v aplikaci na ploše${others ? ` (jinde než tady: ${others})` : ""}, včetně tohoto zařízení.
+            Ostatní zařízení okamžitě ztratí přístup k datům a push upozornění na ně přestanou chodit.<br><br>
+            Pokud máte podezření, že heslo zná někdo další, po přihlášení si ho změňte.`,
+            "Odhlásit všude", true);
+        if (!ok) return;
+        flushPrefs();
+        adminData = null;
+        closeBell();
+        stopIdleTimer();
+        try {
+            await store.signOut(true);
+        } catch (e) {
+            toast(e.message);
+            return;
+        }
+        sessionsState = null;
+        showLogin("");
+        toast("Odhlášeno ze všech zařízení.");
+    }
+
+    /** Přihlášení bylo zrušené (odhlášení všude z jiného zařízení nebo administrátorem) → odhlásit i tady. */
+    let sessionCheckAt = 0;
+    async function checkSession() {
+        if (store.mode !== "remote" || !store.user || Date.now() - sessionCheckAt < 20000) return;
+        sessionCheckAt = Date.now();
+        const status = await store.sessionStatus().catch(() => "ok");
+        if (status !== "revoked" || !store.user) return;
+        if ($("dialog").open) closeDialog(null); // rozepsaný formulář zůstane jako koncept
+        adminData = null;
+        sessionsState = null;
+        closeBell();
+        stopIdleTimer();
+        try { await store.signOut(); } catch (e) { /* odhlášení i bez spojení */ }
+        showLogin("Byli jste odhlášeni z tohoto zařízení. Přihlaste se znovu.");
+    }
+
+    function setupSessionCheck() {
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) checkSession(); });
+        window.addEventListener("focus", checkSession);
+        setInterval(() => { if (!document.hidden) checkSession(); }, 60000);
+    }
+
     const SETTINGS_TABS = [
         { id: "account", label: "Účet", icon: "user" },
         { id: "display", label: "Zobrazení", icon: "eye" },
@@ -2650,7 +2770,9 @@
             if (u.blocked_at) return `<span class="chip chip-blocked" title="Zablokován ${esc(fmtTime(u.blocked_at))}">zablokován</span>`;
             const out = [];
             if (u.must_change_password) out.push(`<span class="chip chip-temp" title="Uživatel se ještě nepřihlásil a nezměnil dočasné heslo">dočasné heslo</span>`);
-            out.push(`<span class="muted small">${u.last_sign_in_at ? "přihlášen " + esc(fmtTime(u.last_sign_in_at)) : "zatím nepřihlášen"}</span>`);
+            out.push(`<span class="muted small">${u.last_sign_in_at ? "přihlášen " + esc(fmtWhen(u.last_sign_in_at)) : "zatím nepřihlášen"}</span>`);
+            const n = userSessions(u.user_id).length;
+            if (n) out.push(`<span class="muted small user-devices" title="Počet zařízení, kde je teď přihlášený (podrobnosti v nabídce ⋯ → Přihlášená zařízení)">${lineIcon("phone")}${n} zařízení</span>`);
             return out.join(" ");
         };
         const roleChecks = d.roles.map(r => `<label class="chip-check"><input type="checkbox" name="role" value="${esc(r.id)}"> ${esc(r.name)}</label>`).join("");
@@ -2686,7 +2808,7 @@
                         ${managed ? `<td class="user-status">${status(u)}</td>` : ""}
                         ${d.roles.map(r => `<td class="center"><input type="checkbox" class="big-check" data-user-role="${esc(u.user_id)}" value="${esc(r.id)}"${mine.includes(r.id) ? " checked" : ""} aria-label="${esc(u.email)}: ${esc(r.name)}"></td>`).join("")}
                         <td class="eff">${u.blocked_at ? `<span class="muted">nic (zablokován)</span>` : effText(u)}</td>
-                        ${managed ? `<td><button type="button" class="icon-btn" data-action="user-menu" data-id="${esc(u.user_id)}" aria-label="Akce uživatele ${esc(u.email)}" title="Dočasné heslo, e-mail, zablokování, smazání">⋯</button></td>` : ""}</tr>`;
+                        ${managed ? `<td><button type="button" class="icon-btn" data-action="user-menu" data-id="${esc(u.user_id)}" aria-label="Akce uživatele ${esc(u.email)}" title="Dočasné heslo, e-mail, přihlášená zařízení, zablokování, smazání">⋯</button></td>` : ""}</tr>`;
                     }).join("")}
                     </tbody>
                 </table>
@@ -2827,6 +2949,31 @@
         render();
     }
 
+    /** Přihlášená zařízení uživatele z dat Administrace (migrace 056), nejdřív naposledy aktivní. */
+    function userSessions(userId) {
+        return adminData && adminData.sessions ? adminData.sessions.filter(x => x.user_id === userId) : [];
+    }
+
+    /** Okno s přihlášenými zařízeními uživatele a odhlášením ze všech zařízení. */
+    async function userSessionsDialog(u) {
+        const self = u.user_id === store.user.id;
+        const list = userSessions(u.user_id);
+        const v = await openDialog({
+            title: "Přihlášená zařízení",
+            body: `<p class="muted small"><b>${esc(userLabel(u))}</b> · poslední přihlášení: ${esc(u.last_sign_in_at ? fmtWhen(u.last_sign_in_at) : "zatím nikdy")}</p>`
+                + sessionsListHtml(list, "Uživatel není přihlášený na žádném zařízení.")
+                + (self ? `<p class="muted small">Sebe odhlásíte ze všech zařízení v Nastavení → Účet.</p>`
+                    : list.length ? `<p class="muted small">Odhlášení všude zruší všechna jeho přihlášení: ostatní zařízení okamžitě ztratí přístup k datům, přestanou na ně chodit push upozornění a uživatel se musí znovu přihlásit heslem. Po ztrátě telefonu mu zvažte i nové dočasné heslo.</p>` : ""),
+            actions: [{ label: "Zavřít", value: "cancel" }].concat(!self && list.length ? [{ label: "Odhlásit ze všech zařízení", value: "signout", cls: "btn-danger" }] : []),
+            onSubmit: async value => {
+                if (value !== "signout") return;
+                const n = await store.adminSignOutUser(u.user_id);
+                setTimeout(() => { toast(`${userLabel(u)}: odhlášeno ze všech zařízení${n ? ` (${n})` : ""}.`); renderAdmin(); }, 0);
+            }
+        });
+        return v;
+    }
+
     async function userMenu(userId) {
         const u = adminData && adminData.users.find(x => x.user_id === userId);
         if (!u) return;
@@ -2834,12 +2981,15 @@
         const entries = [
             { label: "Nastavit dočasné heslo…", value: "password", disabled: !!u.blocked_at },
             { label: "Změnit e-mail…", value: "email" },
+            { label: "Přihlášená zařízení…", value: "sessions", hidden: !adminData.sessions },
             { sep: true },
             u.blocked_at ? { label: "Odblokovat", value: "unblock" } : { label: "Zablokovat…", value: "block", danger: true, disabled: self },
             { label: "Smazat uživatele…", value: "delete", danger: true, disabled: self }
         ];
-        const choice = await actionSheet(userLabel(u), entries);
-        if (choice === "password") {
+        const choice = await actionSheet(userLabel(u), entries.filter(e => !e.hidden));
+        if (choice === "sessions") {
+            userSessionsDialog(u);
+        } else if (choice === "password") {
             openDialog({
                 title: "Nové dočasné heslo",
                 body: `<p class="muted small">Pro <b>${esc(userLabel(u))}</b>. Dosavadní heslo přestane platit a uživatel si po přihlášení zvolí vlastní.</p>`
@@ -3360,6 +3510,7 @@
 
     function showLogin(message) {
         stopIdleTimer();
+        sessionsState = null;
         if (urlReady) { // odhlášení: další přihlášený nemá otevírat místo předchozího uživatele
             urlReady = false;
             linkFocus = null;
@@ -4297,7 +4448,9 @@
         unfold: '<path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>',
         fold: '<path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/>',
         help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.2a2.6 2.6 0 0 1 5 .9c0 1.8-2.5 2.3-2.5 3.9"/><path d="M12 17h.01"/>',
-        play: '<circle cx="12" cy="12" r="9"/><path d="m10 8.5 5 3.5-5 3.5z"/>'
+        play: '<circle cx="12" cy="12" r="9"/><path d="m10 8.5 5 3.5-5 3.5z"/>',
+        phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+        monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'
     };
     const lineIcon = (name, cls) => `<svg class="${cls || "line-icon"}" viewBox="0 0 24 24" aria-hidden="true">${LINE_ICONS[name]}</svg>`;
     // stav panelu; Novinky jsou připravené i pro pozdější upozornění (jiný zdroj záznamů, stejný seznam)
@@ -6232,6 +6385,7 @@
                 writeJson(ANNOUNCE_KEY, appSettings().announcementAt || "");
                 renderAnnouncement();
                 break;
+            case "sign-out-everywhere": signOutEverywhere(); break;
             case "sign-out":
                 flushPrefs();
                 adminData = null;
@@ -6266,6 +6420,7 @@
         if (savedSettings && THEMES.some(t => t.value === savedSettings.theme)) settings = Object.assign(settings, savedSettings);
         applyBranding(cachedAppSettings);
         setupIdleLogout();
+        setupSessionCheck();
         applyTheme();
         const savedMeta = readJson(META_KEY);
         if (savedMeta) meta = Object.assign(meta, savedMeta);
