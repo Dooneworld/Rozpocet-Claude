@@ -1808,8 +1808,8 @@ body.view-mode #main { --base: 42px; --ind: 4px; --tgw: 22px; }
 .asof-notes { margin: 6px 0 0; padding-left: 18px; font-size: 13px; opacity: .9; }
 .asof-notes li + li { margin-top: 2px; }
 body.as-of .summary > .stat { border: 1px dashed var(--warn); }
-.asof-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.asof-intro { margin-top: 0; }
+/* skryté pole pro kalendář prohlížeče (asOfDialog) – stojí u místa vyvolání, ale není vidět */
+.asof-picker { position: fixed; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
 @media (max-width: 640px) {
     .asof-actions { width: 100%; }
     .asof-actions .btn { flex: 1 1 auto; }
