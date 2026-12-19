@@ -181,6 +181,12 @@
                     needs: "history",
                     q: "Kde zjistím, kdo co změnil?",
                     a: "Ikona hodin vpravo nahoře otevře <b>Novinky</b> (změny od vaší poslední návštěvy) a historii změn rozpočtu. Filtry nahoře zúží seznam na částky, strukturu nebo ostatní změny."
+                },
+                {
+                    id: "stav-k-datu",
+                    needs: "history",
+                    q: "Jak zobrazím rozpočet k určitému dni (třeba k 30. 6.)?",
+                    a: "V nabídce záložky rozpočtu (pravé tlačítko myši, na telefonu podržení) nebo v <b>☰</b> zvolte <b>Zobrazit k datu…</b> a vyberte den. Rozpočet se ukáže jen pro čtení tak, jak vypadal na konci toho dne – stav se dopočítá z historie změn. V oranžovém pruhu nahoře je <b>Tisk / PDF</b> a <b>Excel</b> (datum je v záhlaví) a tlačítko <b>Zpět na dnešek</b>. Slouží ke zpětnému reportu, ne k hlídání plánu."
                 }
             ]
         },

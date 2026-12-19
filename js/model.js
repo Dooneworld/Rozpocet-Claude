@@ -1013,6 +1013,7 @@
     function isYearLocked(state, year) { const y = getYear(state, year); return !!(y && y.locked); }
     /** Patří rozpočet (objekt ze stavu) do uzavřeného roku? */
     function isBudgetLocked(state, budget) {
+        if (budget && budget.asOf) return true; // stav k datu (budgetAsOf) je vždy jen pro čtení
         return !!budget && state.years.some(y => y.locked && y.budgets.indexOf(budget) >= 0);
     }
     /** Stejná práva ke čtení (skryté sloupce, náhled čerpání), ale nic nelze měnit. */
@@ -1934,7 +1935,7 @@
         const cv = sheetCanvas(C.num, C.note);
         const { rows, push, conditional } = cv;
 
-        cv.band(budget.name || budget.code, [opts.title, year ? "rozpočet " + year : "", "exportováno " + exportStamp(opts.date, opts.author)].filter(Boolean).join("  ·  "));
+        cv.band((budget.name || budget.code) + (budget.asOf ? " – stav k " + formatAsOf(budget.asOf) : ""), [opts.title, year ? "rozpočet " + year : "", "exportováno " + exportStamp(opts.date, opts.author)].filter(Boolean).join("  ·  "));
         cv.gap(16);
         const kpiSegs = [[C.num, C.name], [C.name + 1, C.alloc], [C.spent, C.pct], [C.rem, C.note]];
         const kpiAt = rows.length + 1; // řádky souhrnu (5) doplníme, až budou známé řádky součtů
@@ -2834,6 +2835,228 @@
         return { start: lastMonth ? totals.start : null, months: totals.months, byBudget, lastMonth };
     }
 
+    // ------------------------------------------------------------ stav rozpočtu k datu
+
+    /** Konec zvoleného dne (místní čas) = začátek dne následujícího; date = "RRRR-MM-DD". */
+    function asOfLimit(date) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ""));
+        if (!m) return NaN;
+        return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1).getTime();
+    }
+
+    /** „30. 6. 2026“ z "2026-06-30". */
+    function formatAsOf(date) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ""));
+        return m ? Number(m[3]) + ". " + Number(m[2]) + ". " + m[1] : "";
+    }
+
+    /**
+     * Stav rozpočtu ke konci dne date ("RRRR-MM-DD"), dopočtený z historie změn (migrace 015, zálohy 055).
+     * budget = dnešní stav (nemění se), history = { entries (od nejstaršího), shift, created_at } z budget_history_state().
+     * Od dnešního stavu se v opačném pořadí vrátí každá změna provedená po zvoleném dni: hodnoty položek
+     * (stará hodnota), přidání (odebere se), smazání (vrátí se ze zálohy, bez zálohy s posledními známými
+     * hodnotami), přesuny, kapitoly, sloupce a zamčení. Vyčerpáno zdrojů = dnešní − posun čerpání (history.shift).
+     * Pořadí se v historii nezaznamenává – položky stojí v dnešním pořadí, vrácené na svém původním místě.
+     *
+     * Vrací kopii rozpočtu s údaji asOf = date a asOfInfo = { changes (počet vrácených změn), approx (položky
+     * a kapitoly bez úplných údajů), notYet (rozpočet k tomu dni ještě neexistoval), from (první záznam historie) }.
+     */
+    function budgetAsOf(budget, history, date) {
+        const limit = asOfLimit(date);
+        if (isNaN(limit)) throw new Error("Neplatné datum.");
+        const ms = v => typeof v === "number" ? v : new Date(v).getTime();
+        const b = deepClone(budget);
+        const info = { changes: 0, approx: 0, notYet: false, from: null };
+        const all = ((history && history.entries) || []).slice()
+            .sort((x, y) => (Number(x.id) || 0) - (Number(y.id) || 0) || ms(x.at) - ms(y.at));
+        if (all.length) info.from = all[0].at;
+        if (history && history.created_at && ms(history.created_at) >= limit) info.notYet = true;
+        const later = all.filter(e => ms(e.at) >= limit);
+        const S = v => (v === null || v === undefined ? "" : String(v));
+        const num = v => round2(toNumber(v));
+
+        // poslední známé hodnoty položek (pro smazané položky bez zálohy)
+        const known = new Map();
+        const remember = (id, key, v) => { if (!known.has(id)) known.set(id, {}); known.get(id)[key] = v; };
+        const findCh = id => id ? findChapter(b, String(id)) : null;
+        const rootOf = id => { const f = findCh(id); return f ? f.root : null; };
+        const removeChapterById = id => {
+            const f = findCh(id);
+            if (f) f.siblings.splice(f.index, 1);
+            return f ? f.chapter : null;
+        };
+        const placeChapter = (ch, parentId, kind, position) => {
+            const p = findCh(parentId);
+            if (p) {
+                if (typeof position === "number") {
+                    const list = entries(p.chapter);
+                    list.splice(Math.max(0, Math.min(position, list.length)), 0, { type: "chapter", chapter: ch });
+                    setEntries(p.chapter, list);
+                } else { delete ch.at; p.chapter.children.push(ch); }
+                return true;
+            }
+            const k = kind === KIND.INCOME ? KIND.INCOME : KIND.EXPENSE;
+            if (parentId) return false;
+            const list = b[k] || (b[k] = []);
+            list.splice(typeof position === "number" ? Math.max(0, Math.min(position, list.length)) : list.length, 0, ch);
+            delete ch.at;
+            return true;
+        };
+        const placeItem = (it, chapterId, position) => {
+            const f = findCh(chapterId);
+            if (!f) return false;
+            if (typeof position === "number") insertItem(f.chapter, it, null, position);
+            else insertItem(f.chapter, it);
+            return true;
+        };
+        const itemFromSnap = s => {
+            const it = {
+                id: String(s.id), name: S(s.name), allocated: num(s.allocated), spent: num(s.spent),
+                note: S(s.note), extra: Object.assign({}, s.extra || {})
+            };
+            if (s.final) it.final = true;
+            return it;
+        };
+        const chapterFromSnap = (snap, topId) => {
+            const rows = snap.chapters || [];
+            const byId = new Map();
+            rows.forEach(r => {
+                const ch = { id: String(r.id), name: S(r.name), columns: [], amountOrder: isAmountOrder(r.amount_order) ? r.amount_order.slice() : AMOUNT_COLUMNS.slice(), items: [], children: [] };
+                if (r.final) ch.final = true;
+                if (normalizeHue(r.hue) !== null) ch.hue = normalizeHue(r.hue);
+                byId.set(ch.id, { ch, row: r });
+            });
+            const mixed = new Map(); // id kapitoly → [{ pos, type, obj }]
+            const add = (parentId, pos, type, obj) => {
+                const k = String(parentId);
+                if (!mixed.has(k)) mixed.set(k, []);
+                mixed.get(k).push({ pos: Number(pos) || 0, type, obj });
+            };
+            rows.forEach(r => { if (String(r.id) !== String(topId) && r.parent_id && byId.has(String(r.parent_id))) add(r.parent_id, r.position, "chapter", byId.get(String(r.id)).ch); });
+            (snap.items || []).forEach(s => { if (byId.has(String(s.chapter_id))) add(s.chapter_id, s.position, "item", itemFromSnap(s)); });
+            mixed.forEach((list, id) => {
+                list.sort((x, y) => x.pos - y.pos);
+                setEntries(byId.get(id).ch, list.map(e => e.type === "item" ? { type: "item", item: e.obj } : { type: "chapter", chapter: e.obj }));
+            });
+            (snap.columns || []).forEach(c => {
+                const t = byId.get(String(c.chapter_id));
+                if (t) t.ch.columns.push(c.width ? { id: String(c.id), name: S(c.name), type: c.type || "text", width: c.width } : { id: String(c.id), name: S(c.name), type: c.type || "text" });
+            });
+            const top = byId.get(String(topId));
+            return top ? { ch: top.ch, row: top.row } : null;
+        };
+
+        // poslední známé hodnoty do okamžiku smazání (stačí záznamy, které se vracet nebudou, i ty pozdější)
+        all.forEach(e => {
+            if (e.entity !== "item") return;
+            const id = String(e.entity_id);
+            if (e.action === "update" && e.field) remember(id, e.field, e.new_value);
+            if (e.action === "insert") remember(id, "name", e.new_value);
+        });
+
+        const approxIncome = new Set();
+        for (let i = later.length - 1; i >= 0; i--) {
+            const e = later[i];
+            const id = String(e.entity_id);
+            if (e.action === "export" || e.entity === "budget") continue;
+            info.changes++;
+            if (e.entity === "item") {
+                const f = findItem(b, id);
+                if (e.action === "insert") { if (f) removeItem(f.chapter, f.index); continue; }
+                if (e.action === "delete") {
+                    if (f) continue;
+                    let it, pos = null;
+                    if (e.snapshot && e.snapshot.id) { it = itemFromSnap(e.snapshot); pos = Number(e.snapshot.position); }
+                    else {
+                        const k = known.get(id) || {};
+                        it = { id, name: S(e.old_value !== undefined && e.old_value !== null ? e.old_value : k.name), allocated: num(k.allocated), spent: num(k.spent), note: S(k.note), extra: {} };
+                        Object.keys(k).forEach(key => { if (key.indexOf("extra:") === 0 && S(k[key]) !== "") it.extra[key.slice(6)] = S(k[key]); });
+                        if (k.final === true) it.final = true;
+                        if (!("allocated" in k) || (e.kind !== KIND.INCOME && !("spent" in k))) { it.asOfApprox = true; info.approx++; }
+                        if (e.kind === KIND.INCOME) approxIncome.add(id);
+                    }
+                    if (!placeItem(it, e.chapter_id, isNaN(pos) ? null : pos)) info.approx++;
+                    continue;
+                }
+                if (!f) continue;
+                const it = f.item;
+                if (e.action === "move") {
+                    const from = e.old_value && e.old_value.id;
+                    if (from && findCh(from)) { removeItem(f.chapter, f.index); placeItem(it, from); }
+                    continue;
+                }
+                if (e.action !== "update" || !e.field) continue;
+                const field = String(e.field);
+                if (field === "name" || field === "note") it[field] = S(e.old_value);
+                else if (field === "allocated" || field === "spent") it[field] = num(e.old_value);
+                else if (field === "final") { if (e.old_value === true) it.final = true; else delete it.final; }
+                else if (field.indexOf("extra:") === 0) {
+                    const col = field.slice(6);
+                    it.extra = it.extra || {};
+                    if (S(e.old_value) === "") delete it.extra[col]; else it.extra[col] = S(e.old_value);
+                } else if (field.indexOf("source:") === 0 && it.sources) {
+                    const src = field.slice(7), v = num(e.old_value);
+                    if (v) it.sources[src] = v; else delete it.sources[src];
+                }
+                continue;
+            }
+            if (e.entity === "chapter") {
+                const f = findCh(id);
+                if (e.action === "insert") { if (f) f.siblings.splice(f.index, 1); continue; }
+                if (e.action === "delete") {
+                    if (f) continue;
+                    const snap = e.snapshot && e.snapshot.chapters ? chapterFromSnap(e.snapshot, id) : null;
+                    if (snap) {
+                        const r = snap.row;
+                        if (!placeChapter(snap.ch, r.parent_id, r.kind || e.kind, Number(r.position) || 0)) info.approx++;
+                    } else {
+                        const ch = { id, name: S(e.old_value), columns: [], amountOrder: AMOUNT_COLUMNS.slice(), items: [], children: [], asOfApprox: true };
+                        info.approx++;
+                        const parent = e.root_id && String(e.root_id) !== id ? e.root_id : null;
+                        placeChapter(ch, parent, e.kind, null);
+                    }
+                    continue;
+                }
+                if (!f) continue;
+                if (e.action === "move") {
+                    const o = e.old_value || {};
+                    if (o.id && !findCh(o.id)) continue;
+                    if (o.id && isInSubtree(f.chapter, String(o.id))) continue;
+                    const ch = removeChapterById(id);
+                    if (!o.id && f.depth > 1 && f.root && f.root.columns && !ch.columns.length) ch.columns = deepClone(f.root.columns);
+                    placeChapter(ch, o.id || null, o.kind || f.kind, null);
+                    continue;
+                }
+                if (e.action === "update" && e.field === "name") f.chapter.name = S(e.old_value);
+                else if (e.action === "update" && e.field === "final") { if (e.old_value === true) f.chapter.final = true; else delete f.chapter.final; }
+                continue;
+            }
+            if (e.entity === "column") {
+                const root = rootOf(e.chapter_id);
+                if (!root) continue;
+                root.columns = root.columns || [];
+                const k = root.columns.findIndex(c => String(c.id) === id);
+                if (e.action === "insert") { if (k >= 0) root.columns.splice(k, 1); }
+                else if (e.action === "delete") { if (k < 0) root.columns.push({ id, name: S(e.old_value), type: "text" }); }
+                else if (e.action === "update" && k >= 0 && (e.field === "name" || e.field === "type")) root.columns[k][e.field] = S(e.old_value);
+            }
+        }
+
+        // Vyčerpáno zdrojů = dnešní hodnota − změny čerpání po zvoleném dni
+        const shift = (history && history.shift) || {};
+        walkChapters(b, (ch, inf) => {
+            if (inf.kind !== KIND.INCOME) return;
+            ch.items.forEach(it => {
+                if (approxIncome.has(String(it.id))) return;
+                const d = toNumber(shift[it.id]);
+                if (d) it.spent = round2(it.spent - d);
+            });
+        });
+        b.asOf = String(date);
+        b.asOfInfo = info;
+        return b;
+    }
+
     const api = {
         searchBudgets,
         SCHEMA_VERSION, KIND, COLUMN_TYPES, CURRENCIES, columnType, columnKind, isNoYearRange, columnCurrency, isSumColumn,
@@ -2855,7 +3078,7 @@
         THEME_VALUES, APP_SETTINGS_DEFAULTS, normalizeAppSettings, appTitle, ratioLevel,
         NOTIFY_EVENTS, NOTIFY_CHANNELS, NOTIFY_DAYS, parseThresholds, normalizeNotify,
         PREF_HIDDEN_KEYS, PREFS_DEFAULTS, normalizePrefs, startTarget, defaultCollapsed, setChapterCollapsed,
-        yearOverview, overviewAlerts, spendingTimeline, yearChange, previousYear, linkHash, parseLink,
+        yearOverview, overviewAlerts, spendingTimeline, asOfLimit, formatAsOf, budgetAsOf, yearChange, previousYear, linkHash, parseLink,
         normalizeState, flattenBudget, budgetToCsv, budgetToSheet, overviewSheet, workbookSheets, csvColumnNames, maskBudget, sampleState
     };
 

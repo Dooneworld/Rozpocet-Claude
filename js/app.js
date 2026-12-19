@@ -320,7 +320,7 @@
 
     function state() { return store.state; }
     function currentYear() { return M.getYear(state(), ui.year); }
-    function currentBudget() { return M.getBudget(state(), ui.year, ui.budget); }
+    function currentBudget() { return asOfBudget() || M.getBudget(state(), ui.year, ui.budget); }
     function canEdit() { return store.canEdit(currentBudget()); }
     /** Je vybraný rok uzavřený (jen ke čtení pro všechny)? */
     function yearLocked() { const y = currentYear(); return !!(y && y.locked); }
@@ -584,6 +584,7 @@
         $("undoBtn").disabled = !store.canUndo;
         $("undoBtn").title = store.canUndo ? "Zpět: " + store.undoLabel : "Zpět";
         renderFooter();
+        renderAsOfBar();
         if (inSettings || inAdmin || inOverview || inHelp) {
             document.querySelectorAll(".kind-section, .summary, .toolbar").forEach(el => { el.hidden = true; });
             closeSearchPanel();
@@ -1028,6 +1029,106 @@
     }
 
     /** Nakreslí grafy v kořeni (SVG v šířce kontejneru). */
+    // ------------------------------------------------------------ stav rozpočtu k datu (zpětný report, jen pro čtení)
+
+    /**
+     * Uživatel (2026-12-19): „Zobrazit k datu“ ukáže rozpočet jen pro čtení tak, jak vypadal ke konci zvoleného dne
+     * (např. 30. 6. pro pololetní zprávu výboru), s tiskem a exportem do Excelu s vyznačeným datem. Stav dopočítá
+     * M.budgetAsOf z historie změn (store.loadBudgetHistory, migrace 055). Neslouží k hlídání plánu.
+     * asOfView = { year, code, date, budget } – zobrazená kopie rozpočtu; currentBudget() ji vrací, dokud je otevřený
+     * týž rozpočet (přepnutí rozpočtu, roku nebo pohledu stav k datu ukončí). Kopie má údaj asOf → isBudgetLocked = jen čtení.
+     */
+    let asOfView = null;
+    const canAsOf = () => store.mode === "remote" && hasHistory() && typeof store.loadBudgetHistory === "function";
+    function asOfBudget() {
+        if (!asOfView) return null;
+        if (asOfView.year !== ui.year || asOfView.code !== ui.budget || ui.view !== "budget") { asOfView = null; return null; }
+        return asOfView.budget;
+    }
+    const isoDay = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+
+    function asOfDialog(code) {
+        const b = M.getBudget(state(), ui.year, code || ui.budget);
+        if (!b || !canAsOf()) return;
+        const year = Number(ui.year);
+        const today = isoDay(new Date());
+        const cur = asOfBudget();
+        const def = cur && asOfView.code === b.code ? asOfView.date
+            : year < new Date().getFullYear() ? year + "-12-31" : today;
+        const quick = [["03-31", "31. 3."], ["06-30", "30. 6."], ["09-30", "30. 9."], ["12-31", "31. 12."]]
+            .filter(q => year + "-" + q[0] <= today);
+        const body = `<p class="muted asof-intro">Rozpočet se zobrazí jen pro čtení tak, jak vypadal na konci zvoleného dne. Stav se dopočítá z historie změn; můžete ho vytisknout nebo exportovat do Excelu.</p>
+            <label class="field" for="f_asof"><span>Stav ke dni</span><input type="date" id="f_asof" name="date" value="${esc(def)}" max="${esc(today)}" required></label>
+            ${quick.length ? `<div class="asof-quick" role="group" aria-label="Rychlá volba">${quick.map(q => `<button type="button" class="btn btn-ghost btn-sm" data-asof-quick="${year}-${q[0]}">${esc(q[1] + " " + year)}</button>`).join("")}</div>` : ""}`;
+        openDialog({
+            title: "Zobrazit k datu – " + b.name,
+            body,
+            actions: [{ label: "Zrušit", value: "cancel" }, { label: "Zobrazit", value: "ok", cls: "btn-primary" }],
+            onSubmit: async (v, form) => {
+                const date = String(form.elements.date.value || "");
+                if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error("Zadejte datum.");
+                if (date > today) throw new Error("Datum nesmí být v budoucnosti.");
+                await showAsOf(b, date);
+            }
+        });
+        $("dialogBody").querySelectorAll("[data-asof-quick]").forEach(btn => btn.addEventListener("click", () => {
+            $("f_asof").value = btn.getAttribute("data-asof-quick");
+        }));
+    }
+
+    async function showAsOf(b, date) {
+        setBusy(true);
+        try {
+            const hist = await store.loadBudgetHistory(b.id, new Date(M.asOfLimit(date)).toISOString());
+            const live = M.getBudget(state(), ui.year, b.code) || b; // mezitím mohl přijít nový stav
+            asOfView = { year: ui.year, code: live.code, date, budget: M.budgetAsOf(live, hist, date) };
+            ui.budget = live.code;
+            ui.view = "budget";
+            saveUi();
+            render();
+            window.scrollTo({ top: 0 });
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    function closeAsOf() {
+        asOfView = null;
+        render();
+    }
+
+    /** Pruh nad souhrnem: datum stavu, upozornění a tlačítka (jiné datum, tisk, Excel, zpět na dnešek). */
+    function renderAsOfBar() {
+        const el = $("asOfBar");
+        const b = asOfBudget();
+        el.hidden = !b;
+        document.body.classList.toggle("as-of", !!b);
+        if (!b) { el.innerHTML = ""; return; }
+        const info = b.asOfInfo || {};
+        const notes = [];
+        if (info.notYet) notes.push("Rozpočet byl založen až po tomto dni – zobrazuje se stav po založení.");
+        if (info.approx) notes.push(`U ${info.approx === 1 ? "1 položky nebo kapitoly" : info.approx + " položek nebo kapitol"} smazané dříve, než se začaly ukládat zálohy smazaných údajů, nejsou známé všechny částky (počítá se s posledními známými hodnotami).`);
+        if (!info.changes) notes.push("Od tohoto dne se rozpočet nezměnil – stav odpovídá dnešku.");
+        notes.push("Pořadí položek se v historii neukládá, položky jsou v dnešním pořadí. Změny provedené před zavedením historie změn (prosinec 2026) nejsou známé.");
+        el.innerHTML = `<div class="asof-row">
+                <div class="asof-title">${lineIcon("calendar")}<strong>Stav k ${esc(M.formatAsOf(b.asOf))}</strong><span class="asof-sub">jen pro čtení · dopočteno z historie změn</span></div>
+                <div class="asof-actions">
+                    <button type="button" class="btn btn-ghost btn-sm" data-action="asof-date">Jiné datum</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-action="asof-print">Tisk / PDF</button>
+                    <button type="button" class="btn btn-ghost btn-sm" data-action="asof-xlsx">Excel</button>
+                    <button type="button" class="btn btn-primary btn-sm" data-action="asof-close">Zpět na dnešek</button>
+                </div>
+            </div>
+            <ul class="asof-notes">${notes.map(n => `<li>${esc(n)}</li>`).join("")}</ul>`;
+    }
+
+    function exportAsOfXlsx() {
+        const b = asOfBudget();
+        if (!b) return;
+        exportXlsx([b], fileName(b.name) + "_" + ui.year + "_k_" + b.asOf + ".xlsx", "budget");
+        toast("Exportován stav k " + M.formatAsOf(b.asOf) + " do Excelu");
+    }
+
     function drawSpendCharts(root) {
         (root || document).querySelectorAll(".spend-chart[data-chart]").forEach(el => {
             const d = spend.charts.get(el.getAttribute("data-chart"));
@@ -3567,6 +3668,7 @@
         settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
         logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
         history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
+        calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M12 14v3h3"/>',
         user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 21c.7-4.2 3.7-6.5 7.5-6.5s6.8 2.3 7.5 6.5"/>',
         eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
         bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/>',
@@ -4178,6 +4280,7 @@
     // jednoduché obrysové ikony (barva podle textu)
     const LINE_ICONS = {
         chart: '<path d="M4 4v16h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>',
+        calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="M12 14v3h3"/>',
         history: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/>',
         new: '<circle cx="12" cy="12" r="9"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
         budget: '<path d="M6 3h9l3 3v15H6z"/><path d="M9 10h6M9 14h6M9 18h4"/>',
@@ -5478,6 +5581,9 @@
             { label: "Exportovat rok" + yl, value: "xlsx", icon: "sheet", disabled: !y || !y.budgets.length },
             { label: "Tisk – celý rok" + yl, value: "print", icon: "print", disabled: !y || !y.budgets.length }
         );
+        // stav otevřeného rozpočtu k datu (zpětný report z historie změn)
+        const openBudget = ui.view === "budget" ? M.getBudget(state(), ui.year, ui.budget) : null;
+        if (openBudget && canAsOf()) entries.push({ label: "Zobrazit k datu…", value: "asof", icon: "calendar" });
         // ruční načtení ze serveru je jen pomůcka pro administrátora (data se jinak obnovují sama)
         if (!local && store.isAdmin()) entries.push({ label: "Načíst znovu ze serveru", value: "refresh", icon: "refresh" });
         if (local) {
@@ -5498,6 +5604,7 @@
         if (choice === "export" && store.isAdmin()) exportJson();
         else if (choice === "xlsx") exportYearXlsx();
         else if (choice === "print") printYear();
+        else if (choice === "asof" && openBudget) asOfDialog(openBudget.code);
         else if (choice === "refresh" && store.isAdmin()) runSafe("Načteno ze serveru", () => store.refresh());
         else if (choice === "import") $("importFile").click();
         else if (choice === "settings") { ui.view = "settings"; saveUi(); render(); window.scrollTo({ top: 0 }); }
@@ -5534,6 +5641,7 @@
         if (entries.length) entries.push({ sep: true });
         if (hasHistory()) entries.push({ label: "Historie změn", value: "history", icon: "history" });
         if (canSpendChart()) entries.push({ label: "Vývoj čerpání", value: "spend", icon: "chart" });
+        if (canAsOf()) entries.push({ label: "Zobrazit k datu…", value: "asof", icon: "calendar" });
         entries.push(
             { label: "Kopírovat odkaz", value: "link", icon: "link" },
             { label: "Exportovat do Excelu", value: "xlsx", icon: "sheet" },
@@ -5549,6 +5657,7 @@
         else if (choice === "left" || choice === "right") shiftBudget(b.code, choice === "left" ? -1 : 1);
         else if (choice === "history") openBell("budget", b.code);
         else if (choice === "spend") openSpendDialog(b.code);
+        else if (choice === "asof") asOfDialog(b.code);
         else if (choice === "link") copyLink({ view: "budget", year: ui.year, budget: budgetRef(b) }, "rozpočet");
         else if (choice === "xlsx") exportXlsx([b], fileName(b.name) + "_" + ui.year + ".xlsx", "budget");
         else if (choice === "print") { open(); setTimeout(() => window.print(), 50); }
@@ -5757,7 +5866,7 @@
         const b = ui.view === "budget" ? currentBudget() : null;
         const el = $("printHead");
         if (el) {
-            el.innerHTML = printHeadHtml(b ? b.name + " – " + title.replace(/^Rozpočet\b/, "rozpočet") + " " + ui.year
+            el.innerHTML = printHeadHtml(b ? b.name + " – " + title.replace(/^Rozpočet\b/, "rozpočet") + " " + ui.year + (b.asOf ? " – stav k " + M.formatAsOf(b.asOf) : "")
                 : title + (y ? " " + y.year : ""));
         }
         if (b) logExport([b], "print", "budget");
@@ -6055,6 +6164,10 @@
                 if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) break;
                 e.preventDefault(); navigateToUrl(el.getAttribute("href")); break;
             case "spend-chart": openSpendDialog(ui.budget); break;
+            case "asof-date": asOfDialog(ui.budget); break;
+            case "asof-close": closeAsOf(); break;
+            case "asof-print": setTimeout(() => window.print(), 50); break;
+            case "asof-xlsx": exportAsOfXlsx(); break;
             case "ov-open": ui.budget = el.getAttribute("data-code"); ui.view = "budget"; saveUi(); render(); window.scrollTo({ top: 0 }); break;
             case "delete-role": deleteRole(id); break;
             case "admin-tab": ui.adminTab = id; saveUi(); drawAdmin(); break;
