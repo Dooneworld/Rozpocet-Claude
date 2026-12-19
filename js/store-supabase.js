@@ -179,11 +179,11 @@
 
         /**
          * Odhlášení. Výchozí jen toto zařízení (scope local); everywhere = ze všech zařízení (Supabase zruší
-         * všechna přihlášení účtu, databáze ostatním zařízením hned přestane dávat data – migrace 056).
+         * všechna přihlášení účtu, databáze ostatním zařízením hned přestane dávat data – migrace 057).
          */
         async signOut(everywhere) {
             if (everywhere && this.user) {
-                await this.client.rpc("push_unsubscribe_all").then(() => {}, () => {}); // bez migrace 056 chybí – nevadí
+                await this.client.rpc("push_unsubscribe_all").then(() => {}, () => {}); // bez migrace 057 chybí – nevadí
                 const { error } = await this.client.auth.signOut({ scope: "global" });
                 if (error && !/session.*(not.*found|missing)|not.*logged/i.test(error.message || "")) throw friendlyError(error);
             }
@@ -196,7 +196,7 @@
             this.state = M.createState();
         },
 
-        /** Moje přihlášená zařízení [{ id, created_at, last_active, user_agent, current }], null = migrace 056 chybí. */
+        /** Moje přihlášená zařízení [{ id, created_at, last_active, user_agent, current }], null = migrace 057 chybí. */
         async mySessions() {
             const { data, error } = await this.client.rpc("my_sessions");
             if (error) {
@@ -210,7 +210,7 @@
         async sessionStatus() {
             if (!this.user) return "ok";
             const { data, error } = await this.client.rpc("session_status");
-            if (error) return "ok"; // bez spojení nebo bez migrace 056 nic nedělat
+            if (error) return "ok"; // bez spojení nebo bez migrace 057 nic nedělat
             return data || "ok";
         },
 
@@ -218,7 +218,7 @@
         async adminSignOutUser(userId) {
             const { data, error } = await this.client.rpc("admin_sign_out_user", { p_user: userId });
             if (error) {
-                if (isMissingFn(error)) throw new Error("Odhlášení všude potřebuje v databázi migraci 056_prihlasena_zarizeni.sql.");
+                if (isMissingFn(error)) throw new Error("Odhlášení všude potřebuje v databázi migraci 057_prihlasena_zarizeni.sql.");
                 throw friendlyError(error);
             }
             return Number(data) || 0;
@@ -1192,7 +1192,7 @@
                 this._q(this.client.from("role_chapter_rights").select("*")),
                 // osobní přístupy zakladatelů rozpočtů (migrace 040); před migrací prázdné
                 this.client.from("user_budget_access").select("user_id, budget_code, access").then(r => r.error ? [] : r.data || []),
-                // přihlášená zařízení všech uživatelů (migrace 056); před migrací null
+                // přihlášená zařízení všech uživatelů (migrace 057); před migrací null
                 this.client.rpc("admin_sessions").then(r => r.error ? null : r.data || [])
             ]);
             // kódy rozpočtů ze všech let (název z posledního roku) + kódy, které už mají práva

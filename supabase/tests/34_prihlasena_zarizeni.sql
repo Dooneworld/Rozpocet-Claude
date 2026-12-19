@@ -1,4 +1,4 @@
--- Testy migrace 056: přihlášená zařízení, odhlášení ze všech zařízení, zrušené přihlášení bez přístupu.
+-- Testy migrace 057: přihlášená zařízení, odhlášení ze všech zařízení, zrušené přihlášení bez přístupu.
 \set QUIET on
 
 -- příprava (vlastník databáze): uživatel ff20 čte rozpočet PRIHL, má dvě přihlášení; admin jedno

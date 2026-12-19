@@ -229,14 +229,14 @@ begin
 end $$;
 \echo '✓ zablokovaný účet nevidí nic'
 
--- zrušené přihlášení (odhlášení ze všech zařízení, migrace 056): token čtenáře s neexistujícím session_id
+-- zrušené přihlášení (odhlášení ze všech zařízení, migrace 057): token čtenáře s neexistujícím session_id
 -- nevidí nic, i když je ještě platný. Na Supabase tím zároveň ověří, že funkce smí číst auth.sessions.
 select kontrola_prav.jako(kontrola_prav.id('ctenar'));
 select set_config('request.jwt.claims', json_build_object('sub', kontrola_prav.id('ctenar'), 'role', 'authenticated',
                   'session_id', 'cb000000-0000-4000-8000-0000000005e1')::text, true);
 do $$
 begin
-    if to_regprocedure('public.session_status()') is null then return; end if; -- před migrací 056
+    if to_regprocedure('public.session_status()') is null then return; end if; -- před migrací 057
     assert public.session_status() = 'revoked', 'SELHALO: zrušené přihlášení se nepoznalo (chybí přístup k auth.sessions?)';
     assert public.budget_access(kontrola_prav.id('b_a')) is null, 'SELHALO: zrušené přihlášení má přístup';
     assert kontrola_prav.pocet('select 1 from public.budgets where year in (2991, 2992)') = 0, 'SELHALO: zrušené přihlášení vidí rozpočet';

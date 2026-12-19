@@ -1807,7 +1807,7 @@
     }
 
     /** Části Nastavení jako záložky nahoře, stejně jako v Administraci (Notifikace jen v databázovém režimu po migraci 037). */
-    // ------------------------------------------------------------ přihlášená zařízení (migrace 056)
+    // ------------------------------------------------------------ přihlášená zařízení (migrace 057)
 
     let sessionsState = null;   // { list, error, at } – moje přihlášená zařízení
     let sessionsLoading = false;
@@ -1844,7 +1844,7 @@
         const st = sessionsState;
         if (!st) return `<p class="settings-line muted small">Zjišťuji přihlášení…</p>`;
         if (st.error) return `<p class="form-error">${esc(st.error)}</p>`;
-        if (st.list === null) return `<p class="settings-line muted small">Seznam zařízení potřebuje v databázi migraci <code>056_prihlasena_zarizeni.sql</code>.</p>`;
+        if (st.list === null) return `<p class="settings-line muted small">Seznam zařízení potřebuje v databázi migraci <code>057_prihlasena_zarizeni.sql</code>.</p>`;
         return sessionsListHtml(st.list, "Žádné přihlášení se nenašlo.");
     }
 
@@ -2949,7 +2949,7 @@
         render();
     }
 
-    /** Přihlášená zařízení uživatele z dat Administrace (migrace 056), nejdřív naposledy aktivní. */
+    /** Přihlášená zařízení uživatele z dat Administrace (migrace 057), nejdřív naposledy aktivní. */
     function userSessions(userId) {
         return adminData && adminData.sessions ? adminData.sessions.filter(x => x.user_id === userId) : [];
     }

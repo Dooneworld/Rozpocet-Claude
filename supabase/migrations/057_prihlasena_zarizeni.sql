@@ -1,5 +1,5 @@
 -- =============================================================================
--- Rozpočet ČSMP – migrace 056: přihlášená zařízení a odhlášení ze všech zařízení
+-- Rozpočet ČSMP – migrace 057: přihlášená zařízení a odhlášení ze všech zařízení
 --
 -- Spouští se automaticky po sloučení do test a do main (workflow Migrace databáze).
 --
