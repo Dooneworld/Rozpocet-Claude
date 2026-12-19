@@ -1794,3 +1794,27 @@ body.view-mode #main { --base: 42px; --ind: 4px; --tgw: 22px; }
 }
 @media (prefers-reduced-motion: reduce) { .search-panel { animation: none; } }
 @media print { .search-panel { display: none !important; } }
+
+/* Stav rozpočtu k datu (jen pro čtení, dopočtený z historie změn): pruh nad souhrnem s datem a akcemi.
+   Karty souhrnu mají v tomto režimu čárkovaný oranžový okraj, aby bylo i po odrolování vidět, že nejde o dnešní stav. */
+.asof-bar { margin-bottom: 12px; padding: 10px 14px; border-color: var(--warn); background: var(--warn-bg); color: var(--warn-text); }
+.asof-bar[hidden] { display: none; }
+.asof-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.asof-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.asof-title .line-icon { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.asof-title strong { font-size: 17px; }
+.asof-sub { font-size: 13px; opacity: .85; }
+.asof-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.asof-notes { margin: 6px 0 0; padding-left: 18px; font-size: 13px; opacity: .9; }
+.asof-notes li + li { margin-top: 2px; }
+body.as-of .summary > .stat { border: 1px dashed var(--warn); }
+.asof-quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.asof-intro { margin-top: 0; }
+@media (max-width: 640px) {
+    .asof-actions { width: 100%; }
+    .asof-actions .btn { flex: 1 1 auto; }
+}
+@media print {
+    .asof-bar { display: none !important; }
+    body.as-of .summary > .stat { border-style: solid; border-color: var(--border); }
+}

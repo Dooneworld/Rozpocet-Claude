@@ -998,6 +998,21 @@
             return out;
         },
 
+        /**
+         * Historie rozpočtu pro stav k datu (M.budgetAsOf, migrace 055): { entries (od nejstaršího, u smazání se zálohou),
+         * shift (změna Vyčerpáno zdrojů od okamžiku at), created_at }. at = ISO čas konce zvoleného dne.
+         */
+        async loadBudgetHistory(budgetId, at) {
+            const { data, error } = await this.client.rpc("budget_history_state", { p_budget: budgetId, p_at: at });
+            if (error) {
+                if (error.code === "PGRST202" || /budget_history_state/.test(error.message || "")) {
+                    throw new Error("Stav k datu zatím není v databázi zapnutý (chybí migrace 055_stav_k_datu.sql).");
+                }
+                throw friendlyError(error);
+            }
+            return data || { entries: [], shift: {} };
+        },
+
         /** Práva k rozpočtům jiného roku (aby historie skryla, co uživatel v tabulce nevidí). */
         async _loadRightsOf(year) {
             const [access, rights] = await Promise.all([
