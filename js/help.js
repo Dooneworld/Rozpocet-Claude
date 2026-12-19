@@ -84,7 +84,7 @@
     /**
      * Časté dotazy po skupinách. id slouží jako kotva. needs = dotaz se ukáže jen tomu, kdo danou věc má (faqFor):
      * edit = smí něco měnit, structure = smí měnit strukturu (tlačítko režimu úprav), incomeReadOnly = nesmí měnit Zdroje,
-     * history / notify = má historii / notifikace.
+     * history / notify = má historii / notifikace, keyboard = počítač s myší a klávesnicí (klávesové zkratky).
      */
     const FAQ = [
         {
@@ -156,6 +156,12 @@
                     a: "U položky nebo kapitoly otevřete <b>⋯</b> na konci řádku a zvolte <b>Kopírovat odkaz</b>. Odkaz na celý rozpočet je v nabídce záložky rozpočtu (pravé tlačítko myši, na telefonu podržení). Kolegovi se odkaz otevře jen tehdy, když má k rozpočtu přístup."
                 },
                 {
+                    id: "zkratky",
+                    needs: "keyboard",
+                    q: "Jaké klávesové zkratky můžu na počítači použít?",
+                    a: "Stiskněte <b>?</b> a otevře se přehled zkratek, které můžete použít. Nejčastější jsou <b>/</b> pro hledání a <b>Esc</b> pro zavření okna. Kdo smí měnit strukturu rozpočtu, má navíc <b>E</b> pro přepnutí režimu zobrazení a úprav a <b>N</b> pro novou položku v kapitole, na které je myš (nebo do které jste naposledy klikli). Zkratky nefungují, když píšete do pole."
+                },
+                {
                     id: "nevidim-rozpocet",
                     q: "Nevidím rozpočet některý rozpočet.",
                     a: "Vidíte jen rozpočty, ke kterým máte přístup."
@@ -222,6 +228,23 @@
         }
     ];
 
+    /**
+     * Klávesové zkratky (jen počítač s klávesnicí; okno „?“ v app.js). keys = co se zobrazí v klávesách,
+     * needs = podmínka z kontextu nápovědy (helpContext), bez ní platí pro všechny.
+     */
+    const SHORTCUTS = [
+        { id: "search", keys: ["/"], label: "Hledat v rozpočtu (v Nápovědě hledat v nápovědě)" },
+        { id: "mode", keys: ["E"], label: "Přepnout režim zobrazení a úprav", needs: "structure" },
+        { id: "new-item", keys: ["N"], label: "Nová položka v kapitole, na které je myš (nebo do které jste naposledy klikli); jen v režimu úprav", needs: "structure" },
+        { id: "close", keys: ["Esc"], label: "Zavřít okno, nabídku nebo panel" },
+        { id: "help", keys: ["?"], label: "Tento přehled zkratek" }
+    ];
+
+    /** Zkratky, které daný uživatel může použít (ctx jako u faqFor; bez ctx = všechny). */
+    function shortcutsFor(ctx) {
+        return SHORTCUTS.filter(s => !ctx || !s.needs || !!ctx[s.needs]);
+    }
+
     /** Skupiny dotazů pro daného uživatele (ctx jako u tourSteps; bez ctx = vše). Prázdné skupiny vynechá. */
     function faqFor(ctx) {
         const ok = it => !ctx || !it.needs || !!ctx[it.needs];
@@ -250,7 +273,7 @@
         });
     }
 
-    const api = { TOUR, tourSteps, FAQ, faqFor, faqItems, searchFaq, fold };
+    const api = { TOUR, tourSteps, FAQ, faqFor, faqItems, searchFaq, fold, SHORTCUTS, shortcutsFor };
 
     if (typeof module !== "undefined" && module.exports) module.exports = api;
     else global.BudgetHelp = api;

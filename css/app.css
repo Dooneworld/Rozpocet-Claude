@@ -1818,3 +1818,10 @@ body.as-of .summary > .stat { border: 1px dashed var(--warn); }
     .asof-bar { display: none !important; }
     body.as-of .summary > .stat { border-style: solid; border-color: var(--border); }
 }
+
+/* Přehled klávesových zkratek (klávesa ?, jen počítač) */
+.kbd-list { display: grid; gap: 8px; min-width: min(420px, 100%); }
+.kbd-row { display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: baseline; }
+.kbd-keys { text-align: center; }
+kbd { display: inline-block; min-width: 28px; padding: 2px 8px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 6px; background: var(--surface, transparent); font: 600 13px/1.4 inherit; font-family: inherit; text-align: center; }
+.kbd-note { margin: 14px 0 0; font-size: 13px; }

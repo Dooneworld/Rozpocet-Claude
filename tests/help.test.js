@@ -46,3 +46,12 @@ test("nápověda: vyrovnání přečerpané položky jen pro ty, kdo mění alok
     assert.ok(!H.faqItems({ edit: true }).some(i => i.id === "vyrovnat"));
     assert.ok(H.faqItems({ allocation: true }).some(i => i.id === "vyrovnat"));
 });
+
+test("klávesové zkratky: přehled podle práv, dotaz jen na počítači", () => {
+    const ids = ctx => H.shortcutsFor(ctx).map(s => s.id);
+    assert.deepEqual(ids({ structure: true }), ["search", "mode", "new-item", "close", "help"]);
+    assert.deepEqual(ids({ structure: false }), ["search", "close", "help"], "bez práva měnit strukturu ani E, ani N");
+    H.SHORTCUTS.forEach(s => assert.ok(s.keys.length && s.label, s.id));
+    assert.ok(!H.faqItems({}).some(i => i.id === "zkratky"), "na telefonu dotaz o zkratkách není");
+    assert.ok(H.faqItems({ keyboard: true }).some(i => i.id === "zkratky"));
+});
