@@ -66,6 +66,7 @@ export function entryText(e: Entry): string {
         case "test": return "Zkušební upozornění – e-maily z aplikace vám chodí.";
         case "backup": return "Noční záloha databáze se nepodařila." + (e.detail ? " Podrobnosti: " + e.detail : "");
         case "integrity": return integrityText(e);
+        case "limits": return limitsText(e);
         default: return "Změna";
     }
 }
@@ -79,6 +80,15 @@ function integrityText(e: Entry): string {
     const samples = Array.isArray(e.samples) ? e.samples.filter((x: unknown) => typeof x === "string" && x) : [];
     if (samples.length) t += " " + samples.join(" · ");
     if (n > samples.length) t += " Všechny nálezy: Nastavení → Notifikace → Stav odesílání.";
+    return t;
+}
+
+/** Blížící se limit bezplatných plánů (migrace 056). */
+function limitsText(e: Entry): string {
+    const items = Array.isArray(e.items) ? e.items.filter((x: unknown) => typeof x === "string" && x) : [];
+    let t = "Limity bezplatných plánů: " + (items.length ? items.join(" ") : "blíží se limit.");
+    const n = Number(e.purgeable) || 0;
+    if (n > 0) t += ` Ve frontě zpráv je ${n} starých záznamů, které lze pročistit (Administrace → Nastavení → Limity bezplatných plánů).`;
     return t;
 }
 
@@ -151,6 +161,7 @@ function appBase(appUrl: string): string {
 
 /** Odkaz na místo v aplikaci, kam se změna vztahuje (položka, kapitola, rozpočet, rok); "" = bez odkazu. */
 export function entryLink(e: Entry, appUrl: string): string {
+    if (e.t === "limits") return appBase(appUrl) + "#/administrace/nastaveni";
     const year = Number(e.year);
     if (!Number.isInteger(year) || year < 1900 || year > 9999) return "";
     const base = appBase(appUrl) + "#/" + year;
@@ -199,7 +210,7 @@ function esc(s: unknown): string {
 function groupTitle(e: Entry): string {
     if (e.t === "test") return "Zkouška";
     if (e.t === "rights") return "Vaše role a oprávnění";
-    if (e.t === "backup" || e.t === "integrity") return "Správa aplikace";
+    if (e.t === "backup" || e.t === "integrity" || e.t === "limits") return "Správa aplikace";
     if (e.t === "new_year" || e.t === "new_budget") return "Nové roky a rozpočty";
     return `${e.budget ?? "Rozpočet"} ${e.year ?? ""}`.trim();
 }

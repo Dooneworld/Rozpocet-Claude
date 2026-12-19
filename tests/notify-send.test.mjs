@@ -27,6 +27,10 @@ test("texty změn a událostí", () => {
         "Noční kontrola dat: 1 nový nález (celkem 3). Kontrola 2026: Alokace výdajů přesahuje zdroje.");
     assert.match(entryText({ t: "integrity", count: 5, new_count: 5, samples: ["a", "b", "c"] }),
         /^Noční kontrola dat: 5 nových nálezů\. a · b · c Všechny nálezy: Nastavení → Notifikace → Stav odesílání\.$/);
+    assert.equal(entryText({ t: "limits", items: ["Ostrá databáze má 410 MB z 500 MB (82 %)."], purgeable: 0 }),
+        "Limity bezplatných plánů: Ostrá databáze má 410 MB z 500 MB (82 %).");
+    assert.match(entryText({ t: "limits", items: ["a", "b"], purgeable: 12 }), /^Limity bezplatných plánů: a b Ve frontě zpráv je 12 starých záznamů, které lze pročistit/);
+    assert.equal(entryLink({ t: "limits" }, "https://app.example"), "https://app.example/#/administrace/nastaveni");
 });
 
 test("čerpání ze zdroje bez duplicitního Vyčerpáno", () => {

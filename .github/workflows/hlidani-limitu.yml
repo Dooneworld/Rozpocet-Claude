@@ -1,0 +1,102 @@
+# Hlídání limitů bezplatných plánů (migrace 056).
+#
+# Každou hodinu změří ostrou i testovací databázi (velikost vůči 500 MB, historie změn, fronta zpráv,
+# e-maily odeslané dnes), zjistí stav obou projektů Supabase (zda testovací není uspaný) a případně počet
+# e-mailů dnes přímo z Brevo. Výsledek zapíše do OBOU databází (public.limits_record), takže administrátor
+# v Administraci → Nastavení vidí obě, a zavolá public.limits_check(): při 80 % limitu přidá upozornění
+# pro administrátory (chodí z ostré databáze; testovací posílá jen zkušební zprávy, migrace 050).
+# Hodinový dotaz zároveň udržuje testovací databázi vzhůru (Supabase Free uspává po 7 dnech bez provozu).
+#
+# Tajné hodnoty (Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL, SUPABASE_DB_URL_TEST – připojení k databázím (už nastavené pro zálohy a migrace)
+#   SUPABASE_ACCESS_TOKEN                 – stav projektů (už nastavený pro nasazení funkcí); bez něj se stav
+#                                           pozná jen podle toho, zda databáze odpovídá
+#   BREVO_API_KEY (nepovinné)             – API klíč Brevo; s ním se e-maily dnes berou přímo z Brevo
+#                                           (celý účet, i obnova hesla), bez něj součet z fronty obou aplikací
+name: Hlídání limitů
+
+on:
+  schedule:
+    - cron: "23 * * * *"   # každou hodinu
+  workflow_dispatch: {}
+  push:
+    branches: [test]
+    paths:
+      - ".github/workflows/hlidani-limitu.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hlidani-limitu
+  cancel-in-progress: false
+
+jobs:
+  mereni:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Měření a zápis
+        env:
+          URL_PROD: ${{ secrets.SUPABASE_DB_URL }}
+          URL_TEST: ${{ secrets.SUPABASE_DB_URL_TEST }}
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          BREVO_API_KEY: ${{ secrets.BREVO_API_KEY }}
+          REF_PROD: oudniizkiccgtrsdiieo
+          REF_TEST: crbdpagpeyxysbqdlwar
+          PGCONNECT_TIMEOUT: "20"
+        run: |
+          set -uo pipefail
+          day=$(date -u +%Y-%m-%d)
+
+          # e-maily dnes podle Brevo (nepovinné)
+          brevo=""
+          if [ -n "$BREVO_API_KEY" ]; then
+            brevo=$(curl -s --max-time 20 -H "api-key: $BREVO_API_KEY" -H "accept: application/json" \
+              "https://api.brevo.com/v3/smtp/statistics/aggregatedReport?startDate=$day&endDate=$day" | jq -r '.requests // empty' 2>/dev/null || true)
+            echo "Brevo dnes: ${brevo:-nezjištěno}"
+          fi
+
+          has_fn() { # má databáze migraci 056?
+            [ "$(psql "$1" -X -q -tA -c "select to_regprocedure('public.limits_record(text,boolean,jsonb,text,text)') is not null" 2>/dev/null)" = "t" ]
+          }
+
+          declare -A OK DATA ERR STATUS READY
+          for env in prod test; do
+            if [ "$env" = prod ]; then url="$URL_PROD"; ref="$REF_PROD"; else url="$URL_TEST"; ref="$REF_TEST"; fi
+            STATUS[$env]=""
+            if [ -n "$SUPABASE_ACCESS_TOKEN" ]; then
+              STATUS[$env]=$(curl -s --max-time 20 -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+                "https://api.supabase.com/v1/projects/$ref" | jq -r '.status // empty' 2>/dev/null || true)
+            fi
+            OK[$env]=false; DATA[$env]='{}'; ERR[$env]=""; READY[$env]=false
+            if [ -z "$url" ]; then ERR[$env]="Připojení k databázi není v GitHubu nastavené."; continue; fi
+            if has_fn "$url"; then
+              READY[$env]=true
+              if out=$(psql "$url" -X -q -tA -v ON_ERROR_STOP=1 -c "select public.usage_stats()" 2>&1); then
+                OK[$env]=true; DATA[$env]="$out"
+              else
+                ERR[$env]="$out"
+              fi
+            elif out=$(psql "$url" -X -q -tA -v ON_ERROR_STOP=1 -c "select 1" 2>&1); then
+              OK[$env]=true; ERR[$env]="V databázi zatím chybí migrace 056 (měření)."
+            else
+              ERR[$env]="$out"
+            fi
+            if [ -n "$brevo" ]; then DATA[$env]=$(jq -c --argjson b "$brevo" --arg d "$day" '. + {brevo_today: $b, day: $d}' <<<"${DATA[$env]}"); fi
+            echo "▶ $env: odpovídá=${OK[$env]} stav=${STATUS[$env]:-?} ${ERR[$env]:+chyba: ${ERR[$env]}}"
+            echo "  ${DATA[$env]}"
+          done
+
+          # zapsat obě měření do každé databáze, která má migraci 056, a vyhodnotit limity
+          for target in prod test; do
+            [ "${READY[$target]}" = true ] || continue
+            if [ "$target" = prod ]; then url="$URL_PROD"; else url="$URL_TEST"; fi
+            psql "$url" -X -q -o /dev/null -v ON_ERROR_STOP=1 \
+              -v p_ok="${OK[prod]}" -v p_data="${DATA[prod]}" -v p_err="${ERR[prod]}" -v p_st="${STATUS[prod]}" \
+              -v t_ok="${OK[test]}" -v t_data="${DATA[test]}" -v t_err="${ERR[test]}" -v t_st="${STATUS[test]}" <<'SQL' || echo "::warning::Zápis do databáze $target se nepodařil."
+          select public.limits_record('prod', :'p_ok'::boolean, :'p_data'::jsonb, :'p_err', :'p_st');
+          select public.limits_record('test', :'t_ok'::boolean, :'t_data'::jsonb, :'t_err', :'t_st');
+          select public.limits_check();
+          SQL
+          done

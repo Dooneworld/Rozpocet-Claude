@@ -45,8 +45,8 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-# tabulky, které zůstanou v testu (účty a upozornění)
-skip=(notify_config notify_outbox notify_events notify_cursor push_subscriptions app_users user_roles user_budget_access)
+# tabulky, které zůstanou v testu (účty, upozornění a měření limitů)
+skip=(notify_config notify_outbox notify_events notify_cursor push_subscriptions app_users user_roles user_budget_access limits_measurements limits_alerts)
 excl=()
 for t in "${skip[@]}"; do excl+=(--exclude-table="public.$t"); done
 
@@ -57,7 +57,7 @@ test -s "$work/public.sql"
 sed -i '/^SET transaction_timeout/d' "$work/public.sql"
 
 # vyprazdňuje se vše kromě účtů a upozornění (role uživatelů a osobní přístupy se vyprázdní taky)
-keep=(notify_config notify_outbox notify_events notify_cursor push_subscriptions app_users)
+keep=(notify_config notify_outbox notify_events notify_cursor push_subscriptions app_users limits_measurements limits_alerts)
 keep_sql=$(printf "'%s'," "${keep[@]}"); keep_sql="${keep_sql%,}"
 
 cat > "$work/pred.sql" <<SQL

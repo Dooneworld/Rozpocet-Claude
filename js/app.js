@@ -458,6 +458,7 @@
         if (t.view === "settings" || t.view === "help") { ui.view = t.view; saveUi(); render(); window.scrollTo({ top: 0 }); return; }
         if (t.view === "admin") {
             ui.view = store.mode === "remote" && store.isAdmin() ? "admin" : ui.view;
+            if (t.tab && ui.view === "admin") ui.adminTab = t.tab;
             saveUi(); render(); window.scrollTo({ top: 0 });
             return;
         }
@@ -3282,7 +3283,129 @@
                     <button type="submit" class="btn btn-primary">Uložit nastavení</button>
                     ${s.updatedAt ? `<span class="muted small">Naposledy uloženo ${esc(fmtTime(s.updatedAt))}${who ? " · " + esc(who) : ""}</span>` : ""}
                 </div>
-            </form>`;
+            </form>${store.limitsStatus ? `
+            <div class="card admin-card limits-card">
+                <h3>Limity bezplatných plánů</h3>
+                <div id="limitsArea">${limitsHtml()}</div>
+            </div>` : ""}`;
+    }
+
+    // ------------------------------------------------------------ limity bezplatných plánů (migrace 056)
+
+    let limitsState = null;   // { data, error, at }
+    let limitsLoading = false;
+    let limitsPurging = false;
+    const LIMITS_PURGE_DAYS = 7;
+
+    async function loadLimits() {
+        if (limitsLoading) return;
+        limitsLoading = true;
+        let st;
+        try {
+            st = { data: await store.limitsStatus() };
+        } catch (e) {
+            st = { error: e.message };
+        } finally {
+            limitsLoading = false;
+        }
+        limitsState = Object.assign(st, { at: Date.now() });
+        const el = $("limitsArea");
+        if (el) el.innerHTML = limitsHtml();
+    }
+
+    /** Velikost v bajtech česky: „12,3 MB“, „840 kB“. */
+    function fmtBytes(n) {
+        n = Number(n) || 0;
+        const f = (v, d) => v.toLocaleString("cs-CZ", { maximumFractionDigits: d, minimumFractionDigits: 0 });
+        if (n >= 1048576) return f(n / 1048576, n >= 100 * 1048576 ? 0 : 1) + "\u00a0MB";
+        if (n >= 1024) return f(n / 1024, 0) + "\u00a0kB";
+        return f(n, 0) + "\u00a0B";
+    }
+
+    /** Řádek s ukazatelem: popis, pruh (oranžová od 80 %, červená od 100 %) a „x z y (z %)“. */
+    function limitsMeter(label, used, limit, text, warnPct) {
+        const pct = limit > 0 ? Math.round(100 * used / limit) : 0;
+        const cls = pct >= 100 ? "over" : pct >= warnPct ? "warn" : "";
+        return `<div class="limits-row${cls ? " is-" + cls : ""}">
+            <span class="limits-label">${label}</span>
+            <i class="bar ${cls}" role="img" aria-label="${pct} %"><span style="width:${Math.min(100, Math.max(pct, used > 0 ? 1 : 0))}%"></span></i>
+            <span class="limits-value">${text} <b>(${pct}&nbsp;%)</b></span>
+        </div>`;
+    }
+
+    function limitsHtml() {
+        if (!limitsState || Date.now() - limitsState.at > 60000) {
+            setTimeout(loadLimits, 0);
+            if (!limitsState) return `<p class="muted small">Zjišťuji stav…</p>`;
+        }
+        const st = limitsState;
+        if (st.error) return `<p class="form-error">Stav se nepodařilo zjistit: ${esc(st.error)}</p>`;
+        const d = st.data;
+        if (!d) return `<p class="muted small">Přehled bude k dispozici po aktualizaci databáze (migrace 056).</p>`;
+        const L = d.limits || { db_bytes: 500 * 1048576, emails: 300, pct: 80 };
+        const live = d.live || {};
+        const own = live.env === "test" ? "test" : "prod";
+        const names = { prod: "Ostrá databáze", test: "Testovací databáze" };
+        const today = new Date().toISOString().slice(0, 10);
+        const fresh = m => m && m.at && Date.now() - new Date(m.at).getTime() < 3 * 3600000;
+        const last = d.last || {};
+        // vlastní databáze živě, druhá z posledního hodinového měření
+        const envData = env => env === own ? { ok: true, data: live, at: live.at, status: last[env] && last[env].status } : last[env];
+        let mail = 0, mailParts = [], brevo = null, mailKnown = false;
+        const blocks = ["prod", "test"].map(env => {
+            const m = envData(env);
+            const label = `<b>${names[env]}</b>${env === own ? ` <span class="muted small">(tato aplikace)</span>` : ""}`;
+            if (!m) return `<div class="limits-env"><p class="settings-line">${label}</p><p class="muted small">Zatím nezměřeno – měření běží každou hodinu na GitHubu (workflow Hlídání limitů).</p></div>`;
+            const x = m.data || {};
+            const notes = [];
+            if (env === "test") {
+                const asleep = !m.ok || (m.status && m.status !== "ACTIVE_HEALTHY");
+                notes.push(asleep
+                    ? `<span class="form-error"><b>Neodpovídá${m.status ? " (stav " + esc(m.status) + ")" : ""}</b> – pravděpodobně uspaná. Obnovte ji v Supabase tlačítkem Resume project.</span>`
+                    : `<span class="limits-ok">Běží</span>${m.status ? "" : ` <span class="muted small">(stav projektu nezjištěn)</span>`}`);
+            }
+            if (m.error && m.ok) notes.push(`<span class="muted small">${esc(m.error)}</span>`);
+            else if (m.error && env !== "test") notes.push(`<span class="form-error">Měření se nepodařilo: ${esc(String(m.error).slice(0, 200))}</span>`);
+            if (env !== own) notes.push(`<span class="muted small">změřeno ${esc(fmtTime(m.at))}${fresh(m) ? "" : " – <b>měření je staré</b>, zkontrolujte workflow Hlídání limitů na GitHubu"}</span>`);
+            if (x.day === today && fresh(m)) {
+                mail += Number(x.emails_today) || 0; mailKnown = true;
+                mailParts.push(`${env === "prod" ? "ostrá" : "testovací"} ${Number(x.emails_today) || 0}`);
+                if (x.brevo_today !== undefined && x.brevo_today !== null) brevo = Math.max(brevo || 0, Number(x.brevo_today) || 0);
+            }
+            const size = x.db_bytes !== undefined
+                ? limitsMeter("Velikost", x.db_bytes, L.db_bytes, `${fmtBytes(x.db_bytes)} z ${fmtBytes(L.db_bytes)}`, L.pct)
+                : "";
+            const detail = x.db_bytes !== undefined ? `<p class="muted small limits-detail">Historie změn ${fmtBytes(x.history_bytes)} (${Number(x.history_rows || 0).toLocaleString("cs-CZ")} záznamů${x.history_oldest ? ", od " + esc(new Date(x.history_oldest).toLocaleDateString("cs-CZ")) : ""})`
+                + ` · fronta zpráv ${fmtBytes(x.outbox_bytes)} (${Number(x.outbox_rows || 0).toLocaleString("cs-CZ")} zpráv)</p>` : "";
+            return `<div class="limits-env"><p class="settings-line">${label}${notes.length ? " · " + notes.join(" · ") : ""}</p>${size}${detail}</div>`;
+        }).join("");
+        let mails;
+        if (brevo !== null) {
+            mails = limitsMeter("E-maily dnes", brevo, L.emails, `${brevo} z ${L.emails}`, L.pct)
+                + `<p class="muted small limits-detail">Podle Brevo – celý účet, obě aplikace i obnova hesla. Z fronty aplikací: ${mailParts.join(", ")}.</p>`;
+        } else if (mailKnown) {
+            mails = limitsMeter("E-maily dnes", mail, L.emails, `${mail} z ${L.emails}`, L.pct)
+                + `<p class="muted small limits-detail">Součet obou aplikací (${mailParts.join(", ")}), bez e-mailů s obnovou hesla. Den v Brevo začíná v 1:00 našeho času, v létě ve 2:00.</p>`;
+        } else {
+            mails = `<p class="muted small">Počet e-mailů dnes zatím není změřený.</p>`;
+        }
+        const purgeable = Number(live.outbox_purgeable) || 0;
+        const purge = `<p class="settings-line limits-purge">Ve frontě zpráv ${own === "test" ? "testovací" : "ostré"} databáze ${purgeable
+            ? `je <b>${purgeable}</b> odeslan${purgeable === 1 ? "á zpráva starší" : purgeable <= 4 ? "é zprávy starší" : "ých zpráv starších"} než ${LIMITS_PURGE_DAYS} dní.`
+            : `nejsou žádné odeslané zprávy starší než ${LIMITS_PURGE_DAYS} dní.`}
+            <span class="muted small">Odeslané zprávy se jinak mažou samy po 30 dnech. Neodeslané zprávy se nemažou nikdy.${own === "prod" ? " Frontu testovací databáze pročistíte v testovací aplikaci." : " Frontu ostré databáze pročistíte v ostré aplikaci."}</span></p>`;
+        const alerts = (d.alerts || []).length
+            ? `<p class="settings-line"><b>Upozornění za posledních 7 dní</b></p><ul class="notify-status">${d.alerts.map(a =>
+                `<li><span class="muted small">${esc(fmtTime(a.at))}</span><br>${esc(a.text)}</li>`).join("")}</ul>` : "";
+        return `<p class="muted small">Supabase zdarma: 500 MB na databázi, projekt se po týdnu bez provozu uspí. Brevo zdarma: 300 e-mailů denně, sdílí je ostrá i testovací aplikace.
+                Měří se každou hodinu; při ${L.pct}&nbsp;% přijde administrátorům upozornění (Nastavení → Notifikace).</p>
+            ${blocks}
+            <div class="limits-env"><p class="settings-line"><b>E-maily z Brevo</b></p>${mails}</div>
+            ${purge}${alerts}
+            <div class="settings-actions">
+                <button type="button" class="btn btn-ghost" data-action="limits-purge"${purgeable && !limitsPurging ? "" : " disabled"}>${limitsPurging ? "Pročišťuji…" : `Pročistit zprávy starší než ${LIMITS_PURGE_DAYS} dní`}</button>
+                <button type="button" class="btn btn-ghost" data-action="limits-refresh">Obnovit stav</button>
+            </div>`;
     }
 
     async function saveAppSettingsForm(form) {
@@ -6212,6 +6335,24 @@
             case "notify-clear-errors":
                 store.notifyClearErrors()
                     .then(n => { if (n) toast(`Zahozeno neodeslaných zpráv: ${n}.`); notifyStatusState = null; loadNotifyStatus(); }, e => toast(e.message));
+                break;
+            case "limits-refresh":
+                limitsState = null;
+                loadLimits();
+                break;
+            case "limits-purge":
+                if (limitsPurging) break;
+                confirmDialog("Pročistit frontu zpráv",
+                    `Smazat odeslané a zahozené zprávy starší než ${LIMITS_PURGE_DAYS} dní? Neodeslané zprávy zůstanou. Historie změn ani data rozpočtů se nemění.`,
+                    "Pročistit").then(ok => {
+                    if (!ok) return;
+                    limitsPurging = true;
+                    const area = $("limitsArea");
+                    if (area) area.innerHTML = limitsHtml();
+                    store.limitsPurgeOutbox(LIMITS_PURGE_DAYS)
+                        .then(n => toast(n ? `Smazáno zpráv: ${n}.` : "Nebylo co mazat."), e => toast(e.message))
+                        .finally(() => { limitsPurging = false; limitsState = null; loadLimits(); });
+                });
                 break;
             case "integrity-run":
                 if (integrityRunning) break;

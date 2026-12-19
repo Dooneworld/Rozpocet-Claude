@@ -528,6 +528,22 @@ body.no-root-edit .kind-head .add-root { display: none; }
 .notify-status li { margin: 4px 0; overflow-wrap: anywhere; }
 .notify-status code { font-size: 12px; color: var(--muted); }
 .integrity-ok { margin: 0 0 10px; color: var(--ok-text); font-weight: 600; }
+/* limity bezplatných plánů (Administrace → Nastavení, migrace 056) */
+.limits-card { max-width: 820px; }
+.limits-env { margin: 12px 0; }
+.limits-env .settings-line { margin: 0 0 6px; }
+.limits-row { display: grid; grid-template-columns: 110px minmax(80px, 1fr) auto; gap: 12px; align-items: center; }
+.limits-row .bar { height: 8px; }
+.limits-row.is-warn .limits-value b { color: var(--warn-text, var(--warn)); }
+.limits-row.is-over .limits-value b { color: var(--danger); }
+.limits-value { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.limits-detail { margin: 4px 0 0; }
+.limits-ok { color: var(--ok-text); font-weight: 600; }
+.limits-purge { margin-top: 14px; }
+@media (max-width: 560px) {
+    .limits-row { grid-template-columns: 1fr auto; }
+    .limits-row .bar { grid-column: 1 / -1; grid-row: 2; }
+}
 .integrity-list { max-height: 360px; overflow: auto; }
 .integrity-head { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--border, rgba(127,127,127,.25)); }
 .notify-table th[scope="row"], .notify-table thead th:first-child { text-align: left; padding-left: 0; }

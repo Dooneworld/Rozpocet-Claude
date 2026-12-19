@@ -2424,7 +2424,8 @@
         { key: "spending", label: "Čerpání položky nebo zdroje přes práh" },
         { key: "new", label: "Nový rok nebo rozpočet" },
         { key: "backup", label: "Neúspěšná noční záloha", admin: true },
-        { key: "integrity", label: "Nový nález noční kontroly dat", admin: true }
+        { key: "integrity", label: "Nový nález noční kontroly dat", admin: true },
+        { key: "limits", label: "Blížící se limit bezplatných plánů (80 %)", admin: true }
     ];
     const NOTIFY_CHANNELS = ["email", "push"];
     const NOTIFY_DAYS = ["Po", "Út", "St", "Čt", "Pá", "So", "Ne"]; // 1 = pondělí (ISO)
@@ -2700,6 +2701,8 @@
         }
         if (parts[0] === "nastaveni" && parts.length === 1) return { view: "settings" };
         if (parts[0] === "administrace" && parts.length === 1) return { view: "admin" };
+        // #/administrace/nastaveni – záložka Nastavení (odkaz z upozornění na limity bezplatných plánů)
+        if (parts[0] === "administrace" && parts.length === 2 && parts[1] === "nastaveni") return { view: "admin", tab: "app" };
         if (parts[0] === "napoveda" && parts.length === 1) return { view: "help" };
         if (!/^\d{4}$/.test(parts[0] || "")) return null;
         const year = Number(parts[0]);

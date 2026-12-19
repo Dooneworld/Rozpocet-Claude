@@ -215,6 +215,10 @@ begin
         format('update public.roles set is_admin = true where id = %L', kontrola_prav.id('r_ctenar')));
     perform kontrola_prav.chyba('cizí volá set_user_roles',
         format('select public.set_user_roles(auth.uid(), array[%L]::uuid[])', kontrola_prav.id('r_admin')), null);
+    -- limity bezplatných plánů (migrace 056) jen administrátor
+    perform kontrola_prav.chyba('cizí čte limity', 'select public.limits_status()', null);
+    perform kontrola_prav.chyba('cizí pročistí frontu zpráv', 'select public.limits_purge_outbox(1)', null);
+    perform kontrola_prav.chyba('cizí zapíše měření limitů', $q$ select public.limits_record('prod', true, '{}'::jsonb) $q$, null);
 end $$;
 \echo '✓ uživatel bez přístupu nevidí cizí rozpočet a nepřidělí si práva'
 
