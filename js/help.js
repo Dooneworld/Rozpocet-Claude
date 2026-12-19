@@ -209,6 +209,11 @@
                     a: "Heslo změníte v <b>☰ → Nastavení → Účet → Změnit heslo</b>."
                 },
                 {
+                    id: "odhlasit-vsude",
+                    q: "Ztratil(a) jsem telefon. Jak se odhlásím ze všech zařízení?",
+                    a: "V <b>☰ → Nastavení → Účet</b> je seznam <b>Přihlášených zařízení</b> (prohlížeč, zařízení, kdy jste se přihlásili a kdy bylo naposledy aktivní). Tlačítko <b>Odhlásit ze všech zařízení</b> odhlásí všechna zařízení včetně toho, na kterém právě jste; ostatní hned ztratí přístup k datům. Pak se znovu přihlaste a pro jistotu si změňte heslo. Pokud se do aplikace nedostanete, požádejte administrátora: v Administraci u vás vidí přihlášená zařízení a může vás odhlásit všude."
+                },
+                {
                     id: "vzhled",
                     q: "Jak si nastavím vzhled a zobrazení?",
                     a: "Světlý nebo tmavý vzhled, hustotu řádků, co se otevře po přihlášení a skryté sloupce nastavíte v <b>Nastavení → Zobrazení</b>. Nastavení se ukládá k účtu, takže platí na všech zařízeních."

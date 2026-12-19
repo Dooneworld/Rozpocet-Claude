@@ -3057,8 +3057,36 @@
         return b;
     }
 
+
+    /**
+     * Srozumitelný popis zařízení z hlavičky User-Agent přihlášení (seznam přihlášených zařízení):
+     * „Safari · iPhone“, „Chrome · Windows“, „Edge · Mac“ … Neznámé části vynechá, prázdný UA = „Neznámé zařízení“.
+     */
+    function deviceName(ua) {
+        const s = String(ua || "");
+        if (!s.trim()) return "Neznámé zařízení";
+        let device = "";
+        if (/iPhone/.test(s)) device = "iPhone";
+        else if (/iPad/.test(s) || /Macintosh/.test(s) && /Mobile\//.test(s)) device = "iPad";
+        else if (/Android/.test(s)) device = /Mobile/.test(s) ? "telefon s Androidem" : "tablet s Androidem";
+        else if (/Windows/.test(s)) device = "Windows";
+        else if (/CrOS/.test(s)) device = "Chromebook";
+        else if (/Macintosh|Mac OS X/.test(s)) device = "Mac";
+        else if (/Linux/.test(s)) device = "Linux";
+        let browser = "";
+        if (/Edg(e|A|iOS)?\//.test(s)) browser = "Edge";
+        else if (/OPR\/|Opera/.test(s)) browser = "Opera";
+        else if (/SamsungBrowser\//.test(s)) browser = "Samsung Internet";
+        else if (/Firefox\/|FxiOS\//.test(s)) browser = "Firefox";
+        else if (/Chrome\/|CriOS\//.test(s)) browser = "Chrome";
+        else if (/Safari\//.test(s) && /Version\//.test(s)) browser = "Safari";
+        else if (/AppleWebKit/.test(s) && /iPhone|iPad/.test(s)) browser = "aplikace na ploše";
+        const out = [browser, device].filter(Boolean).join(" · ");
+        return out || (s.length > 60 ? s.slice(0, 57) + "…" : s);
+    }
+
     const api = {
-        searchBudgets,
+        searchBudgets, deviceName,
         SCHEMA_VERSION, KIND, COLUMN_TYPES, CURRENCIES, columnType, columnKind, isNoYearRange, columnCurrency, isSumColumn,
         parseDate, formatDate, parseRange, splitRange, formatRange, formatRangeShort, checkRangeYear, formatCurrency, formatColumnValue, normalizeColumnValue,
         AMOUNT_COLUMNS, RIGHT_KEYS, SPENDING_LEVELS, FULL_RIGHTS, NO_RIGHTS, canEditAnyField, canViewSpending,
